@@ -21,6 +21,7 @@ import {
   type BlockEnv,
   type BlockImages,
   type BlockRenders,
+  CommandBlock,
   DetailNoticeBlock,
   ExploredBlock,
   exploredRun,
@@ -31,7 +32,7 @@ import {
   ToolBlock,
   userBlock,
 } from "./blocks.ts"
-import { commandEchoLines, messageTimestamp } from "./format.ts"
+import { messageTimestamp } from "./format.ts"
 import { createFindSelect } from "./fullscreen/find-select.ts"
 import { historyBlocks } from "./fullscreen/history-blocks.ts"
 import { createMouse } from "./fullscreen/mouse.ts"
@@ -44,7 +45,7 @@ import { contentGeometry, insetLines, marginView } from "./margins.ts"
 import { stickyPromptOverlay } from "./pane/sticky-prompt.ts"
 import { cellsOf } from "./text-selection.ts"
 import { OUTPUT_LINES } from "./tool-view.ts"
-import { commandOutputLines, type NoticeLevel, noticeLines } from "./transcript.ts"
+import { type NoticeLevel, noticeLines } from "./transcript.ts"
 import { TranscriptPane } from "./transcript-pane.ts"
 import { activationBoundary, type TranscriptView, View, type ViewHost } from "./view.ts"
 
@@ -596,13 +597,15 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     notice,
     display: (level, text, options) => add(new DisplayBlock(level, text, options)),
     commandEcho(line) {
-      add(new LinesBlock("command", (width, t) => commandEchoLines(t, line, width), line))
+      add(new CommandBlock(line))
     },
     commandOutput(level, text) {
-      const last = pane.last?.kind
-      // Right after its command it hangs under the echo; on its own it is a notice.
-      if (last !== "command" && last !== "command-output") return notice(level, text)
-      add(new LinesBlock("command-output", (width, t) => commandOutputLines(t, level, text, width), text))
+      const last = pane.last
+      // Right after its command it renders inside the command's card; on its own it is a notice.
+      if (!(last instanceof CommandBlock)) return notice(level, text)
+      last.appendOutput(level, text)
+      pane.changed()
+      renderer.requestRender()
     },
     dialogEcho: (draw) =>
       add(

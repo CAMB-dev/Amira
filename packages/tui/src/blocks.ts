@@ -10,6 +10,12 @@ export {
   LinesBlock,
   userBlock,
 } from "./blocks/base.ts"
+export {
+  CommandBlock,
+  type CommandOutputEntry,
+  type CommandOutputLevel,
+  renderCommandCard,
+} from "./blocks/command.ts"
 export { ReasoningBlock, SummaryBlock } from "./blocks/reasoning.ts"
 export {
   type CodeFrame,

@@ -152,10 +152,10 @@ for (const mode of ["fullscreen"] as const) {
       s.terminal.send("/swarm goal\r")
       await s.shows("Workers finished.")
       await s.idle()
-      expect(s.all().match(/› \/swarm goal/g)).toHaveLength(1)
+      expect(s.all().match(/\/swarm goal/g)).toHaveLength(1)
       expect(s.all()).not.toContain(longPrompt)
-      // The note of what it loaded hangs under the echo, as the command's own output would.
-      expect(s.all()).toContain("› /swarm goal\n└ Coordinating workers")
+      // The note of what it loaded renders inside the command's card.
+      expect(s.all()).toMatch(/╭─ \/swarm goal ─+╮\n│ Coordinating workers +│/)
       expect(s.agent.messages[0]).toEqual(
         userMessage(longPrompt, { text: "/swarm goal", note: "Coordinating workers" }),
       )
@@ -167,7 +167,8 @@ for (const mode of ["fullscreen"] as const) {
       await s.agent.prompt(userMessage("another prompt", { text: "/swarm goal" }))
       await s.shows("Next answer.")
       await s.idle()
-      expect(s.all().match(/› \/swarm goal/g)).toHaveLength(2)
+      expect(s.all().match(/\/swarm goal/g)).toHaveLength(2)
+      expect(s.all().match(/› \/swarm goal/g)).toHaveLength(1)
     } finally {
       await closeImageApp(s)
     }
@@ -345,7 +346,8 @@ test("Esc closes the popup without leaving the text; Enter then runs what was ty
   expect(live()).toContain("│ › /sta")
   terminal.send("tus\r")
   await shows("STATUS OK")
-  expect(all()).toContain("› /status")
+  expect(all()).toContain("/status")
+  expect(all()).toContain("╭─")
   terminal.send("\x03")
   await exited
 })
@@ -389,8 +391,8 @@ test("a command that sends a long prompt shows as typed, with its note, while th
   await s.shows("Reviewing.")
   await s.idle()
   const text = s.all()
-  expect(text.match(/› \/review-pr 123/g)).toHaveLength(1)
-  expect(text).toContain("› /review-pr 123\n└ Loaded skill review-pr (40 lines)")
+  expect(text.match(/\/review-pr 123/g)).toHaveLength(1)
+  expect(text).toMatch(/╭─ \/review-pr 123 ─+╮\n│ Loaded skill review-pr \(40 lines\) +│/)
   expect(text).not.toContain("instruction line")
   const sent = s.mock.requests[0]!.messages[0]!
   expect(sent).toEqual({ role: "user", content: [{ type: "text", text: long }] })
@@ -466,7 +468,7 @@ test("a line an input handler claims runs at once, also during a turn, and never
   await shows("→ writer: message sent")
   expect(got).toEqual(["@writer keep it short"])
   await idle()
-  expect(all()).toContain("› @writer keep it short")
+  expect(all()).toContain("╭─ @writer keep it short ")
   // Not steered into the turn: the model only ever saw the first message.
   expect(mock.requests).toHaveLength(1)
   expect(JSON.stringify(agent.messages)).not.toContain("keep it short")

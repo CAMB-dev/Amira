@@ -578,7 +578,7 @@ test("a view prints snapshots at command output levels, including after closing"
     "the printed output",
   )
   expect(s.view()).toContain("queued snapshot")
-  expect(s.view()).toContain("└ view warning")
+  expect(s.view()).toContain("⚠️ view warning")
   expect(s.view()).toContain("✗ view error")
   expect(s.view()).not.toContain("› /agents")
   s.terminal.send("\x03")

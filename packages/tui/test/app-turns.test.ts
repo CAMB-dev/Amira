@@ -292,9 +292,9 @@ test("/verbose sets the tool output level, printed under the command", async () 
   const { terminal, all, shows, exited } = await setup([], { commands: testCommands([]), tuiCommands: true })
   terminal.send("/verbose collapsed\r")
   await shows("Tool output: collapsed")
-  // Wrapped to the width, hanging under the result mark, directly below the echo.
-  expect(all()).toContain(
-    "› /verbose collapsed\n└ Tool output: collapsed (every tool call; folded ones keep\n  theirs; ctrl+o toggles summary/full)",
+  // Wrapped cleanly inside the command's titled hairline card.
+  expect(all()).toMatch(
+    /╭─ \/verbose collapsed ─+╮\n│ Tool output: collapsed \(every tool call; folded ones +│\n│ keep theirs; ctrl\+o toggles summary\/full\) +│\n╰─+╯/,
   )
   terminal.send("/verbose loud\r")
   await shows('Unknown level "loud"')
