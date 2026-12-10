@@ -5,6 +5,7 @@ import path from "node:path"
 import { extensionDirectory } from "./extensions.ts"
 import { launchDaemon } from "./launch.ts"
 import { type CleanupRecord, readCleanupRecord, removeOwnedRoot } from "./ownership.ts"
+import type { TerminalAppearance } from "./terminal-colors.ts"
 
 export const checkout = path.resolve(import.meta.dir, "../..")
 const identity = createHash("sha256")
@@ -17,6 +18,8 @@ export interface StartOptions {
   cols: number
   rows: number
   theme?: string
+  /** Default colours of the emulated terminal; see terminalAppearance for the default. */
+  terminal?: TerminalAppearance
   scenario?: string
   extensions?: string[]
   idleTimeout: number

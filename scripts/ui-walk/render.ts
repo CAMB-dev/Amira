@@ -53,13 +53,14 @@ const ANSI_THEME_KEYS = [
 
 const FONT_FAMILIES = {
   // Prefer Consolas' separate bold/italic faces over variable-only Cascadia installations.
-  win32: "Consolas, Cascadia Mono, Segoe UI Symbol, Microsoft YaHei, MS Gothic, SimSun, Malgun Gothic",
+  win32:
+    "Consolas, Cascadia Mono, Segoe UI Symbol, Microsoft YaHei, MS Gothic, SimSun, Malgun Gothic, Segoe UI",
   darwin:
     "Menlo, Apple Symbols, PingFang SC, Hiragino Sans GB, Hiragino Sans, Apple SD Gothic Neo, Songti SC",
   linux: "DejaVu Sans Mono, Noto Sans Mono CJK SC, Noto Sans CJK SC, Noto Sans CJK JP, WenQuanYi Zen Hei",
 }
 const FONT_FILE =
-  /^(?:cascadiamono.*|consola[biz]?|seguisym|apple ?symbols|msyh(?:bd|l)?|msgothic|simsun.*|malgun.*|menlo.*|pingfang.*|hiragino.*|applesdgothicneo.*|songti.*|dejavusansmono.*|notosans(?:mono)?cjk.*|wqy.*)\.(?:ttf|otf|ttc)$/i
+  /^(?:cascadiamono.*|consola[biz]?|seguisym|segoeui|apple ?symbols|msyh(?:bd|l)?|msgothic|simsun.*|malgun.*|menlo.*|pingfang.*|hiragino.*|applesdgothicneo.*|songti.*|dejavusansmono.*|notosans(?:mono)?cjk.*|wqy.*)\.(?:ttf|otf|ttc)$/i
 
 let rendererReady: Promise<Uint8Array[]> | undefined
 
@@ -138,6 +139,9 @@ async function loadFonts(): Promise<Uint8Array[]> {
   const selected = fallback ? [...mono, fallback] : [...mono]
   const symbols = available.find((file) => /^(?:seguisym|apple ?symbols)\./i.test(basename(file)))
   if (symbols) selected.push(symbols)
+  // Arabic and Hebrew; neither the mono faces nor the CJK fallbacks cover them.
+  const rtl = available.find((file) => /^segoeui\./i.test(basename(file)))
+  if (rtl) selected.push(rtl)
   return Promise.all(selected.map(async (file) => new Uint8Array(await readFile(file))))
 }
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Terminal } from "@xterm/headless"
 import { PNG } from "pngjs"
 import { renderScreen, screenAnsi, screenText } from "./render.ts"
+import { TERMINAL_THEMES } from "./terminal-colors.ts"
 
 const terminals: Terminal[] = []
 
@@ -64,6 +65,36 @@ describe("renderScreen", () => {
     expect(pixel(png, 999, 639)).toEqual([0, 0, 0, 255])
     expect(containsColor(png, 0, 0, 50, [255, 255, 255, 255])).toBe(true)
   }, 30_000)
+
+  test("draws default colours from the light terminal theme", async () => {
+    const term = terminal(10, 2)
+    term.options.theme = TERMINAL_THEMES.light
+    await write(term, "hi\x1b[1;5H")
+    const png = await image(term)
+    expect(pixel(png, 99, 39)).toEqual([255, 255, 255, 255])
+    expect(containsColor(png, 0, 0, 20, [0, 0, 0, 255])).toBe(true)
+    // The block cursor is drawn in the default foreground, not white-on-white.
+    expect(pixel(png, 45, 10)).toEqual([0, 0, 0, 255])
+  }, 30_000)
+
+  test.skipIf(process.platform !== "win32")(
+    "draws Arabic letters from a fallback font instead of missing-glyph boxes",
+    async () => {
+      const term = terminal(4, 2)
+      await write(term, "\x1b[?25lب͸")
+      const png = await image(term)
+      const letter: number[][] = []
+      const missing: number[][] = []
+      for (let y = 0; y < 20; y++) {
+        for (let x = 0; x < 10; x++) {
+          letter.push(pixel(png, x, y))
+          missing.push(pixel(png, x + 10, y))
+        }
+      }
+      expect(letter).not.toEqual(missing)
+    },
+    30_000,
+  )
 
   test("preserves RGB, ANSI, cube, grayscale, default and inverse colors", async () => {
     const term = terminal(12, 2)
