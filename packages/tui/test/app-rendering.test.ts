@@ -339,12 +339,12 @@ test("live panels sit above the input in fullscreen, fold with Ctrl+T and follow
     })
     await waitFor(() => live().includes("› test it"), `${mode}: the panel`)
     const rows = live().split("\n")
-    // On the content column, as the input box text and the key hint.
-    const panelRow = rows.findIndex((r) => r.startsWith("  Todos 1/3"))
-    const boxRow = rows.findIndex((r) => r.startsWith("╭"))
+    // Live panel renders in its rounded hairline card right above the input box.
+    const panelRow = rows.findIndex((r) => r.startsWith("╭─ Todos 1/3"))
+    const boxRow = rows.findIndex((r, i) => i > panelRow && r.startsWith("╭"))
     expect(panelRow).toBeGreaterThan(-1)
-    // The panel, then a blank line, then the input box.
-    expect(boxRow).toBe(panelRow + 5)
+    // Top border + 3 items + bottom border + blank gap = 6 rows before the input box.
+    expect(boxRow).toBe(panelRow + 6)
     expect(seen?.hasData).toBe(true)
     // How to fold them is in the key reference, not the hint.
     expect(live()).not.toContain("fold panels")

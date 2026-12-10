@@ -12,6 +12,7 @@ import {
   type PanelDefinition,
   type PanelLine,
   type PanelRenderOptions,
+  padCells,
   plural,
   type SessionControl,
   type SubagentInfo,
@@ -125,30 +126,59 @@ function taskRow(task: Task, now: number, separator = "·"): string {
 }
 
 /**
- * A panel row: the shared status badge, then name, elapsed time, label and last output line,
- * the name and time padded so every row's columns line up.
+ * A panel row: the shared status badge, then readable label, right-aligned elapsed time,
+ * quiet task id (omitted in compact sidebar rails), and aligned latest output line.
  */
 function taskSegments(
   task: Task,
   opts: PanelRenderOptions,
-  columns: { name: number; time: number },
+  columns: { name: number; label: number; time: number },
 ): ViewSegment[] {
-  const separator = ` ${opts.glyphs?.separator ?? "·"} `
+  const more = opts.glyphs?.more ?? "…"
   const badge = AGENT_STATUS_BADGES[task.state]
   const rawTime = taskTime(task, opts.now)
   const timeCell = columns.time > 0 ? (rawTime || "-").padStart(columns.time) : ""
-  const head = [
-    ...(opts.statusBadge?.(task.state, { pad: true }) ?? [{ kind: badge.role, text: badge.label.padEnd(7) }]),
-    { kind: "muted" as const, text: ` ${taskName(task).padEnd(columns.name)}${separator}` },
-    ...(timeCell ? [{ kind: "muted" as const, text: `${timeCell}${separator}` }] : []),
+  const compact = opts.width <= 46
+
+  if (compact) {
+    const icon = opts.statusBadge?.(task.state, { label: "" }) ?? [{ kind: badge.role, text: badge.symbol }]
+    const iconW = icon.reduce((n, part) => n + textCells(part.text), 0)
+    const timeW = timeCell ? textCells(timeCell) + 2 : 0
+    const restRoom = Math.max(0, opts.width - iconW - 1 - timeW)
+    const last = restRoom >= 14 ? oneLine(task.last) : ""
+    const labelCap = Math.min(columns.label, last ? Math.max(8, Math.floor(restRoom * 0.45)) : restRoom)
+    const label = clip(task.label, Math.max(4, labelCap), more)
+    const labelPadded = last ? padCells(label, Math.max(textCells(label), labelCap)) : label
+    const lastRoom = Math.max(0, restRoom - textCells(labelPadded) - (last ? 2 : 0))
+    const lastClipped = last && lastRoom >= 4 ? clip(last, lastRoom, more) : ""
+    return [
+      ...icon,
+      { kind: "text", text: ` ${labelPadded}` },
+      ...(timeCell ? [{ kind: "muted" as const, text: `  ${timeCell}` }] : []),
+      ...(lastClipped ? [{ kind: "muted" as const, text: `  ${lastClipped}` }] : []),
+    ]
+  }
+
+  const head = opts.statusBadge?.(task.state, { pad: true }) ?? [
+    { kind: badge.role, text: badge.label.padEnd(7) },
   ]
-  const room = Math.max(0, opts.width - head.reduce((n, part) => n + textCells(part.text), 0))
-  const last = room >= 10 ? oneLine(task.last) : ""
-  const label = clip(task.label, last ? Math.max(8, Math.floor(room / 2)) : room, opts.glyphs?.more ?? "…")
+  const headW = head.reduce((n, part) => n + textCells(part.text), 0)
+  const nameText = taskName(task)
+  const nameCol = padCells(nameText, columns.name)
+  const fixedMeta = (timeCell ? textCells(timeCell) + 2 : 0) + textCells(nameCol) + 2
+  const avail = Math.max(0, opts.width - headW - 2 - fixedMeta)
+  const last = avail >= 14 ? oneLine(task.last) : ""
+  const labelCap = Math.min(columns.label, last ? Math.max(8, Math.floor(avail * 0.48)) : avail)
+  const label = clip(task.label, Math.max(4, labelCap), more)
+  const labelCell = padCells(label, Math.max(textCells(label), labelCap))
+  const lastRoom = Math.max(0, avail - textCells(labelCell) - (last ? 2 : 0))
+  const lastClipped = last && lastRoom >= 4 ? clip(last, lastRoom, more) : ""
   return [
     ...head,
-    { kind: "text", text: label },
-    ...(last ? [{ kind: "muted" as const, text: `${separator}${last}` }] : []),
+    { kind: "text", text: `  ${labelCell}` },
+    ...(timeCell ? [{ kind: "muted" as const, text: `  ${timeCell}` }] : []),
+    { kind: "dim", text: `  ${nameCol}` },
+    ...(lastClipped ? [{ kind: "muted" as const, text: `  ${lastClipped}` }] : []),
   ]
 }
 
@@ -180,6 +210,7 @@ export function tasksPanel(
       if (opts.collapsed) return lines
       const columns = {
         name: Math.max(...live.map((task) => textCells(taskName(task)))),
+        label: Math.min(28, Math.max(...live.map((task) => textCells(task.label)))),
         time: Math.max(...live.map((task) => textCells(taskTime(task, opts.now)))),
       }
       return [

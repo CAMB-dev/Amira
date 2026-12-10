@@ -109,6 +109,14 @@ export interface ViewHost {
   bottom(width: number, ctx: RenderContext, budget: number): string[]
   /** The fixed header above the transcript. */
   header?(width: number, ctx: RenderContext): string[]
+  /** Optional right-hand floating overlay card or sidebar rail on wide terminals; undefined when inactive. */
+  sidebar?(
+    width: number,
+    height: number,
+    ctx: RenderContext,
+  ): { width: number; gap: number; lines: string[]; floating: boolean } | undefined
+  /** Scroll the right-hand sidebar by `delta` rows; true when handled. */
+  scrollSidebar?(delta: number): boolean
   /** The full-screen view open over the conversation: a form or the sub-agent viewer. */
   overlay: Component
   /** Opts into terminal-sized overlay geometry, leaving the last margined transcript frame behind a card. */

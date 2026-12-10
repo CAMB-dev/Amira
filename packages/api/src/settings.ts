@@ -259,6 +259,8 @@ export interface PackageSettings {
   untrustedProjects?: string[]
 }
 
+export type TuiPanelLayout = "auto" | "float" | "dock" | "tabbed" | "sidebar"
+
 export interface TuiSettings {
   /** @deprecated Ignored: the UI always runs fullscreen. "inline" shows a removal notice. */
   mode?: "fullscreen" | "inline"
@@ -322,6 +324,16 @@ export interface TuiSettings {
    * (the tool output level "summary"; "full" shows all). 0 shows none. See DEFAULT_SHELL_OUTPUT_LINES.
    */
   shellOutputLines?: number
+  /**
+   * Where live panels (background tasks, todo, swarm, workflow) render:
+   * - "float": floating card overlaid in the top-right on wide terminals (>=120 cols, zero layout squeeze)
+   * - "dock": unified rounded hairline card above the composer
+   * - "tabbed": compact single-card tabbed dock above the composer with capped height
+   * - "sidebar": dedicated right sidebar split on wide terminals (>=120 cols), falling back to "dock" when narrow
+   * - "auto": floating top-right card on wide terminals (>=120 cols), tabbed dock when narrow
+   * See DEFAULT_TUI_PANEL_LAYOUT.
+   */
+  panelLayout?: TuiPanelLayout
 }
 
 export type WebSearchBackend = "exa" | "brave" | "tavily" | "searxng"

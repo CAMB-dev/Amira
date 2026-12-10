@@ -330,6 +330,7 @@ Settings for the `web_search` and `web_fetch` tools. Hide either tool with `tool
 | `tui.submitWhileWorking` | `"steer" \| "queue"` | `"steer"` | What Enter does while a turn runs: `"steer"` sends the message into the running turn, `"queue"` sends it after the turn. The queue key does the other. |  |
 | `tui.images` | `"auto" \| "on" \| "off"` | `"auto"` | Draw images in replies (with the `images` extension): `"auto"` where the terminal supports it, `"on"` everywhere, `"off"` never. |  |
 | `tui.shellOutputLines` | `number` | `3` | Last output lines shown under a shell command that succeeded; `0` shows none. |  |
+| `tui.panelLayout` | `"auto" \| "float" \| "dock" \| "tabbed" \| "sidebar"` | `"auto"` | Where live panels (background tasks, todo, swarm, workflow) render: `"float"` overlays a floating card in the top-right corner on wide terminals (`>=120` cols) without squeezing the transcript or composer; `"dock"` stacks them in one unified hairline card above the composer; `"tabbed"` shows one panel at a time in a compact height-capped bottom card with clickable tabs; `"sidebar"` reserves a right sidebar split on wide terminals (`>=120` cols); `"auto"` uses `"float"` on wide terminals and `"tabbed"` when narrow. |  |
 
 ## Sub-agents
 

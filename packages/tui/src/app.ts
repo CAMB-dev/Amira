@@ -2,6 +2,7 @@ import { isNoModel } from "@amira/ai"
 import {
   type AnyEvent,
   DEFAULT_TUI_IMAGES,
+  DEFAULT_TUI_PANEL_LAYOUT,
   DEFAULT_TUI_SUBMIT_WHILE_WORKING,
   type EventMap,
   type ToolDetailLevel,
@@ -252,6 +253,7 @@ async function runFullscreen(
     canRewind: () => rewind.canRewind(),
     status: opts.status,
     panels: opts.panels,
+    panelLayout: () => settings.panelLayout ?? DEFAULT_TUI_PANEL_LAYOUT,
     editor,
     keys,
     reaches,
@@ -324,6 +326,8 @@ async function runFullscreen(
       return rows
     },
     header,
+    sidebar: (width, height, ctx) => bottomArea.sidebar(width, height, ctx),
+    scrollSidebar: (delta) => bottomArea.scrollSidebar(delta),
     overlay: new View((width, ctx) => overlays.render(width, ctx)),
     overlayCard: (width, ctx) => overlays.overlayCard(width, ctx),
     overlayCardSpec: (width, ctx) => overlays.overlayCardSpec(width, ctx),

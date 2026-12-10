@@ -47,11 +47,15 @@ function applyEditableToLive(
   previewingTheme: boolean,
   deps: Pick<SettingsCommandDeps, "themes" | "termStatus" | "requestRender" | "redraw">,
 ): void {
-  const layoutChanged = target.margin !== next.margin || target.marginRows !== next.marginRows
+  const layoutChanged =
+    target.margin !== next.margin ||
+    target.marginRows !== next.marginRows ||
+    target.panelLayout !== next.panelLayout
   const shimmer = shimmerEffectFromChoice(next.shimmer, originalShimmer)
   Object.assign(target, {
     margin: next.margin,
     marginRows: next.marginRows,
+    panelLayout: next.panelLayout,
     shellOutputLines: next.shellOutputLines,
     theme: next.theme,
     themeVariant: next.themeVariant,

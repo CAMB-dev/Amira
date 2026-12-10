@@ -12,6 +12,7 @@ import {
   stripAnsi,
   stripColors,
   truncateToWidth,
+  visibleWidth,
   wrapText,
 } from "@amira/tui-kit"
 import { pauseFullScreen } from "../../tui-kit/src/renderer-controls.ts"
@@ -125,6 +126,9 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
   /** Rows of the transcript in the last frame, for mouse clicks. */
   let paneRows = 0
   let paneTop = 0
+  let activeLeftWidth: number | undefined
+  let sidebarStart = Number.POSITIVE_INFINITY
+  let sidebarEndRow = 0
   let pinned: LinesBlock | undefined
   let pinnedRows = 0
 
@@ -165,7 +169,7 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
 
   const findSelect = createFindSelect({
     editorEmpty: () => host.editorEmpty(),
-    contentWidth: () => geometry().width,
+    contentWidth: () => activeLeftWidth ?? geometry().width,
     env,
     keys,
     openSubagent: host.openSubagent ? (id) => host.openSubagent?.(id) : undefined,
@@ -197,14 +201,24 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     if (header.length) header.push("")
     if (activeBoundary) header.push(...activationBoundary(activeBoundary, width, theme))
     paneTop = header.length
+    const bodyHeight = Math.max(1, ctx.rows - paneTop)
+    const sidebar = host.sidebar?.(width, bodyHeight, ctx)
+    const hasSidePanel = !!sidebar && sidebar.width > 0 && sidebar.lines.length > 0
+    const isSplitSidebar = hasSidePanel && !sidebar.floating
+    const isFloatingCard = hasSidePanel && sidebar.floating
+    // Floating cards never squeeze the transcript or composer; only explicit "sidebar" splits width.
+    const leftWidth = isSplitSidebar ? Math.max(40, width - sidebar.width - sidebar.gap) : width
+    activeLeftWidth = leftWidth
+    sidebarStart = hasSidePanel ? width - sidebar.width : Number.POSITIVE_INFINITY
+    sidebarEndRow = hasSidePanel ? paneTop + sidebar.lines.length : 0
     const barRows = findSelect.finding || pane.selected ? 1 : 0
     // One editor row, two edges, status and footer take precedence on short screens.
     // Still leave at least one transcript row and its scroll note.
     const bottomRoom = Math.max(1, ctx.rows - paneTop - barRows - 2)
     const budget = Math.min(bottomRoom, Math.max(5, ctx.rows - MIN_TRANSCRIPT_ROWS - 1 - barRows - paneTop))
-    const bottom = host.bottom(width, ctx, budget)
+    const bottom = host.bottom(leftWidth, ctx, budget)
     const available = Math.max(1, ctx.rows - bottom.length - barRows - 1 - paneTop)
-    const frameEnv = env(width)
+    const frameEnv = env(leftWidth)
     pinned = undefined
     pinnedRows = 0
     const rows = pane.render(frameEnv, available, (layout) => {
@@ -216,9 +230,9 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     paneRows = rows.length
     // Rendering refreshes matches as text streams in; the bar uses this frame's counts.
     const bar = findSelect.finding
-      ? [findSelect.findBar(width)]
+      ? [findSelect.findBar(leftWidth)]
       : pane.selected
-        ? [findSelect.selectBar(width)]
+        ? [findSelect.selectBar(leftWidth)]
         : []
     // Image coordinates are transcript-relative; the fixed header stays above them.
     for (const p of pane.placements) ctx.place?.({ ...p, row: p.row + paneTop })
@@ -236,10 +250,41 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
                 theme.fg2(rowsBelow) +
                 theme.muted(endHint())
             : theme.accent(`  ${glyphs.arrowDown} `) + theme.fg2(rowsBelow) + theme.muted(endHint()),
-          width,
+          leftWidth,
           viewEllipsis(),
         )
-    return [...header, ...rows, below, ...bar, ...bottom]
+    const body = [...rows, below, ...bar, ...bottom]
+    if (!hasSidePanel) return [...header, ...body]
+    if (isFloatingCard) {
+      // Overlay the elevated card cleanly in the top-right without reflowing or squeezing the left side.
+      const cardLeft = Math.max(0, width - sidebar.width)
+      const moat = Math.min(sidebar.gap, cardLeft)
+      const clipAt = Math.max(0, cardLeft - moat)
+      const merged = [...body]
+      for (let i = 0; i < sidebar.lines.length && i < merged.length; i++) {
+        const bgRow = merged[i] ?? ""
+        const leftPart = clipAt > 0 ? truncateToWidth(bgRow, clipAt, "") : ""
+        const pad = Math.max(0, cardLeft - visibleWidth(leftPart))
+        merged[i] = `${leftPart}${" ".repeat(pad)}${sidebar.lines[i]!}`
+      }
+      return [...header, ...merged]
+    }
+    const totalBodyRows = Math.max(body.length, sidebar.lines.length)
+    const gapStr = " ".repeat(sidebar.gap)
+    const merged: string[] = []
+    for (let i = 0; i < totalBodyRows; i++) {
+      const left = body[i] ?? ""
+      const right = sidebar.lines[i] ?? ""
+      if (!right) {
+        merged.push(left)
+        continue
+      }
+      const leftW = visibleWidth(left)
+      const fit = leftW > leftWidth ? truncateToWidth(left, leftWidth, "") : left
+      const pad = Math.max(0, leftWidth - visibleWidth(fit))
+      merged.push(`${fit}${" ".repeat(pad)}${gapStr}${right}`)
+    }
+    return [...header, ...merged]
   })
   const margined = marginView(content, host.settings)
   // Cache the terminal frame after transcript margins; only cards bypass those margins.
@@ -302,7 +347,7 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     paneRows: () => paneRows,
     paneTop: () => paneTop + geometry().rows,
     paneLeft: () => geometry().left,
-    paneWidth: () => geometry().width,
+    paneWidth: () => activeLeftWidth ?? geometry().width,
     stickyPrompt: () => pinned,
     stickyRows: () => pinnedRows,
     requestRender: () => renderer.requestRender(),
@@ -645,7 +690,20 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     },
     handleInput(e) {
       if (overlay) return false
-      if (e.type === "mouse") return mouseHandlers.mouse(e)
+      if (e.type === "mouse") {
+        const localY = e.y - geometry().rows
+        if (
+          e.action === "wheel" &&
+          sidebarStart < Number.POSITIVE_INFINITY &&
+          e.x - geometry().left >= sidebarStart &&
+          localY >= paneTop &&
+          localY < sidebarEndRow &&
+          host.scrollSidebar?.(e.button === "up" ? -3 : 3)
+        ) {
+          return true
+        }
+        return mouseHandlers.mouse(e)
+      }
       if (e.type === "focus") return false
       if (findSelect.finding) return findSelect.findKey(e)
       if (pane.selected && findSelect.selectKey(e)) return true

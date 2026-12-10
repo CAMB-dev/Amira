@@ -89,6 +89,7 @@ export const DEFAULT_TUI_CLOCK = "auto"
 export const DEFAULT_TUI_REFLOW = "auto"
 export const DEFAULT_TUI_SUBMIT_WHILE_WORKING = "steer"
 export const DEFAULT_TUI_IMAGES = "auto"
+export const DEFAULT_TUI_PANEL_LAYOUT = "auto"
 export const DEFAULT_SHELL_OUTPUT_LINES = 3
 
 export const DEFAULT_MCP_ARGS: readonly string[] = Object.freeze([])

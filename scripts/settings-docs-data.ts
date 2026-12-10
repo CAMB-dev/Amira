@@ -901,6 +901,12 @@ export const annotations: Record<string, Annotation> = {
     zh: "标题栏上方和按键提示行下方的空行数（整数 0–2）。终端不足 24 行时自动取消。",
     ja: "ヘッダーの上とキー操作のヒント行の下に設ける空行数（整数 0–2）です。24 行未満の端末では空行を省きます。",
   },
+  "tui.panelLayout": {
+    default: documentedDefault("tui.panelLayout"),
+    en: 'Where live panels (background tasks, todo, swarm, workflow) render: `"float"` overlays a floating card in the top-right corner on wide terminals (`>=120` cols) without squeezing the transcript or composer; `"dock"` stacks them in one unified hairline card above the composer; `"tabbed"` shows one panel at a time in a compact height-capped bottom card with clickable tabs; `"sidebar"` reserves a right sidebar split on wide terminals (`>=120` cols); `"auto"` uses `"float"` on wide terminals and `"tabbed"` when narrow.',
+    zh: '实时面板（后台任务、TODO、Swarm、Workflow）的布局方式：`"float"` 在宽终端（`>=120` 列）以右上角悬浮卡片覆盖显示，不挤占正文与输入框宽度；`"dock"` 在输入框上方以合并圆角细框堆叠显示；`"tabbed"` 在底部用单卡多标签限高显示（支持点击切换）；`"sidebar"` 在宽终端（`>=120` 列）划分右侧固定分栏；`"auto"` 在宽屏使用右上角悬浮卡片、窄屏自动切换为底部多标签。',
+    ja: 'ライブパネル（バックグラウンドタスク、TODO、Swarm、Workflow）の配置方法です。`"float"` は広い端末（`>=120` 列）で右上にフローティングカードを重ねて表示し、会話や入力欄の幅を圧迫しません。`"dock"` は入力欄の上に統合カードで積み上げ、`"tabbed"` は高さ上限付きのタブ付きカードで 1 つずつ表示します。`"sidebar"` は広い端末（`>=120` 列）で右サイドバーを確保し、`"auto"` は広い端末でフローティング、狭い端末でタブ付きカードを使います。',
+  },
   "tui.theme": {
     default: documentedDefault("tui.theme"),
     en: 'A theme name, or `"auto"` for Amira following the terminal background (dark if unknown). `"dark"` and `"light"` select Amira explicitly; `"terminal"` uses the terminal\'s own ANSI colors. `/theme` previews and saves a named theme.',

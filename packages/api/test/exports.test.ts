@@ -293,6 +293,7 @@ test("the public API exports stay stable", async () => {
     "DEFAULT_TUI_MARGIN_ROWS",
     "DEFAULT_TUI_MODE",
     "DEFAULT_TUI_NOTIFY",
+    "DEFAULT_TUI_PANEL_LAYOUT",
     "DEFAULT_TUI_PROGRESS",
     "DEFAULT_TUI_REFLOW",
     "DEFAULT_TUI_SUBMIT_WHILE_WORKING",
