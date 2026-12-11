@@ -14,6 +14,7 @@ import { dialogFrame } from "../dialog-frame.ts"
 import { glyphs } from "../glyphs.ts"
 import { styleHint } from "../hint.ts"
 import { type Keybindings, keyLabel } from "../keybindings.ts"
+import { selectedText } from "../picker.ts"
 
 const PRESETS = Object.keys(SHIMMER_PRESETS) as ShimmerPreset[]
 const CHOICES = ["theme", ...PRESETS] as const
@@ -224,7 +225,7 @@ export class ShimmerControl {
     ]
     const rows = KNOBS.map((key, index) => {
       const text = `${key}: ${values[index]}`
-      return index === this.knob ? theme.accent(`${glyphs.choice} ${text}`) : `  ${theme.muted(text)}`
+      return index === this.knob ? selectedText(theme)(`${glyphs.choice} ${text}`) : `  ${theme.muted(text)}`
     })
     // Reserve title, interior hint and bottom edge before choosing the visible knob window,
     // then the blank rows that set the knobs apart from title and hint, as other dialogs have.

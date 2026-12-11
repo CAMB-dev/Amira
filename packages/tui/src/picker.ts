@@ -1,4 +1,4 @@
-import { bold, type Theme, truncateToWidth, visibleWidth } from "@amira/tui-kit"
+import { bold, type StyleFn, type Theme, truncateToWidth, visibleWidth } from "@amira/tui-kit"
 import { glyphs, viewEllipsis } from "./glyphs.ts"
 
 /** Rows of items shown at once; the list scrolls to keep the selection visible. */
@@ -8,6 +8,14 @@ export const PICKER_ROWS = 8
 export interface PickerRow {
   label: string
   description?: string
+}
+
+/**
+ * How every list draws its selected row (cursor and label): accent and bold, as /settings does,
+ * so it stands out on light themes too. Unstyled themes (plain text) get no bare bold escapes.
+ */
+export function selectedText(theme: Theme): StyleFn {
+  return theme.accent("x") === "x" ? theme.accent : (s) => bold(theme.accent(s))
 }
 
 /** The most of the width the label column takes when rows have descriptions. */
@@ -42,8 +50,7 @@ export function pickerRows(
   const described = rows.some((r) => r.description)
   const room = Math.max(8, Math.floor((width - 2) * LABEL_SHARE))
   const col = Math.min(room, labelMax, Math.max(...rows.map((r) => visibleWidth(r.label))))
-  // Unstyled themes (plain text) get no bare bold escapes.
-  const strong = theme.accent("x") === "x" ? (s: string) => s : bold
+  const strong = selectedText(theme)
   const lines = shown.map((r, i) => {
     onRow?.(start + i, i)
     const label =
@@ -52,7 +59,7 @@ export function pickerRows(
     const desc = r.description ? `  ${theme.muted(r.description)}` : ""
     const line =
       start + i === selected
-        ? `${strong(theme.accent(glyphs.choice))} ${strong(theme.accent(label))}${pad}${desc}`
+        ? `${strong(glyphs.choice)} ${strong(label)}${pad}${desc}`
         : `  ${label}${pad}${desc}`
     return truncateToWidth(line, width, viewEllipsis())
   })

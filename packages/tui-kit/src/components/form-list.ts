@@ -1,5 +1,6 @@
 import type { RenderContext } from "../component.ts"
 import { chromeGlyphs, defaultGlyphs } from "../glyphs.ts"
+import { bold } from "../style.ts"
 import { truncateToWidth, visibleWidth } from "../width.ts"
 import type { FormChoice } from "./form.ts"
 
@@ -43,6 +44,8 @@ export function renderFormList(
   const { theme } = ctx
   const chrome = chromeGlyphs(ctx.glyphs)
   const pointer = ctx.glyphs?.pointer ?? defaultGlyphs.pointer ?? "›"
+  // The highlighted row is accent and bold, as the focused field is; no bare bold without colour.
+  const lit = (text: string) => theme.accent(ctx.color ? bold(text) : text)
   state.highlight = Math.max(0, Math.min(state.highlight, rows.length - 1))
   if (state.highlight < state.top) state.top = state.highlight
   if (state.highlight >= state.top + LIST_ROWS) state.top = state.highlight - LIST_ROWS + 1
@@ -80,7 +83,7 @@ export function renderFormList(
       if (widths.length) {
         const labelWidth = Math.max(0, width - visibleWidth(prefix) - widths.reduce((n, w) => n + w + gap, 0))
         const name = truncateToWidth(`${o.label ?? o.value}${desc}`, labelWidth, chrome.more)
-        const label = hl ? theme.accent(prefix + name) : prefix + name
+        const label = hl ? lit(prefix + name) : prefix + name
         const detail = columns(o.detail)
         if (!detail.slice(0, widths.length).some(Boolean)) return label
         const notes = widths
@@ -96,10 +99,10 @@ export function renderFormList(
         const name = truncateToWidth(`${o.label ?? o.value}${desc}`, labelWidth, chrome.more)
         const detail = truncateToWidth(o.detail, detailWidth, chrome.more)
         const padding = Math.max(0, width - visibleWidth(prefix + name + detail))
-        return `${hl ? theme.accent(prefix + name) : prefix + name}${" ".repeat(padding)}${theme.muted(detail)}`
+        return `${hl ? lit(prefix + name) : prefix + name}${" ".repeat(padding)}${theme.muted(detail)}`
       }
       return truncateToWidth(
-        `${indent}${hl ? theme.accent(`${pointer} ${box}${o.label ?? o.value}`) : `  ${box}${o.label ?? o.value}`}${desc}`,
+        `${indent}${hl ? lit(`${pointer} ${box}${o.label ?? o.value}`) : `  ${box}${o.label ?? o.value}`}${desc}`,
         width,
         chrome.more,
       )
