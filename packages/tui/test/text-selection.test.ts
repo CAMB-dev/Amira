@@ -386,6 +386,24 @@ test("a message on its band copies as its text without the fill or inter-block g
   expect(pane.selectedText()).toBe("first line\nsecond line")
 })
 
+test("a tree arm joined to its label by the rule is chrome, and rows under it lose its indent", () => {
+  expect(chromeRows(["├─Ran bun test  ✓ 5 lines", "└─Ran tsc", "    Done", "├─Read x", "└─Read x"])).toEqual([
+    { from: 2 },
+    { from: 2 },
+    { from: 2 },
+    { from: 2 },
+    { from: 2 },
+  ])
+  // The plain arm still works, with or without nesting under a rail.
+  expect(chromeRows(["└ read a.ts", "│ └─read b.ts", "│ ├ ✓ done"]).map((r) => r.from)).toEqual([2, 4, 6])
+})
+
+test("a result mark in a tool's output, past the rail's own gap, is the program's text", () => {
+  expect(
+    chromeRows(["│   ✓ greets a visitor", "│   bun test", "│ ✓ 5 lines", "│"]).map((r) => r.from),
+  ).toEqual([4, 4, 4, 0])
+})
+
 test("two-cell ASCII tree marker consumes the grid gap without entering copied content", () => {
   setGlyphs({ treeLast: "`-" })
   try {
