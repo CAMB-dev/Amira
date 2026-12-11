@@ -160,9 +160,16 @@ export class RateLimiter {
   #pump() {
     this.#clock.clearTimeout(this.#timer)
     this.#timer = undefined
+    this.#decay()
     while (this.#queue.length > 0 && this.#canStart()) this.#queue.shift()!.resolve(this.#grant())
-    const wait = this.#pausedUntil - this.#clock.now()
-    if (this.#queue.length > 0 && wait > 0) this.#timer = this.#clock.setTimeout(() => this.#pump(), wait)
+    if (this.#queue.length === 0) return
+    const now = this.#clock.now()
+    // Wake for the end of a Retry-After pause, or for the quiet period that lifts a lowered limit.
+    const pause = this.#pausedUntil - now
+    const quiet =
+      this.#limit !== this.#cap ? this.#lastRateAt + RATE_QUIET_MS - now : Number.POSITIVE_INFINITY
+    const wait = pause > 0 ? pause : quiet
+    if (wait > 0 && Number.isFinite(wait)) this.#timer = this.#clock.setTimeout(() => this.#pump(), wait)
   }
 }
 

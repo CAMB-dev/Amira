@@ -130,6 +130,27 @@ test("successes raise the limit by one (additive increase), until the quiet peri
   expect(l.limit).toBe(Number.POSITIVE_INFINITY)
 })
 
+test("the quiet period frees callers already queued, without waiting for a new request", async () => {
+  const f = fakeClock()
+  const l = new RateLimiter({ clock: f.clock })
+  const slots = await take(l, 2)
+  slots[0]!.rateLimited()
+  expect(l.limit).toBe(1)
+  // Both still run (a long stream); a third caller queues behind the lowered limit.
+  let got = false
+  void l.acquire(live()).then(() => {
+    got = true
+  })
+  await flush()
+  expect(got).toBe(false)
+  f.advance(RATE_QUIET_MS - 1)
+  await flush()
+  expect(got).toBe(false)
+  f.advance(1)
+  await flush()
+  expect(got).toBe(true)
+})
+
 test("a hard cap bounds the limit and the recovery", async () => {
   const l = new RateLimiter({ maxConcurrent: 2 })
   expect(l.limit).toBe(2)
