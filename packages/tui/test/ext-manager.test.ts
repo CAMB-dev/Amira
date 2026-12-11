@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { CommandContext } from "@amira/api"
 import { defaultTheme, type InputEvent, type RenderContext, stripAnsi, visibleWidth } from "@amira/tui-kit"
 import type { LocalOverlay } from "../src/app/overlays.ts"
-import { createBatch, runBatch } from "../src/ext-manager/batch.ts"
+import { batchSummary, createBatch, runBatch } from "../src/ext-manager/batch.ts"
 import { ManagerModel } from "../src/ext-manager/model.ts"
 import { openExtensionManager } from "../src/ext-manager/open.ts"
 import { ManagerView } from "../src/ext-manager/view.ts"
@@ -340,4 +340,296 @@ test("standalone files with settings are listed under Installed and open their s
   expect(model.batch).toBeUndefined()
   press("c")
   expect(actions.settings).toEqual(["/abs/my extension.ts"])
+})
+
+/** The admin as commands get it: fenced, so every read throws once `dead()` says why. */
+function fenced(admin: FakeAdmin, dead: () => string | undefined): FakeAdmin {
+  const check = () => {
+    const why = dead()
+    if (why) throw new Error(why)
+  }
+  return new Proxy(admin, {
+    get(target, k) {
+      check()
+      const value = Reflect.get(target, k)
+      return typeof value === "function"
+        ? (...args: unknown[]) => {
+            check()
+            return Reflect.apply(value, target, args)
+          }
+        : value
+    },
+  })
+}
+
+let closeSettings: (() => void) | undefined
+
+function command(admin: FakeAdmin, signal: AbortSignal, printed: string[], settings: string[] = []) {
+  return {
+    cwd: "/work",
+    session: { extensionAdmin: admin },
+    signal,
+    print: (text: string) => printed.push(text),
+    ui: {
+      extensionSettings: (name: string) => {
+        settings.push(name)
+        return new Promise<void>((resolve) => {
+          closeSettings = resolve
+        })
+      },
+    },
+  } as unknown as CommandContext
+}
+
+test.each([
+  ["the command is cancelled", "cancel"],
+  ["the session is switched", "switch"],
+] as const)("the command still ends when %s while a hidden batch runs", async (_what, how) => {
+  const raw = fakeAdmin()
+  raw.hold = true
+  const abort = new AbortController()
+  let switched = false
+  const admin = fenced(raw, () =>
+    abort.signal.aborted ? "cancelled" : switched ? "command context is no longer current" : undefined,
+  )
+  const printed: string[] = []
+  const { state, deps } = overlays()
+  const opened = openExtensionManager(command(admin, abort.signal, printed), deps)
+  await Bun.sleep(1)
+  const view = state.open as ManagerView
+  view.render(160, ctx(44))
+  view.handleInput(key("tab"))
+  view.model.cursor.browse = "lsp"
+  view.handleInput(key("i"))
+  await Bun.sleep(1)
+  view.handleInput(key("escape"))
+  expect(state.open).toBeUndefined()
+  if (how === "cancel") abort.abort(new Error("cancelled"))
+  else {
+    switched = true
+    raw.release()
+  }
+  expect(await opened).toBe(true)
+  expect(printed.join("\n")).toMatch(how === "cancel" ? /lsp: cancelled/ : /lsp: installed 0\.1\.0/)
+})
+
+test("settings wait while a batch runs, so the batch cannot end the command under them", async () => {
+  const raw = fakeAdmin()
+  raw.hold = true
+  const printed: string[] = []
+  const settings: string[] = []
+  const { state, deps } = overlays()
+  let done = false
+  const opened = openExtensionManager(
+    command(raw, new AbortController().signal, printed, settings),
+    deps,
+  ).then((v) => {
+    done = true
+    return v
+  })
+  await Bun.sleep(1)
+  const view = state.open as ManagerView
+  view.render(160, ctx(44))
+  view.handleInput(key("tab"))
+  view.model.cursor.browse = "lsp"
+  view.handleInput(key("i"))
+  await Bun.sleep(1)
+  view.handleInput(key("tab", { shift: true }))
+  view.model.cursor.installed = "user/btw"
+  view.handleInput(key("c"))
+  expect(settings).toEqual([])
+  expect(view.render(160, ctx(44)).map(stripAnsi).join("\n")).toContain("A batch is running")
+  raw.release()
+  await Bun.sleep(5)
+  expect(state.open).toBe(view)
+  expect(done).toBe(false)
+  // Once it has ended, c opens them and the manager comes back after.
+  view.handleInput(key("c"))
+  expect(settings).toEqual(["btw"])
+  expect(state.open).toBeUndefined()
+  closeSettings?.()
+  await Bun.sleep(1)
+  expect(state.open).toBe(view)
+  expect(done).toBe(false)
+  view.handleInput(key("escape"))
+  expect(await opened).toBe(true)
+})
+
+test("installed ticks hidden by a search or the scope filter are listed and acted on", async () => {
+  const { model, press, type, screen, started } = setup()
+  model.cursor.installed = "user/btw"
+  press(" ")
+  press("/")
+  type("todo")
+  press("enter")
+  press(" ")
+  const rows = screen(160, 44)
+  const text = rows.join("\n")
+  expect(rows[0]).toContain("Extensions · 2 ticked")
+  expect(text).toContain("Ticked, not in results")
+  expect(text).toContain("2 ticked")
+  press("x")
+  expect(model.confirm?.question).toBe("Remove 2 packages from user scope?")
+  press("escape")
+  // Ticks the scope filter hides count the same way.
+  press("/")
+  press("escape")
+  press("p", "p")
+  expect(model.scopeFilter).toBe("project")
+  expect(model.targets().map((r) => r.name)).toEqual(["btw", "todo"])
+  press("e")
+  await Promise.all(started)
+  expect(model.batch?.items.map((i) => i.name)).toEqual(["btw", "todo"])
+})
+
+test("on Updates a tick the scope filter hides is still what u updates", async () => {
+  const { model, press, screen, started, admin } = setup()
+  press("tab", "tab")
+  expect(model.tab).toBe("updates")
+  model.cursor.updates = "project/review"
+  press(" ")
+  press("p")
+  expect(model.scopeFilter).toBe("user")
+  const text = screen(160, 44).join("\n")
+  expect(text).toContain("Ticked, not in results")
+  expect(text).toContain("u update 1")
+  press("u")
+  await Promise.all(started)
+  expect(admin.calls).toEqual(["update review project"])
+})
+
+test("update all leaves out an untrusted project's packages and says so", async () => {
+  const list = fakeAdmin().list()
+  for (const p of list) if (p.scope === "project") p.trusted = false
+  const { model, press, screen, started, admin } = setup(fakeAdmin(list))
+  press("tab", "tab")
+  expect(screen(160, 44).join("\n")).toContain("u update all (1)")
+  press("u")
+  await Promise.all(started)
+  expect(admin.calls).toEqual(["update btw user"])
+  expect(screen(160, 44).join("\n")).toContain("Left out 1 package of the untrusted project; tick to update.")
+  // Ticked on purpose, it updates.
+  model.batchSeen = true
+  model.cursor.updates = "project/review"
+  press(" ", "u")
+  await Promise.all(started)
+  expect(admin.calls.at(-1)).toBe("update review project")
+})
+
+test("an install the host finished just before a cancel is reported as installed", async () => {
+  const admin = fakeAdmin()
+  const batch = createBatch("install", [
+    { key: "user/lsp", name: "lsp", scope: "user" },
+    { key: "user/notify", name: "notify", scope: "user" },
+  ])
+  const install = admin.install.bind(admin)
+  admin.install = async (name, scope, opts) => {
+    const result = await install(name, scope, opts)
+    batch.controller.abort()
+    return result
+  }
+  await runBatch(batch, admin, { changed: () => {}, warn: () => {} })
+  expect(batch.items.map((i) => i.status)).toEqual(["ok", "cancelled"])
+  expect(batchSummary(batch).text).toContain("/reload loads the changes.")
+})
+
+test("the project trust warning follows a project install that worked, not any same-named package", async () => {
+  const run = async (scope: "user" | "project") => {
+    const list = fakeAdmin().list()
+    const admin = fakeAdmin(list)
+    const install = admin.install.bind(admin)
+    admin.install = async (name, s, opts) => {
+      const result = await install(name, s, opts)
+      for (const p of list) if (p.scope === "project") p.trusted = false
+      return result
+    }
+    for (const p of list) if (p.scope === "project") p.trusted = false
+    const printed: string[] = []
+    const { state, deps } = overlays()
+    const opened = openExtensionManager(command(admin, new AbortController().signal, printed), deps)
+    await Bun.sleep(1)
+    const view = state.open as ManagerView
+    view.render(160, ctx(44))
+    view.handleInput(key("tab"))
+    view.model.installScope = scope
+    view.model.cursor.browse = "review"
+    view.handleInput(key("i"))
+    await Bun.sleep(5)
+    view.handleInput(key("escape"))
+    await opened
+    return printed.join("\n")
+  }
+  expect(await run("user")).not.toContain("Project packages load once you trust the project")
+  expect(await run("project")).toContain("Project packages load once you trust the project")
+})
+
+test("the details pane scrolls when focused and marks what is cut", () => {
+  const { model, press, screen } = setup()
+  model.cursor.installed = "user/btw"
+  let text = screen(100, 32).join("\n")
+  expect(text).toMatch(/↓ \d+ more lines?/)
+  expect(text).not.toContain("main model's context")
+  press("right")
+  press("end")
+  text = screen(100, 32).join("\n")
+  expect(text).toContain("main model's context")
+  expect(text).toMatch(/↑ \d+ more lines?/)
+  // The list cursor did not move.
+  expect(model.current()?.name).toBe("btw")
+  press("home")
+  expect(screen(100, 32).join("\n")).toMatch(/↓ \d+ more lines?/)
+  // Another package's details (here after a search moved the cursor) start at the top.
+  press("end")
+  model.cursor.installed = "user/todo"
+  expect(screen(100, 32).join("\n")).not.toMatch(/↑ \d+ more lines?/)
+})
+
+test("a long batch keeps the package in progress in view, and its page scrolls", () => {
+  const { model, screen, press } = setup()
+  const targets = Array.from({ length: 30 }, (_, i) => ({
+    key: `user/x${i}`,
+    name: `x${i}`,
+    scope: "user" as const,
+  }))
+  const batch = createBatch("install", targets)
+  batch.items.forEach((item, i) => {
+    item.status = i < 25 ? "ok" : i === 25 ? "running" : "pending"
+    if (i < 25) item.result = "installed 0.1.0"
+  })
+  model.batch = batch
+  for (const [w, h] of [
+    [100, 32],
+    [64, 24],
+  ] as const) {
+    const text = screen(w, h).join("\n")
+    expect(text).toContain("x25")
+    expect(text).toMatch(/↑ \d+ more lines/)
+  }
+  // Once it has ended, the one-column page starts at the top and scrolls down.
+  batch.running = false
+  for (const item of batch.items.slice(25)) item.status = "cancelled"
+  expect(screen(64, 24).join("\n")).not.toContain("x29")
+  press("end")
+  expect(screen(64, 24).join("\n")).toContain("x29")
+})
+
+test("the wheel scrolls a details page rather than change the package shown", () => {
+  const { model, view, press, screen } = setup()
+  press("tab")
+  model.cursor.browse = "lsp"
+  screen(64, 24)
+  press("enter")
+  expect(model.page).toBe("details")
+  screen(64, 24)
+  view.handleInput({ type: "mouse", action: "wheel", button: "down", x: 1, y: 1 } as InputEvent)
+  expect(model.current()?.name).toBe("lsp")
+  const text = screen(64, 24).join("\n")
+  expect(text).toContain("↑ 2 more lines")
+  expect(text).toContain("lsp  0.1.0")
+})
+
+test("the frame's top border is as wide as its rows at every width", () => {
+  const { model, screen } = setup()
+  model.ticks.installed.add("user/btw")
+  for (let w = 24; w <= 100; w++) expect(visibleWidth(screen(w, 24)[0]!)).toBe(w)
 })

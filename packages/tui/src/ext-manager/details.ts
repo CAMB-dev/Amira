@@ -206,11 +206,21 @@ export function batchHeading(batch: Batch, p: Paint): Line {
 }
 
 /** Per-package rows of a batch, with the error text and what to do under a failure. */
-export function progressLines(batch: Batch, w: number, p: Paint, head = true): Line[] {
+export function progressLines(
+  batch: Batch,
+  w: number,
+  p: Paint,
+  head = true,
+  at: { follow?: number } = {},
+): Line[] {
   const L: Line[] = []
   if (head) L.push(batchHeading(batch, p), [])
+  // The line to keep in view while the batch runs: the package in progress (or next).
+  const next =
+    batch.items.find((i) => i.status === "running") ?? batch.items.find((i) => i.status === "pending")
   const nw = Math.min(24, Math.max(12, ...batch.items.map((i) => i.name.length + 2)))
   for (const item of batch.items) {
+    if (item === next && batch.running) at.follow = L.length
     const name = cell(item.name, nw, "fg")
     const took = (since?: number, until?: number) =>
       since !== undefined ? ` · ${formatDuration((until ?? p.now) - since)}` : ""

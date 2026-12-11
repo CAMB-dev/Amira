@@ -133,10 +133,13 @@ In the `/ext` manager, Tab and Shift+Tab switch between Installed, Browse and Up
 move; space ticks a package and `a` ticks every one shown; `/` searches (Enter keeps the
 search, Esc clears it) and `t` steps through the index's tags; `p` switches the install scope on
 Browse and the scope shown elsewhere. `i` installs, `u` updates (on Updates, every package unless
-some are ticked), `e` enables or disables, `x` removes after a `y`, and `c` opens the package's
-settings when it declares them. Actions work on the ticked packages, or the selected one when
-none is ticked. Enter or right moves into the details pane (on narrow screens, a details page;
-Esc goes back), where Enter opens settings. While a batch runs, Ctrl+C cancels it, `r` retries
+some are ticked; an untrusted project's packages only when ticked), `e` enables or disables, `x`
+removes after a `y`, and `c` opens the package's settings when it declares them. Actions work on
+the ticked packages, or the selected one when none is ticked; ticks a search or the scope hides
+are listed under **Ticked, not in results**. Enter or right moves into the details pane (on
+narrow screens, a details page; Esc goes back), where up/down, Page Up/Down, Home/End and the
+mouse wheel scroll it and Enter opens settings; the batch's progress scrolls the same way. While
+a batch runs, settings wait for it, Ctrl+C cancels it, `r` retries
 the failed packages afterwards, and Esc hides the manager while the batch goes on. In print and
 RPC modes `/ext` alone opens the plain list: Enter manages an installed extension or installs
 one from the index; `d` shows details of the selected extension. Typing filters the list; once

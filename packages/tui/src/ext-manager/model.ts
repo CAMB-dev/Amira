@@ -31,6 +31,8 @@ export interface Row {
   standalone?: ExtensionSettingsTarget
 }
 
+const AWAY = "Ticked, not in results"
+
 export type ListItem = { group: string } | { row: Row; ticked: boolean }
 
 export interface ManagerData {
@@ -124,6 +126,12 @@ export class ManagerModel {
   batch: Batch | undefined
   /** The user has moved on from a finished batch: the pane shows details again. */
   batchSeen = false
+  /** The details or progress pane's first line; undefined starts at the top (or follows a batch). */
+  paneScroll: number | undefined
+  /** Where the pane was last drawn from, so scrolling starts there. */
+  paneTop = 0
+  /** What the pane last showed (a row's details, or the batch): showing another starts at the top. */
+  paneOf: string | undefined
   readonly #contents = new Map<string, ExtensionContents | undefined>()
   #contentsOf: ((p: ManagedExtension) => ExtensionContents | undefined) | undefined
 
@@ -215,7 +223,7 @@ export class ManagerModel {
       const away = [...ticks].filter((k) => !shown.has(k))
       const out: ListItem[] = results.map(item)
       if (away.length) {
-        out.push({ group: "Ticked, not in results" })
+        out.push({ group: AWAY })
         for (const name of away) {
           const entry = this.entryNamed(name)
           const p = this.installedNamed(name)
@@ -224,28 +232,49 @@ export class ManagerModel {
       }
       return out
     }
-    if (tab === "updates")
-      return this.updates()
-        .filter((p) => this.#inScope(p))
-        .map((p) => item(this.#installedRow(p)))
+    if (tab === "updates") {
+      const all = this.updates()
+      const out = all.filter((p) => this.#inScope(p)).map((p) => item(this.#installedRow(p)))
+      const away = all.filter((p) => !this.#inScope(p) && ticks.has(rowKey(p)))
+      if (away.length) out.push({ group: AWAY }, ...away.map((p) => item(this.#installedRow(p))))
+      return out
+    }
     const out: ListItem[] = []
+    const shown = new Set<string>()
     for (const scope of ["user", "project"] as const) {
       const all = this.data.installed.filter((p) => p.scope === scope)
-      const shown = all.filter((p) => this.#inScope(p) && matches(p, this.query.installed))
-      if (!shown.length) continue
+      const listed = all.filter((p) => this.#inScope(p) && matches(p, this.query.installed))
+      if (!listed.length) continue
       out.push({
         group: scope === "user" ? `User · ${all.length}` : `Project · ${this.data.cwd} · ${all.length}`,
       })
-      for (const p of shown) out.push(item(this.#installedRow(p)))
+      for (const p of listed) {
+        shown.add(rowKey(p))
+        out.push(item(this.#installedRow(p)))
+      }
     }
+    const fileRow = (t: ExtensionSettingsTarget): Row => ({
+      key: `standalone/${t.identity}`,
+      name: t.name,
+      standalone: t,
+    })
     const files = (this.data.standalone ?? []).filter(
       (t) =>
         this.scopeFilter === "all" && matches({ name: t.name, description: t.source }, this.query.installed),
     )
     if (files.length) {
       out.push({ group: `Standalone · ${files.length}` })
-      for (const t of files) out.push(item({ key: `standalone/${t.identity}`, name: t.name, standalone: t }))
+      for (const t of files) {
+        shown.add(fileRow(t).key)
+        out.push(item(fileRow(t)))
+      }
     }
+    // Ticks the search or scope filter hides still count: list them, as Browse does.
+    const away = [
+      ...this.data.installed.map((p) => this.#installedRow(p)),
+      ...(this.data.standalone ?? []).map(fileRow),
+    ].filter((r) => ticks.has(r.key) && !shown.has(r.key))
+    if (away.length) out.push({ group: AWAY }, ...away.map(item))
     return out
   }
 
@@ -271,6 +300,11 @@ export class ManagerModel {
     this.#movedOn()
   }
 
+  /** Scrolls the details or progress pane; the renderer keeps it in range. */
+  scrollPane(delta: number): void {
+    this.paneScroll = Math.max(0, (this.paneScroll ?? this.paneTop) + delta)
+  }
+
   moveTo(end: "first" | "last"): void {
     const rows = this.rows()
     if (rows.length) this.cursor[this.tab] = (end === "first" ? rows[0] : rows[rows.length - 1])!.key
@@ -278,6 +312,7 @@ export class ManagerModel {
   }
 
   #movedOn(): void {
+    this.paneScroll = undefined
     if (this.batch && !this.batch.running) this.batchSeen = true
   }
 
@@ -313,8 +348,15 @@ export class ManagerModel {
       const row = this.current(tab)
       return row ? [row] : []
     }
-    // In screen order; Browse lists ticked entries outside the results too.
+    // In screen order; ticked rows outside the search or filter are listed too.
     return this.rows(tab).filter((r) => ticks.has(r.key))
+  }
+
+  /** What "update all" takes: the Updates rows shown, less an untrusted project's packages. */
+  updateAll(): Row[] {
+    return this.rows("updates").filter(
+      (r) => r.installed && (r.installed.scope !== "project" || r.installed.trusted),
+    )
   }
 
   ticked(tab: Tab = this.tab): Row[] {

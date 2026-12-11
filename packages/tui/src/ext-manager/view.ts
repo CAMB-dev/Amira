@@ -66,8 +66,12 @@ export class ManagerView implements LocalOverlay {
   handleInput(e: InputEvent): boolean {
     const m = this.model
     if (e.type === "mouse") {
-      if (e.action === "wheel" && (e.button === "up" || e.button === "down"))
-        m.move(e.button === "down" ? 1 : -1)
+      // The wheel goes where the keys go: the focused pane scrolls, else the list moves.
+      if (e.action === "wheel" && (e.button === "up" || e.button === "down")) {
+        const down = e.button === "down"
+        if (this.#paneFocused()) m.scrollPane(down ? 3 : -3)
+        else m.move(down ? 1 : -1)
+      }
       return true
     }
     if (e.type === "paste") {
@@ -96,8 +100,11 @@ export class ManagerView implements LocalOverlay {
       if (page === "progress" && !m.batch?.running) {
         m.batchSeen = true
         m.page = undefined
-      } else if (page === "details") m.page = undefined
-      else this.#actions.close()
+        m.paneScroll = undefined
+      } else if (page === "details") {
+        m.page = undefined
+        m.paneScroll = undefined
+      } else this.#actions.close()
       return true
     }
     if (matchesKey(e, "tab", { shift: true })) m.switchTab(-1)
@@ -106,13 +113,16 @@ export class ManagerView implements LocalOverlay {
     else if (matchesKey(e, "down") || matchesKey(e, "j")) this.#move(1)
     else if (matchesKey(e, "pageup")) this.#move(-10)
     else if (matchesKey(e, "pagedown")) this.#move(10)
-    else if (matchesKey(e, "home")) m.moveTo("first")
-    else if (matchesKey(e, "end")) m.moveTo("last")
-    else if (matchesKey(e, "right") && this.#split && m.current()) {
+    else if (matchesKey(e, "home")) this.#moveTo("first")
+    else if (matchesKey(e, "end")) this.#moveTo("last")
+    else if (matchesKey(e, "right") && this.#split && (m.current() || m.showsProgress())) {
+      // Focus goes to the pane as it is: details, or the batch's progress to scroll through.
+      if (m.focus !== "details") m.paneScroll = undefined
       m.focus = "details"
-      m.batchSeen = true
-    } else if (matchesKey(e, "left") && this.#split) m.focus = "list"
-    else if (matchesKey(e, "enter")) this.#enter()
+    } else if (matchesKey(e, "left") && this.#split) {
+      m.focus = "list"
+      m.paneScroll = undefined
+    } else if (matchesKey(e, "enter")) this.#enter()
     else if (matchesKey(e, "space")) m.toggleTick()
     else if (matchesKey(e, "a")) m.tickAll()
     else if (matchesKey(e, "/") && m.tab !== "updates") {
@@ -149,9 +159,19 @@ export class ManagerView implements LocalOverlay {
     return true
   }
 
+  /** Whether up/down scroll the details or progress pane rather than move the list. */
+  #paneFocused(): boolean {
+    return this.#split ? this.model.focus === "details" : narrowPage(this.model) !== undefined
+  }
+
   #move(delta: number): void {
-    if (this.model.focus === "details" || this.model.page === "details") return
-    this.model.move(delta)
+    if (this.#paneFocused()) this.model.scrollPane(delta)
+    else this.model.move(delta)
+  }
+
+  #moveTo(end: "first" | "last"): void {
+    if (!this.#paneFocused()) this.model.moveTo(end)
+    else this.model.paneScroll = end === "first" ? 0 : Number.MAX_SAFE_INTEGER
   }
 
   #enter(): void {
@@ -164,6 +184,7 @@ export class ManagerView implements LocalOverlay {
       return
     }
     m.batchSeen = true
+    m.paneScroll = undefined
     if (this.#split) m.focus = "details"
     else m.page = "details"
   }
@@ -218,11 +239,26 @@ export class ManagerView implements LocalOverlay {
   #update(): void {
     const m = this.model
     if (!this.#idle()) return
-    const targets =
-      m.tab === "updates" && !m.ticks.updates.size
-        ? m.rows("updates").map((r) => ({ key: r.key, name: r.name, scope: r.installed!.scope }))
-        : this.#installedTargets()
-    if (targets.length) this.#actions.start("update", targets)
+    if (m.tab !== "updates" || m.ticks.updates.size) {
+      const targets = this.#installedTargets()
+      if (targets.length) this.#actions.start("update", targets)
+      return
+    }
+    // Update all leaves out an untrusted project's packages: updating fetches the source its
+    // lock file names and installs its dependencies. Ticking one updates it on purpose.
+    const rows = m.rows("updates")
+    const trusted = m.updateAll()
+    const skipped = rows.length - trusted.length
+    if (skipped)
+      m.message = {
+        text: `Left out ${skipped} package${skipped === 1 ? "" : "s"} of the untrusted project; tick to update.`,
+        tone: "warning",
+      }
+    if (trusted.length)
+      this.#actions.start(
+        "update",
+        trusted.map((r) => ({ key: r.key, name: r.name, scope: r.installed!.scope })),
+      )
   }
 
   #enable(): void {
@@ -251,10 +287,10 @@ export class ManagerView implements LocalOverlay {
   }
 
   #settings(): void {
-    const m = this.model
-    const row = m.current()
-    if (row?.standalone) this.#actions.openSettings(row.standalone.identity)
-    else if (row?.installed?.settings) this.#actions.openSettings(row.name)
+    const row = this.model.current()
+    const name = row?.standalone ? row.standalone.identity : row?.installed?.settings ? row.name : undefined
+    // Settings take the manager's place; a batch that ended meanwhile would end the command under them.
+    if (name && this.#idle()) this.#actions.openSettings(name)
   }
 
   /** How many failed in the last batch, for tests. */

@@ -46,7 +46,7 @@ function top(model: ManagerModel, w: number, ascii: boolean): Line {
       ...right,
       [` ${b.tr}`, "border"],
     ]
-  return [[`${b.tl}${b.h} `, "border"], ...head, [` ${b.h.repeat(Math.max(0, room - 1))}${b.tr}`, "border"]]
+  return [[`${b.tl}${b.h} `, "border"], ...head, [` ${b.h.repeat(Math.max(0, room))}${b.tr}`, "border"]]
 }
 
 function tabRow(model: ManagerModel, iw: number): Line {
@@ -224,7 +224,7 @@ export function footerItems(model: ManagerModel, split: boolean, ascii: boolean)
     ]
   }
   if (model.tab === "updates") {
-    const n = model.ticked().length || model.rows("updates").length
+    const n = model.ticked().length || model.updateAll().length
     return [
       { text: "space tick", priority: 4 },
       ...(n ? [{ text: `u update ${model.ticked().length ? n : `all (${n})`}`, priority: 5 }] : []),
@@ -293,6 +293,36 @@ function detailsPage(model: ManagerModel, iw: number, short: boolean): Line[] {
   return L
 }
 
+/**
+ * `h` lines of a pane from its scroll position (or following line `follow`), with a marker
+ * over the first or last line when there is more above or below.
+ */
+export function paneWindow(
+  model: ManagerModel,
+  id: string,
+  lines: Line[],
+  h: number,
+  follow?: number,
+): Line[] {
+  if (model.paneOf !== id) {
+    model.paneOf = id
+    model.paneScroll = undefined
+  }
+  if (h <= 0) return []
+  const max = Math.max(0, lines.length - h)
+  const want = model.paneScroll ?? (follow !== undefined ? follow - h + 3 : 0)
+  const top = Math.max(0, Math.min(max, want))
+  if (model.paneScroll !== undefined) model.paneScroll = top
+  model.paneTop = top
+  const out = lines.slice(top, top + h)
+  if (h < 2) return out
+  const marker = (arrow: string, n: number): Line => [[`${arrow} ${n} more line${n === 1 ? "" : "s"}`, "dim"]]
+  if (top > 0) out[0] = marker(glyphs.arrowUp, top + 1)
+  const below = lines.length - (top + h)
+  if (below > 0) out[h - 1] = marker(glyphs.arrowDown, below + 1)
+  return out
+}
+
 function rule(w: number, ascii: boolean, join?: { at: number; ch: string }): Line {
   const b = box(ascii)
   if (!join) return [[`${b.ml}${b.h.repeat(w - 2)}${b.mr}`, "border"]]
@@ -326,15 +356,18 @@ export function renderManager(model: ManagerModel, w: number, h: number, ctx: Fr
     const left = listLines(model, L, bodyH, ctx)
     const right: Line[] = []
     const row = model.current()
+    const focused = model.focus === "details"
+    const heading = (title: string): Line => [
+      [title, focused ? "b accent" : "b fg2"],
+      ...(focused ? ([["  ← list", "muted"]] as Seg[]) : []),
+    ]
     if (model.showsProgress() && model.batch) {
-      right.push([["Progress", "b fg2"]], [], ...progressLines(model.batch, rw, ctx))
+      const at: { follow?: number } = {}
+      const body = progressLines(model.batch, rw, ctx, true, at)
+      right.push(heading("Progress"), [], ...paneWindow(model, "progress", body, bodyH - 2, at.follow))
     } else if (row) {
-      const focused = model.focus === "details"
-      right.push(
-        [["Details", focused ? "b accent" : "b fg2"], ...(focused ? ([["  ← list", "muted"]] as Seg[]) : [])],
-        [],
-      )
-      right.push(...detailLines(model, row, rw, { focusSettings: focused }))
+      const body = detailLines(model, row, rw, { focusSettings: focused })
+      right.push(heading("Details"), [], ...paneWindow(model, `details ${row.key}`, body, bodyH - 2))
     }
     const divider = model.focus === "details" ? "borderFocused" : "border"
     for (let y = 0; y < bodyH; y++)
@@ -356,8 +389,11 @@ export function renderManager(model: ManagerModel, w: number, h: number, ctx: Fr
     const room = Math.max(1, bodyH - 1)
     const page = narrowPage(model)
     let body: Line[]
-    if (page === "progress" && model.batch) body = progressLines(model.batch, iw, ctx)
-    else if (page === "details") body = detailsPage(model, iw, h < 30)
+    if (page === "progress" && model.batch) {
+      const at: { follow?: number } = {}
+      body = paneWindow(model, "progress", progressLines(model.batch, iw, ctx, true, at), room, at.follow)
+    } else if (page === "details")
+      body = paneWindow(model, `details ${model.current()?.key}`, detailsPage(model, iw, h < 30), room)
     else body = listLines(model, iw, room, ctx)
     for (let y = 0; y < bodyH; y++) lines.push(rowOf(y < room ? trunc(body[y] ?? [], iw) : []))
   }
