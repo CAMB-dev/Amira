@@ -14,9 +14,9 @@ import { asciiGlyphs, glyphs, viewEllipsis } from "./glyphs.ts"
 import { badgeSymbol } from "./status-badge.ts"
 import { cellsOf } from "./text-selection.ts"
 
-/** Content columns from which "auto" and "float" float the panels as a card over the transcript. */
+/** Terminal columns (margins included) from which "auto" and "float" float the panels as a card. */
 export const FLOAT_MIN_COLS = 120
-/** Content columns from which "sidebar" gives the panels a column of their own. */
+/** Terminal columns (margins included) from which "sidebar" gives the panels a column of their own. */
 export const SIDEBAR_MIN_COLS = 120
 /** Columns of the float card, frame included. */
 export const FLOAT_CARD_WIDTH = 44
@@ -98,25 +98,28 @@ export interface SidePanels {
   signature?: string
 }
 
-/** Where the panels would go at this width; float and sidebar dock when they do not fit. */
-export function preferredPanelMode(width: number, setting: TuiPanelLayout): PanelMode {
+/**
+ * Where the panels would go on a terminal `columns` wide (margins included); float and sidebar
+ * dock when they do not fit.
+ */
+export function preferredPanelMode(columns: number, setting: TuiPanelLayout): PanelMode {
   switch (setting) {
     case "dock":
       return "dock"
     case "tabbed":
       return "tabbed"
     case "float":
-      return width >= FLOAT_MIN_COLS ? "float" : "dock"
+      return columns >= FLOAT_MIN_COLS ? "float" : "dock"
     case "sidebar":
-      return width >= SIDEBAR_MIN_COLS ? "sidebar" : "dock"
+      return columns >= SIDEBAR_MIN_COLS ? "sidebar" : "dock"
     default:
-      return width >= FLOAT_MIN_COLS ? "float" : "tabbed"
+      return columns >= FLOAT_MIN_COLS ? "float" : "tabbed"
   }
 }
 
 /** The bottom layout the panels take when they are not at the side (or do not fit there). */
-export function bottomPanelMode(width: number, setting: TuiPanelLayout): "dock" | "tabbed" {
-  return preferredPanelMode(width, setting) === "tabbed" ? "tabbed" : "dock"
+export function bottomPanelMode(columns: number, setting: TuiPanelLayout): "dock" | "tabbed" {
+  return preferredPanelMode(columns, setting) === "tabbed" ? "tabbed" : "dock"
 }
 
 function isStyled(theme: Theme): boolean {

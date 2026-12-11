@@ -41,6 +41,11 @@ export interface LivePanelsDeps {
   commandSpinner: () => string
   panelLayout?: () => TuiPanelLayout
   panelStyle?: () => TuiPanelStyle
+  /**
+   * The terminal's columns, margins included: the layout thresholds (120 columns) count them,
+   * not the content width. Without it, the width drawn at.
+   */
+  columns?: () => number
   /** Key labels for the fold and cycle hints. */
   keyLabel: (action: "panels.toggle" | "panels.next-tab") => string | undefined
   /** Redraw again after `intervalMs` (default: the spinner's): what is shown animates. */
@@ -219,7 +224,7 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
       const wasSidebar = sidebarShown
       sidebarShown = false
       if (!deps.panels?.size || !deps.agent() || folded()) return undefined
-      const mode = preferredPanelMode(width, layout())
+      const mode = preferredPanelMode(deps.columns?.() ?? width, layout())
       if (mode !== "float" && mode !== "sidebar") return undefined
       const panels = snapshot(mode === "float" ? FLOAT_CARD_WIDTH - 4 : SIDEBAR_INNER_WIDTH, ctx, false)
       if (!panels.length) return undefined
@@ -327,7 +332,7 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
         if (spinning) deps.spinNext()
         return { lines: line ? [line] : [], command: false }
       }
-      if (bottomPanelMode(width, layout()) === "tabbed") {
+      if (bottomPanelMode(deps.columns?.() ?? width, layout()) === "tabbed") {
         const rendered = renderTabbedDock(panels, chosen, width, ctx, {
           cycleKey: deps.keyLabel("panels.next-tab"),
         })

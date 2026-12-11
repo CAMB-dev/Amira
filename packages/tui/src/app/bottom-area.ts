@@ -92,6 +92,8 @@ export interface BottomAreaDeps {
   panelLayout?: () => TuiPanelLayout
   /** "frame" draws the panels; "collapsed" folds them to one summary line until the fold key. */
   panelStyle?: () => TuiPanelStyle
+  /** The terminal's columns, margins included, for the panels' layout thresholds. */
+  columns?: () => number
   dock?: () => DockedView | undefined
   renderDock?: (width: number, ctx: RenderContext, available: number) => string[]
   focusHint?: (theme: Theme, width: number) => string | undefined
@@ -294,6 +296,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     commandSpinner: () => deps.commandActivity().spinner ?? "",
     panelLayout: deps.panelLayout,
     panelStyle: deps.panelStyle,
+    columns: deps.columns,
     keyLabel: (action) => keys.label(action),
     spinNext,
     requestRender: () => deps.view().requestRender(),

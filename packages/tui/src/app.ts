@@ -232,6 +232,7 @@ async function runFullscreen(
     activityVisible: (visible, ctx) => shimmerClock.visibility(visible, ctx),
     commandVisible: (visible) => overlays.syncAnimation(undefined, visible),
     view: () => view,
+    columns: () => terminal.columns,
     noticeStrip: () => noticeStrip,
     dialogs: () => overlays.dialogs,
     dialogWait: () => overlays,

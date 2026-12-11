@@ -77,3 +77,22 @@ test("scrolled up, the docked panel stays docked over blank rows until the view 
   terminal.send("\x03")
   await exited
 })
+
+test("the 120-column threshold counts the terminal's columns, margins included", async () => {
+  const jobs = oneJob()
+  const { terminal, live, shows, idle, exited } = await setup([{ text: "short reply" }], {
+    cols: 120,
+    rows: 30,
+    settings: { margin: 1 },
+    extensions: [(api) => registerJobs(api, jobs)],
+  })
+  terminal.send("go\r")
+  await shows("short reply")
+  await idle()
+  // 118 content columns: the card still floats at the right edge, over the blank rows.
+  await waitFor(() => /^.{40,}╭─ Tasks/m.test(live()), "the float card")
+  expect(live()).not.toMatch(/^\s?╭─ Tasks/m)
+  await jobs.stopAll()
+  terminal.send("\x03")
+  await exited
+})
