@@ -34,7 +34,8 @@ for (const cols of [160, 100, 64]) {
       await waitFor(() => app.live().includes("shift+tab mode"), "idle hint")
       const before = app.screen.lines.findIndex((r) => r.startsWith("╭"))
       app.terminal.send("/")
-      await waitFor(() => app.live().includes("enter run"), "the list")
+      // The first item is marked; Enter waits for a letter, so the hint offers ↑↓ instead.
+      await waitFor(() => app.live().includes("tab complete · esc close"), "the list")
       const rows = app.screen.lines
       const top = rows.findIndex((r) => r.startsWith("╭"))
       // The box does not move; the list's last item sits on its top border.
@@ -46,7 +47,7 @@ for (const cols of [160, 100, 64]) {
       expect(rows.slice(first, top).every((r) => r.startsWith("  "))).toBe(true)
       // Under the box: its border with the status, then the list's keys.
       expect(rows[top + 2]).toBe(`╰${"─".repeat(cols - 14)} m1 · auto ─╯`)
-      expect(rows[top + 3]).toStartWith("  tab complete · enter run · esc close")
+      expect(rows[top + 3]).toStartWith("  ↑↓ select · tab complete · esc close")
     } finally {
       await closeImageApp(app)
     }
@@ -177,7 +178,7 @@ test("with the conversation bar shown, the command list sits between the bar and
       "main with the bar",
     )
     s.terminal.send("/")
-    await waitFor(() => s.live().includes("enter run"), "the list")
+    await waitFor(() => s.live().includes("tab complete · esc close"), "the list")
     const lines = s.screen.lines
     const top = lines.findIndex((r) => r.startsWith("╭"))
     const bar = lines.findIndex((r) => r.includes("f6 switch"))

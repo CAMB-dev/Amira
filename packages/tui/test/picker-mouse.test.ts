@@ -502,8 +502,10 @@ test("completion counters and stale asynchronous candidates are not selectable",
   const counter = rows.length - 1
   click(handle, 3, counter)
   click(handle, 3, counter)
-  // The counter is not a row: the preselected first command stays chosen.
-  expect(value.handleKey(key("enter"))).toEqual({ type: "run", line: "/command-0" })
+  // The counter is not a row: the preselected first command stays chosen (and on a bare "/",
+  // only Tab takes it).
+  expect(value.handleKey(key("enter"))).toEqual({ type: "handled" })
+  expect(value.handleKey(key("tab"))).toEqual({ type: "replace", text: "/command-0 " })
   let resolve: ((value: { candidates: { value: string }[] }) => void) | undefined
   const stale = new CommandPopup(
     {

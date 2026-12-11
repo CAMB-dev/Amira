@@ -451,14 +451,14 @@ test("the status moves into the dialog's bottom border when it takes the input b
 test("a command list opens against the input box's top border; the status stays in its bottom one", async () => {
   const { terminal, live, exited } = await setup([], { commands: testCommands([]) })
   terminal.send("/")
-  await waitFor(() => live().includes("tab complete · enter run · esc close"), "the list")
+  await waitFor(() => live().includes("↑↓ select · tab complete · esc close"), "the list")
   const rows = live().split("\n")
   const top = rows.findIndex((r) => r.startsWith("╭"))
   // The list's last item sits right above the box; the box, then its keys, end the screen.
   expect(rows[top - 1]).toMatch(/^ {4}\/\S+/)
   expect(rows.slice(top + 2)).toEqual([
     `╰${"─".repeat(46)} m1 · auto ─╯`,
-    "  tab complete · enter run · esc close",
+    "  ↑↓ select · tab complete · esc close",
   ])
   // The first command is preselected.
   expect(rows.slice(0, top).find((r) => r.startsWith("  › /"))).toBeDefined()
