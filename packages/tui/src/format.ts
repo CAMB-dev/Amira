@@ -17,6 +17,7 @@ import {
   RESET,
   Spinner,
   type StyleFn,
+  stripAnsi,
   type Theme,
   themeToken,
   truncateToWidth,
@@ -149,6 +150,24 @@ export function timestampRow(
   if (gap < 2) return row
   record?.({ line: 0, text, width: gap + cells, to: visibleWidth(row.trimEnd()) })
   return `${row}${" ".repeat(gap)}${theme.muted(text)}`
+}
+
+/**
+ * The cells of the clock `lines` carry on their row `line`, found in `row` as drawn (margins and
+ * marks included): a float card may cover those, not the message's text.
+ */
+export function clockCells(
+  lines: readonly string[],
+  line: number,
+  row: string,
+): { from: number; to: number } | undefined {
+  const stamp = timestampIn(lines)
+  if (!stamp || stamp.line !== line) return undefined
+  const plain = stripAnsi(row)
+  const at = plain.lastIndexOf(stamp.text)
+  if (at < 0) return undefined
+  const from = visibleWidth(plain.slice(0, at))
+  return { from, to: from + visibleWidth(stamp.text) }
 }
 
 /** Stamp the first content row, retaining the actual decoration for selection/copying. */

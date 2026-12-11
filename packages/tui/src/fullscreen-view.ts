@@ -34,7 +34,7 @@ import {
   ToolBlock,
   userBlock,
 } from "./blocks.ts"
-import { messageTimestamp } from "./format.ts"
+import { clockCells, messageTimestamp } from "./format.ts"
 import { createFindSelect } from "./fullscreen/find-select.ts"
 import { historyBlocks } from "./fullscreen/history-blocks.ts"
 import { createMouse } from "./fullscreen/mouse.ts"
@@ -285,9 +285,11 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
       const fits =
         card.length >= FLOAT_MIN_ROWS &&
         // A message's right-aligned clock may go under the card; its text may not.
-        region
-          .slice(top)
-          .every((row, i) => blankFrom(row, Math.max(0, cardLeft - 1), pane.clockCells(top + i, row))) &&
+        region.slice(top).every((row, i) => {
+          const r = pane.rowAt(top + i)
+          const clock = r && r.line >= 0 ? clockCells(pane.lines(r.block, frameEnv), r.line, row) : undefined
+          return blankFrom(row, Math.max(0, cardLeft - 1), clock)
+        }) &&
         !pane.placements.some(covered)
       floatDocked = !fits
       if (fits) floatRect = { top: paneTop + top, bottom: paneTop + region.length, left: cardLeft }
