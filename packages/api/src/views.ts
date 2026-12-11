@@ -173,6 +173,35 @@ export interface ViewControl {
    * open answers that one no.
    */
   confirm(question: string, opts?: { yes?: string; no?: string }): Promise<boolean>
+  /**
+   * Claims the main input below a full-screen view for the current page, or releases it with
+   * undefined. A full-screen view without a claim hides the input: typing never reaches the
+   * main conversation from it. With a claim the input shows `placeholder`, its border names
+   * `hint`, and the send keys call `submit` instead of messaging the main conversation; the
+   * main draft is set aside meanwhile and comes back when the claim ends. Calling it again
+   * updates the claim in place and keeps the draft. A pushed page starts without a claim and
+   * popping it restores the previous page's. Docks always keep the main input: there it does
+   * nothing. Optional: hosts before API 0.1.74 lack it, so call it as `view.setInput?.(…)`.
+   */
+  setInput?(input: ViewInput | undefined): void
+}
+
+/** What the main input does while a full-screen view claims it (ViewControl.setInput). */
+export interface ViewInput {
+  /** Shown in the empty input, e.g. "Message the thread". */
+  placeholder: string
+  /** Says where text goes, in the input's border after an arrow, e.g. "thread oc_12ab". */
+  hint?: string
+  /**
+   * Gets the text, trimmed, when the user sends it; the input clears first. A throw or a
+   * rejection is reported and puts the text back into the input when it is still empty.
+   * Image attachments are not sent: the input keeps them and says so.
+   */
+  submit(text: string): void | Promise<void>
+  /** Up/Down and history search walk the prompt history, which records sent text. Default false. */
+  history?: boolean
+  /** The /command, $skill and @file completion lists; a picked command is sent as text. Default false. */
+  completions?: boolean
 }
 
 /**
