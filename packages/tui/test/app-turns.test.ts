@@ -28,10 +28,13 @@ const ELAPSED = "\\d+(?:\\.\\d+)?s"
 const TIMESTAMP = "(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d"
 const TURN_STAMP = `(?:\\d+(?:\\.\\d)?s · )?${TIMESTAMP}`
 
-/** A: the activity spinner uses the root marker column; right-side stats retain their spacing. */
+/**
+ * A: the activity spinner uses the root marker column; right-side stats retain their spacing.
+ * One clock only: the turn's, on the right.
+ */
 const activity = (label: string, hasOutput = true) =>
   new RegExp(
-    `^${SPINNER} ${label}… ${ELAPSED} +${ELAPSED}${hasOutput ? " {2}⇣\\d+(?:\\.\\d+)?k? {2}· {2}~\\d+ tok/s" : ""} {3}esc stop$`,
+    `^${SPINNER} ${label}… +${ELAPSED}${hasOutput ? " {2}⇣\\d+(?:\\.\\d+)?k? {2}· {2}~\\d+ tok/s" : ""} {3}esc stop$`,
     "m",
   )
 
@@ -92,7 +95,7 @@ test("without providers the UI starts with a welcome card; a message sent keeps 
   expect(all()).toContain("3. Ask away: @ mentions files, /help lists the commands and keys")
   expect(all()).not.toContain(notice)
   expect(all()).toContain("Amira · (no model) · /work/proj")
-  await waitFor(() => /^╰─{98}╯\n {83}\(no model\) · auto$/m.test(live()), "the status's (no model)")
+  await waitFor(() => /^╰─{78} \(no model\) · auto ─╯$/m.test(live()), "the status's (no model)")
   terminal.send("hello\r")
   await shows("No providers configured: add one with /provider add, then pick a model with /model.")
   // Not sent: the message waits in the input for a model.
@@ -421,9 +424,11 @@ test("the activity line shows what the turn does, its time and output tokens; th
   })
   terminal.send("go\r")
   await waitFor(() => activity("Responding").test(live()), "activity")
+  // The activity row says "esc stop"; the hint leads with what Enter does now.
   expect(live().split("\n")).toContain(
-    `  shift+tab mode  ·  esc stop  ·  ctrl+o detail  ·  ? keys  ·  enter steer  ·  ${QUEUE_HINT.toLowerCase()} queue`,
+    `  enter steer  ·  ${QUEUE_HINT.toLowerCase()} queue  ·  shift+tab mode  ·  ctrl+o detail  ·  ? keys`,
   )
+  expect(live().match(/esc stop/g)).toHaveLength(1)
   await idle()
   expect(live()).not.toContain("esc stop")
   terminal.send("\x03")
@@ -596,7 +601,7 @@ test("a message sent during /compact counts its own time and tokens, not the las
   await waitFor(() => /› q2|enter steer/.test(live()), "sent")
   // The prompt waits for the compaction; its activity line starts from zero meanwhile.
   expect(live()).toMatch(activity("Compacting the conversation", false))
-  expect(live()).toMatch(/Compacting the conversation… 0s +0s {3}esc stop$/m)
+  expect(live()).toMatch(/Compacting the conversation… +0s {3}esc stop$/m)
   expect(live()).toContain("esc stop")
   expect(live()).not.toContain("⇣4.3k")
   expect(await compacted).toBe(true)
@@ -757,7 +762,7 @@ test("a streamed reply with text-default emoji is drawn with VS16, its table ali
   await exited
 })
 
-test("the editor sits in an intact rounded box with the status below and the caret inside", async () => {
+test("the editor sits in an intact rounded box with the status in its bottom border and the caret inside", async () => {
   const { terminal, screen, live, exited } = await setup([], { cols: 30, rows: 12 })
   await waitFor(() => live().includes("Message Amira"), "input box")
   terminal.send("héllo 你好")
@@ -767,10 +772,9 @@ test("the editor sits in an intact rounded box with the status below and the car
   expect(rows.slice(top, top + 4)).toEqual([
     `╭${"─".repeat(28)}╮`,
     "│ › héllo 你好               │",
-    "╰────────────────────────────╯",
-    "                     m1 · auto",
+    "╰──────────────── m1 · auto ─╯",
+    "  shift+tab mode",
   ])
-  expect(rows[top + 4]).toBe("  shift+tab mode")
   // The prompt sits inside the left border: content at cell four, "héllo " and two wide characters.
   expect({ x: screen.x, y: screen.y }).toEqual({ x: 4 + 6 + 4, y: top + 1 })
   terminal.send("\x03")
@@ -787,16 +791,19 @@ test("a long draft scrolls inside the input box instead of growing past the scre
   const rows = screen.lines
   const top = rows.findIndex((l) => l.startsWith("╭"))
   // Fullscreen keeps its workspace header; the two-row editor counts the rest.
-  expect(rows[top]).toContain("↑ 18 rows")
-  expect(rows.slice(top + 1, top + 3).map((l) => l.slice(1, -1).trim())).toEqual(["row 19", "row 20"])
-  expect(rows[top + 3]).toBe("╰────────────────────────────╯")
-  expect(rows[top + 4]).toBe("                     m1 · auto")
-  // The extra status row shifts the transcript up one row, without pushing its start off screen.
+  expect(rows[top]).toContain("↑ 17 rows")
+  expect(rows.slice(top + 1, top + 4).map((l) => l.slice(1, -1).trim())).toEqual([
+    "row 18",
+    "row 19",
+    "row 20",
+  ])
+  expect(rows[top + 4]).toBe("╰──────────────── m1 · auto ─╯")
+  // The transcript's start stays on screen.
   expect(rows[0]).toContain("/work/proj")
   // Moving up past the shown rows scrolls, and the border says what is below.
   for (let i = 0; i < 6; i++) terminal.send("\x1b[A")
-  // The count of rows below goes into the separate status row after the model.
-  await waitFor(() => /^╰─{28}╯\n {10}m1 · auto · ↓ 5 rows$/m.test(live()), "scrolled up")
+  // The count of rows below goes into the bottom border after the model.
+  await waitFor(() => /^╰─{5} m1 · auto · ↓ 4 rows ─╯$/m.test(live()), "scrolled up")
   expect(live()).toContain("↑ 13 rows")
   expect(screen.y).toBe(top + 1)
   terminal.send("\x03")
@@ -933,7 +940,7 @@ test("Enter while working steers the turn; the message joins it before the next 
       live()
         .split("\n")
         .includes(
-          `  shift+tab mode  ·  esc stop  ·  ctrl+o detail  ·  ? keys  ·  enter steer  ·  ${QUEUE_HINT.toLowerCase()} queue`,
+          `  enter steer  ·  ${QUEUE_HINT.toLowerCase()} queue  ·  shift+tab mode  ·  ctrl+o detail  ·  ? keys`,
         ),
     "steer hint",
   )
@@ -965,13 +972,11 @@ test('with tui.submitWhileWorking "queue", Enter queues while working and the qu
   terminal.send("go\r")
   await waitFor(
     () =>
-      /^ {2}shift\+tab mode {2}· {2}esc stop {2}· {2}ctrl\+o detail {2}· {2}\? keys {2}· {2}enter queue$/m.test(
+      /^ {2}enter queue {2}· {2}\S+ steer {2}· {2}shift\+tab mode {2}· {2}ctrl\+o detail {2}· {2}\? keys$/m.test(
         live(),
       ),
     "the swapped hint",
   )
-  // At 80 columns the lower-priority queue binding gives way, but still steers below.
-  expect(live()).not.toContain(`${QUEUE_HINT.toLowerCase()} steer`)
   terminal.send("after it\r")
   await shows("queued › after it")
   terminal.send("now B\x11")
@@ -1051,7 +1056,8 @@ test("Esc with a steering message waiting stops the turn and sends the message a
   await shows("01234567")
   terminal.send("keep this\r")
   await waitFor(() => live().includes("steering › keep this"), "steering line")
-  expect(live()).toMatch(/^ {2}shift\+tab mode {2}· {2}esc send queued {2}· {2}ctrl\+o detail$/m)
+  // Esc does more than the activity row's "stop" here, so the hint names it, first.
+  expect(live()).toMatch(/^ {2}esc send queued {2}· {2}enter steer {2}· {2}ctrl\+q queue$/m)
   terminal.send("\x1b[27u")
   await shows("⊘ Interrupted")
   await shows("saw keep this")

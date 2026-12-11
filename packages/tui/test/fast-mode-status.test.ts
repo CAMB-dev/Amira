@@ -32,7 +32,7 @@ test.each([
       const status = s.screen.lines.find((line) => marker.test(line))!
       expect(status).toContain("m1")
       expect(status).toContain("auto")
-      expect(status.trimEnd()).toEndWith("fast")
+      expect(status.trimEnd()).toEndWith("fast ─╯")
       expect(visibleWidth(status)).toBeLessThanOrEqual(80)
 
       s.agent.fastMode = false

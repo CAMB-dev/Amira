@@ -11,7 +11,7 @@ import { FileIndex } from "../src/file-index.ts"
 import { localClock } from "../src/format.ts"
 import { defaultKeys, Keybindings } from "../src/keybindings.ts"
 import { PromptHistory } from "../src/prompt-history.ts"
-import { ALT_ENTER, setup, skillSetup, testCommands, userTexts, waitFor } from "./app-harness.ts"
+import { ALT_ENTER, QUEUE_HINT, setup, skillSetup, testCommands, userTexts, waitFor } from "./app-harness.ts"
 
 test("the UI follows the session a command switches to, and /quit leaves", async () => {
   let host!: CommandHost
@@ -372,10 +372,10 @@ test("typing @ offers project files; Tab inserts the path and the message keeps 
   terminal.send("look at @form")
   await waitFor(() => live().includes("› src/format.ts"), "file list")
   expect(live()).toContain("tab/enter insert")
-  // Like the command list, it opens below the input box, in place of the status bar.
+  // Like the command list, it opens against the input box's top border.
   const rows = live().split("\n")
-  expect(rows.findIndex((l) => l.includes("› src/format.ts"))).toBeGreaterThan(
-    rows.findIndex((l) => l.startsWith("╰")),
+  expect(rows.findIndex((l) => l.includes("› src/format.ts"))).toBeLessThan(
+    rows.findIndex((l) => l.startsWith("╭")),
   )
   terminal.send("\t")
   await waitFor(() => live().includes("│ › look at @src/format.ts"), "inserted")
@@ -402,12 +402,10 @@ test("typing @ while the project is still listed shows a status row at once, the
   terminal.send("see @app")
   // The indexing notice follows the framed composer's padded text column.
   await waitFor(() => /^ {4}[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] indexing… 0 files$/m.test(live()), "status row")
-  // The input box took every key; the row is where the list goes, below the box.
+  // The input box took every key; the row is where the list goes, right above the box.
   expect(live()).toMatch(/^│ › see @app.*│$/m)
   const rows = live().split("\n")
-  expect(rows.findIndex((l) => l.includes("indexing…"))).toBeGreaterThan(
-    rows.findIndex((l) => l.startsWith("╰")),
-  )
+  expect(rows.findIndex((l) => l.includes("indexing…"))).toBe(rows.findIndex((l) => l.startsWith("╭")) - 1)
   emit(Array.from({ length: 12_345 }, (_, i) => `gen/f${i}.ts`).concat("src/app.ts"))
   await waitFor(
     () => /› src\/app\.ts/.test(live()) && live().includes("indexing… 12,346 files"),
@@ -509,10 +507,11 @@ test("a narrow hint drops whole items instead of cutting one", async () => {
   })
   terminal.send("go\r")
   await waitFor(() => agent.status === "working", "working")
-  // Stop and the first base key stay whole; the contextual submit and queue keys give way.
-  await waitFor(() => /^ {2}shift\+tab mode {2}· {2}esc stop$/m.test(live()), "working hint")
-  expect(live()).not.toContain(" queue")
-  expect(live()).not.toContain("enter steer")
+  // The submit and queue keys lead and stay whole; the base keys give way. Stop is on the activity row.
+  const queueHint = `  enter steer  ·  ${QUEUE_HINT.toLowerCase()} queue`
+  await waitFor(() => live().split("\n").includes(queueHint), "working hint")
+  expect(live()).not.toContain("shift+tab")
+  expect(live()).toMatch(/ {3}esc stop$/m)
   expect(live()).not.toContain("sto…")
   await shows("slow answer")
   await idle()
@@ -548,9 +547,9 @@ test("keybindings replace the default keys, and the hints name them", async () =
   await waitFor(() => agent.status === "working", "working")
   await waitFor(
     () =>
-      /^ {2}shift\+tab mode {2}· {2}ctrl\+g stop {2}· {2}ctrl\+o detail {2}· {2}f1 keys {2}· {2}enter steer {2}· {2}ctrl\+t queue$/m.test(
+      /^ {2}enter steer {2}· {2}ctrl\+t queue {2}· {2}shift\+tab mode {2}· {2}ctrl\+o detail {2}· {2}f1 keys$/m.test(
         live(),
-      ),
+      ) && / {3}ctrl\+g stop$/m.test(live()),
     "working hint",
   )
   terminal.send("next\x14")

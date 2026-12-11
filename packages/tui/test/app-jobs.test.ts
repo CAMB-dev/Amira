@@ -128,33 +128,33 @@ for (const mode of ["fullscreen"] as const) {
 }
 
 for (const mode of ["fullscreen"] as const) {
-  test(`Shift+Tab cycles the permission mode, shown below the input's plain border (${mode})`, async () => {
+  test(`Shift+Tab cycles the permission mode, shown in the input's bottom border (${mode})`, async () => {
     const { agent, terminal, live, exited } = await setup([], { cols: 100, settings: { mode } })
     // Model and permission mode share a right-aligned label, including the default auto.
-    await waitFor(() => /^╰─{98}╯\n {91}m1 · auto$/m.test(live()), "the status")
+    await waitFor(() => /^╰─{86} m1 · auto ─╯$/m.test(live()), "the status")
     expect(
       live()
         .split("\n")
-        .find((row) => /m1 · auto$/.test(row)),
+        .find((row) => /m1 · auto ─╯$/.test(row)),
     ).not.toContain(" mode ")
     expect(live()).toContain("shift+tab mode")
     terminal.send("\x1b[Z")
-    await waitFor(() => /^╰─{98}╯\n {90}m1 · edits$/m.test(live()), "edits below the border")
+    await waitFor(() => /^╰─{85} m1 · edits ─╯$/m.test(live()), "edits in the border")
     expect(agent.permissions.mode).toBe("edits")
     expect(live()).toContain(
       "Permission mode: edits — changes files without asking; asks before shell commands",
     )
     terminal.send("\x1b[Z")
-    await waitFor(() => /^╰─{98}╯\n {91}m1 · plan$/m.test(live()), "plan below the border")
+    await waitFor(() => /^╰─{86} m1 · plan ─╯$/m.test(live()), "plan in the border")
     expect(agent.permissions.mode).toBe("plan")
     terminal.send("\x1b[Z")
     await waitFor(() => live().includes("Permission mode: auto"), "back to auto")
-    await waitFor(() => /^╰─{98}╯\n {91}m1 · auto$/m.test(live()), "auto restored below the border")
+    await waitFor(() => /^╰─{86} m1 · auto ─╯$/m.test(live()), "auto restored in the border")
     expect(agent.permissions.mode).toBe("auto")
     // Typed text stays: the key is not the editor's.
     terminal.send("hi")
     terminal.send("\x1b[Z")
-    await waitFor(() => /^╰─{98}╯\n {90}m1 · edits$/m.test(live()), "edits again")
+    await waitFor(() => /^╰─{85} m1 · edits ─╯$/m.test(live()), "edits again")
     expect(live()).toContain("│ › hi")
     terminal.send("\x03")
     terminal.send("\x03")

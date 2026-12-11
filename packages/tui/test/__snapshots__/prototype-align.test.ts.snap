@@ -4,6 +4,7 @@ exports[`width-100 fullscreen running turn matches the chosen prototype details 
 "  ⎇ main*  ~/dev/Amira  ·  Status bar layout                                 $0.42  ·  124K / 200K
 
 
+
 › Make the status bar clearer.                                                          8:19:00 PM
 
 
@@ -23,10 +24,9 @@ exports[`width-100 fullscreen running turn matches the chosen prototype details 
 │ packages/tui/src/status-bar.ts | 15 ++++++++++++---
 │  1 file changed, 12 insertions(+), 3 deletions(-)
 
-⠋ Responding… 4.1s                                           1m20s  ⇣12.4k  ·  ~186 tok/s   esc stop
+⠋ Responding…                                                1m20s  ⇣12.4k  ·  ~186 tok/s   esc stop
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › Message Amira                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-                                                                        claude-opus-5-5 (high) · ask
+╰─────────────────────────────────────────────────────────────────── claude-opus-5-5 (high) · ask ─╯
   shift+tab mode  ·  esc stop  ·  ctrl+o detail  ·  ? keys"
 `;

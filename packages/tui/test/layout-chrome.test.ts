@@ -75,7 +75,6 @@ test("context thresholds use fg2, warning, bold warning, then error", () => {
 const status = {
   label: "responding",
   spinner: "⠋",
-  stepMs: 4100,
   turnMs: 80_000,
   tokens: 12_400,
   rate: 186,
@@ -83,9 +82,10 @@ const status = {
   animationMs: 0,
 }
 
-test("turn status is one row with capitalized ellipsis label and right-aligned stats", () => {
+test("turn status is one row with capitalized ellipsis label, one clock and right-aligned stats", () => {
   const row = activityRow(status, 100, plain)
-  expect(row).toContain("⠋ Responding… 4.1s")
+  expect(row).toMatch(/^⠋ Responding… {2,}1m20s/)
+  expect(row.match(/\d+(?:\.\d+)?m?\d*s\b/g)).toEqual(["1m20s"])
   expect(row.endsWith("1m20s  ⇣12.4k  ·  ~186 tok/s   esc stop")).toBe(true)
   expect(visibleWidth(row)).toBe(100)
   for (const width of [1, 12, 24, 40, 80])
@@ -139,16 +139,16 @@ test("depth 256 quantizes shimmer; 16, terminal and NO_COLOR do not animate", ()
   }
 })
 
-test("input status is right aligned below the intact rounded border", () => {
+test("input status is right aligned in the rounded border's bottom edge", () => {
   const box = new InputBox(new Editor({ prompt: "› " }), () => [
     { id: "model", text: "claude-opus-5-5 (high) · ask", align: "right", tone: "accent", priority: 40 },
   ])
   const rows = box.render(80, plain)
   expect(rows[0]).toBe(`╭${"─".repeat(78)}╮`)
   expect(stripAnsi(rows[1]!)).toMatch(/^│ › +│$/)
-  expect(rows[2]).toBe(`╰${"─".repeat(78)}╯`)
-  expect(rows[3]).toBe(
-    `${" ".repeat(80 - visibleWidth("claude-opus-5-5 (high) · ask"))}claude-opus-5-5 (high) · ask`,
+  expect(rows).toHaveLength(3)
+  expect(rows[2]).toBe(
+    `╰${"─".repeat(80 - 5 - visibleWidth("claude-opus-5-5 (high) · ask"))} claude-opus-5-5 (high) · ask ─╯`,
   )
   expect(rows.every((row) => visibleWidth(row) === 80)).toBe(true)
 })
@@ -224,7 +224,7 @@ test.each([100, 50])(
   }),
 )
 
-test("current step clocks restart for repeated compactions and retry attempts", () => {
+test("the turn clock restarts for repeated compactions; a retry's countdown reads without an ellipsis", () => {
   let now = 1000
   const clock = spyOn(Date, "now").mockImplementation(() => now)
   const options = { running: [], waiting: false, spinner: new Spinner() }
@@ -233,17 +233,17 @@ test("current step clocks restart for repeated compactions and retry attempts", 
     activity.startCompaction(false)
     activity.render(100, plain, options)
     now += 5000
-    expect(activity.render(100, plain, options)[0]).toContain("Compacting the conversation… 5.0s")
+    expect(activity.render(100, plain, options)[0]).toMatch(/Compacting the conversation… +5s {3}esc stop$/)
     activity.endCompaction()
     activity.startCompaction(false)
-    expect(activity.render(100, plain, options)[0]).toContain("Compacting the conversation… 0s")
+    expect(activity.render(100, plain, options)[0]).toMatch(/Compacting the conversation… +0s {3}esc stop$/)
     activity.endCompaction()
     activity.beginSend()
     const retry = () => ({ attempt: 1, maxRetries: 3, kind: "rate", at: now + 6000 })
     activity.setRetry(retry())
     activity.render(100, plain, options)
     now += 1000
-    // A retry's countdown is its clock: no step clock and no ellipsis after it.
+    // A retry's countdown is its own clock: no ellipsis after it, the turn's clock on the right.
     expect(activity.render(100, plain, options)[0]).toMatch(/Rate · retrying in 5s · 1\/3 +1s/)
     activity.setRetry({ ...retry(), attempt: 2 })
     expect(activity.render(100, plain, options)[0]).toMatch(/Rate · retrying in 6s · 2\/3 +1s/)

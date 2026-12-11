@@ -10,7 +10,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@amira/tui-kit"
-import { dialogFrame } from "./dialog-frame.ts"
+import { type DialogBottomEdge, dialogFrame } from "./dialog-frame.ts"
 import { glyphs, viewEllipsis } from "./glyphs.ts"
 import { fitHint, type HintItem, styleHint } from "./hint.ts"
 
@@ -113,6 +113,7 @@ export class DialogTargets {
     ctx: RenderContext,
     border: StyleFn,
     maxRows: number,
+    bottom?: DialogBottomEdge,
   ): { rows: string[]; kept: string[] } {
     const room = Math.max(0, maxRows - 2)
     const compact = width < 6 || maxRows < 4
@@ -122,7 +123,7 @@ export class DialogTargets {
       : body.length <= room
         ? body
         : [...body.slice(0, room - 1), body.at(-1)!]
-    const rows = dialogFrame(title, body, width, ctx, border, maxRows)
+    const rows = dialogFrame(title, body, width, ctx, border, maxRows, bottom)
     const start = Math.max(0, body.length + 1 - Math.max(1, maxRows))
     // Map body rows through exactly the same clipping as dialogFrame; borders and headings
     // never become targets, even in the bare fallback at very small terminal sizes.

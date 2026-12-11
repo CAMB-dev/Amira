@@ -81,7 +81,6 @@ test("prototype details: spaced status stats, fg2 stop key and focused input pal
     {
       label: "responding",
       spinner: "⠋",
-      stepMs: 4100,
       turnMs: 80000,
       tokens: 12400,
       rate: 186,
@@ -99,11 +98,12 @@ test("prototype details: spaced status stats, fg2 stop key and focused input pal
   ]).render(100, ctx)
   expect(input[0]).toContain("\x1b[38;2;110;110;110m")
   expect(input[1]).toContain(bold(theme.accent("› ")))
-  expect(stripAnsi(input[2]!)).toBe(`╰${"─".repeat(98)}╯`)
+  expect(stripAnsi(input[2]!)).toBe(`╰${"─".repeat(67)} claude-opus-5-5 (high) · ask ─╯`)
   expect(stripAnsi(input[1]!)).toMatch(/^│ › Message Amira +│$/)
-  expect(input[3]).toContain(theme.accent("claude-opus-5-5"))
-  expect(input[3]).toContain(theme.muted(" (high)"))
-  expect(input[3]).toContain(theme.muted("ask"))
+  expect(input).toHaveLength(3)
+  expect(input[2]).toContain(theme.accent("claude-opus-5-5"))
+  expect(input[2]).toContain(theme.muted(" (high)"))
+  expect(input[2]).toContain(theme.muted("ask"))
   for (const row of input) expect(visibleWidth(row)).toBe(100)
 })
 

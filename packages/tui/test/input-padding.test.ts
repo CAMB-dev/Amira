@@ -45,7 +45,7 @@ test("narrow and short composers keep their bare-editor fallbacks", () => {
   }
 })
 
-test("ASCII composer keeps padding, scroll labels and the separate status row", () => {
+test("ASCII composer keeps padding, scroll labels and the status in its bottom edge", () => {
   const ctx = {
     ...plain,
     rows: 9,
@@ -68,11 +68,10 @@ test("ASCII composer keeps padding, scroll labels and the separate status row", 
   const bottom = box.render(30, ctx).map(stripAnsi)
   expect(bottom[0]).toContain("up 9 rows")
   expect(bottom[1]).toStartWith("|   line 9")
-  expect(bottom.at(-1)).toStartWith("  ready")
+  expect(bottom.at(-1)).toBe(`+ ready ${"-".repeat(21)}+`)
   for (let i = 0; i < 12; i++) editor.handleInput(key("up"))
   const top = box.render(30, ctx).map(stripAnsi)
   expect(top[1]).toStartWith("| > line 0")
-  expect(top.at(-1)).toContain("down 9 rows")
-  expect(top.at(-2)).toBe(`+${"-".repeat(28)}+`)
+  expect(top.at(-1)).toBe(`+ ready ${"-".repeat(7)} down 9 rows -+`)
   expect(top.every((row) => visibleWidth(row) === 30)).toBe(true)
 })

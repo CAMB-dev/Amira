@@ -204,9 +204,9 @@ test("a long body starts at its top unless the view follows its end; the body sc
   top.terminal.send("/progress\r")
   await waitFor(() => top.view().includes("read the diff"), "the top")
   expect(top.screen.lines[2]).toBe("read the diff")
-  expect(top.screen.lines.at(-1)).toMatch(/^ {2}1–5 of 42 · /)
+  expect(top.screen.lines.at(-1)).toMatch(/^ {2}1–6 of 42 · /)
   top.terminal.send("\x1b[B")
-  await waitFor(() => top.screen.lines.at(-1)!.startsWith("  2–6 of 42"), "scrolled a row")
+  await waitFor(() => top.screen.lines.at(-1)!.startsWith("  2–7 of 42"), "scrolled a row")
   // Ctrl+C leaves the view, not Amira.
   top.terminal.send("\x03")
   await waitFor(() => top.view().includes("│ › Message Amira"), "closed")
@@ -309,8 +309,8 @@ test("a key can ask to confirm first: y goes ahead, any other key does not", asy
   await waitFor(() => s.view().includes("check the tests"), "the view")
   s.terminal.send("x")
   const question = "  Stop the run? y stops it · any other key keeps it running"
-  await waitFor(() => s.screen.lines.at(-6) === question, "the question")
-  expect(s.screen.lines.slice(-6, -4)).toEqual([question, `╭${"─".repeat(78)}╮`])
+  await waitFor(() => s.screen.lines.at(-5) === question, "the question")
+  expect(s.screen.lines.slice(-5, -3)).toEqual([question, `╭${"─".repeat(78)}╮`])
   // Any other key keeps it running, and is used up: "q" does not close the view.
   s.terminal.send("q")
   await waitFor(() => answers.length === 1, "no")

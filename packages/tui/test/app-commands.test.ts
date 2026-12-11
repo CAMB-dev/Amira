@@ -6,7 +6,7 @@ import type { Agent } from "@amira/core"
 import { defaultKeys, Keybindings } from "../src/keybindings.ts"
 import { closeImageApp, setup, skillSetup, testCommands, testSkill, waitFor } from "./app-harness.ts"
 
-test("typing a slash opens the command list below the editor; Tab and Enter complete and run", async () => {
+test("typing a slash opens the command list above the editor; Tab and Enter complete and run", async () => {
   const log: string[] = []
   const { terminal, live, shows, exited } = await setup([], { commands: testCommands(log) })
   terminal.send("/")
@@ -16,9 +16,12 @@ test("typing a slash opens the command list below the editor; Tab and Enter comp
   // A: the prompt sits inside the intact frame, with content at cell four.
   const editorRow = rows.findIndex((l) => /^│ › \/ *│$/.test(l.trimEnd()))
   expect(editorRow).toBeGreaterThan(-1)
-  expect(popupRow).toBeGreaterThan(editorRow)
-  // The list follows the separate status row, replaces the hint, and ends with its own hint.
-  expect(rows.filter((l) => l.trim()).at(-1)).toContain("↑↓ select · tab complete · esc close")
+  // The list sits against the box's top border, its first command preselected.
+  expect(popupRow).toBeLessThan(editorRow)
+  expect(rows[popupRow]).toStartWith("  › /clear")
+  expect(rows[editorRow - 2]).toMatch(/^ {4}\/\S+/)
+  // Under the box, the list's own hint replaces the key hint.
+  expect(rows.filter((l) => l.trim()).at(-1)).toContain("tab complete · enter run · esc close")
   expect(rows.slice(editorRow).join("\n")).not.toContain("mock/m1")
   expect(live()).not.toContain("shift+tab mode")
   // Prefix first: "/he" puts help on top; Tab completes it, Enter runs it.
@@ -47,21 +50,19 @@ test("typing a command: fullscreen reserves room for its list and each key draws
   const boxTop = (lines: string[]) => lines.findIndex((l) => l.startsWith("╭"))
   const top = boxTop(frames.at(-1)!)
   expect(top).toBeGreaterThan(-1)
-  /** The rows between the separate status row and the popup's hint. */
-  const list = (lines: string[]) => {
+  /** The `rows` rows right above the box, where the list opens, and the status in its bottom border. */
+  const list = (lines: string[], rows: number) => {
     const bottom = lines.findIndex((l) => l.startsWith("╰"))
-    expect(lines[bottom]).toBe(`╰${"─".repeat(58)}╯`)
-    expect(lines[bottom + 1]).toBe(`${" ".repeat(51)}m1 · auto`)
-    const start = bottom + 2
-    const end = lines.findIndex((l) => l.startsWith("  ↑↓ select") || l.startsWith("  tab complete"))
-    return end === -1 ? [] : lines.slice(start, end).map((l) => l.trimEnd())
+    expect(lines[bottom]).toBe(`╰${"─".repeat(46)} m1 · auto ─╯`)
+    const top = boxTop(lines)
+    return lines.slice(top - rows, top).map((l) => l.trimEnd())
   }
   const steps: [string, string[]][] = [
     [
       "/",
       [
-        // Nothing marked on a bare "/"; names show the arguments they take.
-        "    /clear                  Start a new session",
+        // The first command is preselected; names show the arguments they take.
+        "  › /clear                  Start a new session",
         "    /help                   List the slash commands",
         "    /model [provider/mode…  Switch the model",
         "    /quit                   Leave Amira",
@@ -84,8 +85,9 @@ test("typing a command: fullscreen reserves room for its list and each key draws
     await Bun.sleep(60)
     const drawn = frames.slice(before)
     expect({ key: k, frames: drawn.length }).toEqual({ key: k, frames: 1 })
-    expect(boxTop(drawn[0]!)).toBe(top - listRows)
-    expect(list(drawn[0]!)).toEqual([...expected, ...Array(listRows - expected.length).fill("")])
+    // The box stays put; the list keeps the rows it had, blank above it, so it stays against the box.
+    expect(boxTop(drawn[0]!)).toBe(top)
+    expect(list(drawn[0]!, listRows)).toEqual([...Array(listRows - expected.length).fill(""), ...expected])
   }
   terminal.send("\x03")
   terminal.send("\x03")

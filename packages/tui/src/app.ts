@@ -216,15 +216,6 @@ async function runFullscreen(
       if (action.kind === "promote") return outbox.promoteQueuedToSteer(action.index)
       return outbox.removeQueued(action.index)
     },
-    onToggleEnterMode: () => {
-      const next = otherWay(enterDoes())
-      settings.submitWhileWorking = next
-      showNote(
-        next === "queue"
-          ? "Enter while busy: queue (sends after current turn finishes)"
-          : "Enter while busy: steer (injects before next model step)",
-      )
-    },
     onCycleMode: () => {
       if (focus.conversation) return
       const mode = agent.permissions.cycleMode()

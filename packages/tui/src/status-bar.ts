@@ -110,13 +110,37 @@ function join(xs: readonly StatusEntry[], theme: Theme): string {
     .join(dim(separator()))
 }
 
+export interface StatusItemHit {
+  id: string
+  x: number
+  width: number
+}
+
+/** Hit spans for each item of a side that starts at column `x`. */
+function sideHits(xs: readonly StatusEntry[], x: number): StatusItemHit[] {
+  const sepW = visibleWidth(separator())
+  const hits: StatusItemHit[] = []
+  let cursor = x
+  for (let i = 0; i < xs.length; i++) {
+    if (i > 0) cursor += sepW
+    const w = visibleWidth(xs[i]!.text)
+    hits.push({ id: xs[i]!.id, x: cursor, width: w })
+    cursor += w
+  }
+  return hits
+}
+
 /**
  * The bottom border of the input box with the status in it: `╰ left ────── right ─╯`, left
  * items after the corner, right ones against the other, the border filled in between. Items
  * that do not fit go, lowest priority first; the border keeps its corners and is always
- * exactly `width` cells (at least 6).
+ * exactly `width` cells (at least 6). Returns the exact hit span of each item shown.
  */
-export function statusBorder(items: readonly StatusEntry[], width: number, ctx: RenderContext): string {
+export function statusBorderLayout(
+  items: readonly StatusEntry[],
+  width: number,
+  ctx: RenderContext,
+): { line: string; hits: StatusItemHit[] } {
   const { theme } = ctx
   const line = theme.border
   // The left label starts at content column2; "─╯" closes the right edge. At least three rules between
@@ -129,20 +153,26 @@ export function statusBorder(items: readonly StatusEntry[], width: number, ctx: 
   const fill = width - 4 + (l ? 1 : 0) - (l ? l + 2 : 0) - (r ? r + 2 : 0)
   const bottomLeft = ctx.glyphs?.boxBottomLeft ?? "╰"
   const bottomRight = ctx.glyphs?.boxBottomRight ?? "╯"
-  if (fill < 1) return line(`${bottomLeft}${glyphs.rule.repeat(Math.max(0, width - 2))}${bottomRight}`)
-  return (
-    line(`${bottomLeft}${l ? "" : glyphs.rule}`) +
-    (l ? ` ${join(left, theme)} ` : "") +
-    line(glyphs.rule.repeat(fill)) +
-    (r ? ` ${join(right, theme)} ` : "") +
-    line(`${glyphs.rule}${bottomRight}`)
-  )
+  const rule = ctx.glyphs?.rule ?? glyphs.rule
+  if (fill < 1 || (!l && !r))
+    return {
+      line: line(`${bottomLeft}${rule.repeat(Math.max(0, width - 2))}${bottomRight}`),
+      hits: [],
+    }
+  return {
+    line:
+      line(`${bottomLeft}${l ? "" : rule}`) +
+      (l ? ` ${join(left, theme)} ` : "") +
+      line(rule.repeat(fill)) +
+      (r ? ` ${join(right, theme)} ` : "") +
+      line(`${rule}${bottomRight}`),
+    hits: [...sideHits(left, 2), ...sideHits(right, width - 3 - r)],
+  }
 }
 
-export interface StatusItemHit {
-  id: string
-  x: number
-  width: number
+/** The bottom border of the input box with the status in it; see statusBorderLayout. */
+export function statusBorder(items: readonly StatusEntry[], width: number, ctx: RenderContext): string {
+  return statusBorderLayout(items, width, ctx).line
 }
 
 /**
@@ -157,24 +187,10 @@ export function statusLineLayout(
   const fits = (l: number, r: number) => l + r + (l && r ? 2 : 0) <= width - 2
   const { left, right } = fitItems(items, fits, () => width - 2)
   if (!left.length && !right.length) return { lines: [], hits: [] }
-  const sepW = visibleWidth(separator())
-  const hits: StatusItemHit[] = []
-  let cursor = 2
-  for (let i = 0; i < left.length; i++) {
-    if (i > 0) cursor += sepW
-    const w = visibleWidth(left[i]!.text)
-    hits.push({ id: left[i]!.id, x: cursor, width: w })
-    cursor += w
-  }
+  const hits = sideHits(left, 2)
   if (!right.length) return { lines: [`  ${join(left, ctx.theme)}`], hits }
   const gap = width - 2 - sideWidth(left) - sideWidth(right)
-  let rightCursor = 2 + sideWidth(left) + Math.max(0, gap)
-  for (let i = 0; i < right.length; i++) {
-    if (i > 0) rightCursor += sepW
-    const w = visibleWidth(right[i]!.text)
-    hits.push({ id: right[i]!.id, x: rightCursor, width: w })
-    rightCursor += w
-  }
+  hits.push(...sideHits(right, 2 + sideWidth(left) + Math.max(0, gap)))
   return {
     lines: [`  ${join(left, ctx.theme)}${" ".repeat(Math.max(0, gap))}${join(right, ctx.theme)}`],
     hits,
