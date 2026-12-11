@@ -26,7 +26,7 @@ const key = (name: string, mods: { ctrl?: boolean; shift?: boolean } = {}): Inpu
 const ctx = (rows: number): RenderContext => ({ theme: defaultTheme, color: true, rows })
 
 function setup(admin: FakeAdmin = fakeAdmin()) {
-  const model = new ManagerModel({ apiVersion: "0.1.74", cwd: "/work", installed: admin.list() }, (p) =>
+  const model = new ManagerModel({ apiVersion: "0.1.75", cwd: "/work", installed: admin.list() }, (p) =>
     admin.contents?.(p.name, p.scope),
   )
   model.setIndex(INDEX)
@@ -63,7 +63,7 @@ test.each(SIZES)("renders a full frame at %dx%d", (w, h) => {
     expect(rows).toHaveLength(h)
     for (const row of rows) expect(visibleWidth(row)).toBe(w)
     expect(rows[0]).toStartWith("╭─ Extensions")
-    expect(rows[0]).toContain("Amira API 0.1.74")
+    expect(rows[0]).toContain("Amira API 0.1.75")
     expect(rows[1]).toContain("Installed 5 · Browse 7 · Updates 2")
     expect(rows.at(-1)).toStartWith("╰")
     // Two panes from 90 columns, joined into the rules; one column below.
@@ -112,7 +112,7 @@ test("browse shows compatibility before install and an uninstalled entry's index
   const rows = screen(160, 44)
   expect(rows.find((r) => r.includes("› [ ] connector"))).toContain("needs ^0.1.99")
   const text = rows.join("\n")
-  expect(text).toContain("needs a newer Amira; this is 0.1.74")
+  expect(text).toContain("needs a newer Amira; this is 0.1.75")
   expect(text).toContain("Provides   install to see more")
   expect(text).not.toContain("README")
   expect(text).toContain("connector needs Amira API ^0.1.99")
@@ -164,7 +164,7 @@ test("a batch runs in order, a failure keeps its error text and the rest still r
   expect(text).toContain("Installed 2 of 3 to user · 1 failed")
   expect(text).toContain("✓ lsp")
   const flat = rows.map((r) => r.slice(80, -2).trim()).join(" ")
-  expect(flat).toContain("connector 0.1.0 needs Amira extension API ^0.1.99; this Amira has 0.1.74")
+  expect(flat).toContain("connector 0.1.0 needs Amira extension API ^0.1.99; this Amira has 0.1.75")
   expect(flat).toContain("Update Amira with /update, then r retries it. Nothing of connector was installed.")
   expect(rows.find((r) => r.includes("[x] connector"))).toContain("✗ failed")
   // r retries only the failed one.

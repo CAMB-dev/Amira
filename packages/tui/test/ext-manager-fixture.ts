@@ -126,7 +126,7 @@ export function fakeAdmin(list = installed()): FakeAdmin {
           opts.signal.addEventListener("abort", () => reject(opts.signal.reason), { once: true })
         })
       if (name === "connector")
-        throw new Error("connector 0.1.0 needs Amira extension API ^0.1.99; this Amira has 0.1.74")
+        throw new Error("connector 0.1.0 needs Amira extension API ^0.1.99; this Amira has 0.1.75")
       const e = INDEX.find((x) => x.name === name)!
       list.push({
         ...installed()[0]!,
