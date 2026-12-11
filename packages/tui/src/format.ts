@@ -99,6 +99,14 @@ function timestampText(at: number, durationMs?: number): string {
 }
 
 /**
+ * The clock a row `width` cells wide carries for `at`, for rows that draw it themselves (a
+ * card's top border); undefined when the row is too narrow or has no time.
+ */
+export function clockText(width: number, at: number | undefined, durationMs?: number): string | undefined {
+  return showsClock(width, at) ? timestampText(at, durationMs) : undefined
+}
+
+/**
  * Room for content before a row's clock: two cells between content and the clock, which ends
  * at the shared clock edge. Without a clock the row keeps its full width.
  */

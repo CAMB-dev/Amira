@@ -29,6 +29,8 @@ import {
   visibleWidth,
   wrapText,
 } from "@amira/tui-kit"
+import { ASK_TOOL, askCardLines } from "./ask-card.ts"
+import { cardMetaOf } from "./blocks/card.ts"
 import { renderToolLines, type ToolLayoutLine, terminalText, type ViewMarkers } from "./diff-view.ts"
 import { formatDuration, formatElapsed, stampRows, summarizeArgs, timestampRoom, treeArm } from "./format.ts"
 import { asciiGlyphs, chromeText, glyphs, viewEllipsis, viewSeparator } from "./glyphs.ts"
@@ -496,6 +498,20 @@ export function finishedToolLines(
   opts: ToolViewOptions = {},
 ): string[] {
   const outcome = outcomeOf(call)
+  // An answered question shows as a card of its answers; its full detail is the tree below.
+  if (call.name === ASK_TOOL && outcome === "done" && detail === "summary" && !opts.expanded) {
+    const card = askCardLines(theme, call.result.details, width, {
+      ...(call.durationMs !== undefined ? { durationMs: call.durationMs } : {}),
+      timestamp: opts.timestamp,
+      turnDurationMs: opts.turnDurationMs,
+    })
+    if (card) {
+      const meta = cardMetaOf(card)
+      if (!meta) opts.onRow?.(0, MARKER_WIDTH)
+      else for (const [row, kind] of meta.rows.entries()) if (kind === "content") opts.onRow?.(row, 2)
+      return card
+    }
+  }
   const view = callView(call)
   // A call that worked can still say it did not do its work, that part of it failed, or that
   // its work goes on (a background job, followed in /tasks).
