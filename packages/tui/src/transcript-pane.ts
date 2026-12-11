@@ -1,5 +1,5 @@
 import type { ToolDetailLevel } from "@amira/api"
-import { type ImagePlacement, stripAnsi, type Theme, truncateToWidth } from "@amira/tui-kit"
+import { type ImagePlacement, stripAnsi, type Theme, truncateToWidth, visibleWidth } from "@amira/tui-kit"
 import { setImageFallback } from "./blocks/base.ts"
 import {
   type Block,
@@ -10,7 +10,7 @@ import {
   ReplyBlock,
   ToolBlock,
 } from "./blocks.ts"
-import { userBandPaddingIn } from "./format.ts"
+import { timestampIn, userBandPaddingIn } from "./format.ts"
 import { asciiGlyphs, glyphs, viewEllipsis } from "./glyphs.ts"
 import { PaneFind } from "./pane/find.ts"
 import { PaneTextSelection } from "./pane/text-selection.ts"
@@ -209,6 +209,23 @@ export class TranscriptPane {
   invalidate(): void {
     this.drawn = new WeakMap()
     this.finder.invalidate()
+  }
+
+  /**
+   * The cells of the right-aligned clock on row `i` of the last frame's viewport (`row`, as
+   * rendered), when its message has one there: a float card may cover those, not its text.
+   */
+  clockCells(i: number, row: string): { from: number; to: number } | undefined {
+    if (i < this.overlayRows || !this.env) return undefined
+    const r = this.layout[i - this.padding]
+    if (!r || r.line < 0) return undefined
+    const stamp = timestampIn(this.lines(r.block, this.env))
+    if (!stamp || stamp.line !== r.line) return undefined
+    const plain = stripAnsi(row)
+    const at = plain.lastIndexOf(stamp.text)
+    if (at < 0) return undefined
+    const from = visibleWidth(plain.slice(0, at))
+    return { from, to: from + visibleWidth(stamp.text) }
   }
 
   /** A block's lines at the env's width. */

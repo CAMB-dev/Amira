@@ -17,6 +17,7 @@ import {
   type PanelTabHit,
   preferredPanelMode,
   type RenderedPanel,
+  renderCappedDock,
   renderCollapsedPanels,
   renderFloatCard,
   renderSidebarColumn,
@@ -50,8 +51,12 @@ export interface LivePanelsDeps {
 export interface LivePanels {
   /** Panels at the right edge this frame, decided before the bottom area is laid out. */
   side(width: number, ctx: RenderContext): SidePanels | undefined
-  /** The float card would cover transcript text: this frame they dock above the input. */
+  /**
+   * The float card would cover transcript text: this frame they dock above the input, in a
+   * dock capped to about the card's height (its rows scroll like the card's).
+   */
   dockSide(): void
+  /** Scroll the float card, sidebar or the capped dock it fell back to; false with nothing to scroll. */
   scrollSide(delta: number): boolean
   nextTab(): boolean
   /** Click on a tab: true when `id` is one. */
@@ -108,6 +113,14 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
   /** Panels seen in the last frame and their failure counts: a new or newly failing one comes to the front. */
   let seen = new Map<string, number>()
   let sideKind: SidePanels["kind"] | undefined
+  /** The float card fell back to the dock this frame: the dock is capped and scrolls. */
+  let floatFallback = false
+  /**
+   * The capped dock's own scroll: the float card, tried first each frame at its full height,
+   * would clamp a shared one back to its top.
+   */
+  let dockScroll = 0
+  let dockMaxScroll = 0
   /** The sidebar showed in the last frame: it stays down to fewer rows. */
   let sidebarShown = false
   let sideCommandSpinner = false
@@ -200,6 +213,7 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
     side(width, ctx) {
       snapshots = new Map()
       sideKind = undefined
+      floatFallback = false
       sideCommandSpinner = false
       sideMaxScroll = 0
       const wasSidebar = sidebarShown
@@ -248,11 +262,21 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
       }
     },
     dockSide() {
+      floatFallback = sideKind === "float"
       sideKind = undefined
       sideCommandSpinner = false
       sideMaxScroll = 0
     },
     scrollSide(delta) {
+      if (floatFallback) {
+        if (dockMaxScroll <= 0) return false
+        const next = Math.max(0, Math.min(dockMaxScroll, dockScroll + delta))
+        if (next !== dockScroll) {
+          dockScroll = next
+          deps.requestRender()
+        }
+        return true
+      }
       if (!sideKind || sideMaxScroll <= 0) return false
       const next = Math.max(0, Math.min(sideMaxScroll, sideScroll + delta))
       if (next !== sideScroll) {
@@ -310,6 +334,14 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
         tabHits = rendered.hits
         tabIds = rendered.hits.length ? panels.map((p) => p.id) : []
         return { lines: rendered.lines, command: shown(panels.filter((p) => p.id === rendered.activeId)) }
+      }
+      if (floatFallback) {
+        // In place of the float card: about its height, so floating again moves little.
+        dockScroll = Math.max(0, dockScroll)
+        const r = renderCappedDock(panels, width, dockScroll, ctx)
+        dockMaxScroll = r.maxScroll
+        dockScroll = Math.min(dockScroll, r.maxScroll)
+        return { lines: r.lines, command: shown(panels) }
       }
       return { lines: renderUnifiedDock(panels, width, ctx), command: shown(panels) }
     },

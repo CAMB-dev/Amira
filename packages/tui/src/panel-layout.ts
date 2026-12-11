@@ -30,6 +30,11 @@ export const SIDEBAR_MIN_ROWS = 6
 export const FLOAT_MIN_ROWS = 3
 /** Maximum visible body rows inside the tabbed bottom dock. */
 export const TABBED_MAX_BODY_ROWS = 5
+/**
+ * Body rows of the dock a float card falls back to when it would cover transcript text: about
+ * the card's own height, so the layout moves by only a few rows when it floats again.
+ */
+export const FLOAT_FALLBACK_MAX_BODY_ROWS = 6
 /** Minimum width required to draw rounded hairline frames around live panels. */
 const MIN_PANEL_FRAME_WIDTH = 18
 
@@ -534,6 +539,22 @@ export function renderFloatCard(
   return { lines: [topLine, ...visible, bottomEdge(width, ctx, downCue)], maxScroll }
 }
 
+/**
+ * The dock a float card falls back to: the unified dock's frame, its body (later panels'
+ * header rules included) cut to `maxBodyRows` and scrolled like the float card, with the same
+ * ↑N / ↓N cues in its edges.
+ */
+export function renderCappedDock(
+  panels: readonly RenderedPanel[],
+  width: number,
+  scrollOffset: number,
+  ctx: RenderContext,
+  maxBodyRows = FLOAT_FALLBACK_MAX_BODY_ROWS,
+): { lines: string[]; maxScroll: number } {
+  if (width < MIN_PANEL_FRAME_WIDTH) return { lines: renderUnifiedDock(panels, width, ctx), maxScroll: 0 }
+  return renderFloatCard(panels, width, Math.max(1, maxBodyRows) + 2, scrollOffset, ctx)
+}
+
 /** Panel rows a sidebar would show, headers left out: below SIDEBAR_MIN_ROWS it docks instead. */
 export function sidebarBodyRows(panels: readonly RenderedPanel[]): number {
   return panels.reduce((n, p) => n + Math.max(0, p.rows.length - 1), 0)
@@ -616,9 +637,10 @@ export function renderCollapsedPanels(
 
 /**
  * Whether a rendered row is blank (no text and no painted background) from column `from` on,
- * so a floating card there would hide nothing. A wide character crossing `from` counts.
+ * so a floating card there would hide nothing. A wide character crossing `from` counts. Text in
+ * the cells of `ignore` (a message's clock) does not; a background painted there still does.
  */
-export function blankFrom(row: string, from: number): boolean {
+export function blankFrom(row: string, from: number, ignore?: { from: number; to: number }): boolean {
   let painted = false
   for (const cell of cellsOf(row)) {
     if (cell.escape) {
@@ -640,7 +662,9 @@ export function blankFrom(row: string, from: number): boolean {
       continue
     }
     if (cell.col + cell.width <= from) continue
-    if (cell.text.trim() !== "" || painted) return false
+    if (painted) return false
+    if (ignore && cell.col >= ignore.from && cell.col + cell.width <= ignore.to) continue
+    if (cell.text.trim() !== "") return false
   }
   return true
 }

@@ -284,7 +284,10 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
         p.row < region.length && p.row + Math.max(1, p.to - p.from) > top
       const fits =
         card.length >= FLOAT_MIN_ROWS &&
-        region.slice(top).every((row) => blankFrom(row, Math.max(0, cardLeft - 1))) &&
+        // A message's right-aligned clock may go under the card; its text may not.
+        region
+          .slice(top)
+          .every((row, i) => blankFrom(row, Math.max(0, cardLeft - 1), pane.clockCells(top + i, row))) &&
         !pane.placements.some(covered)
       floatDocked = !fits
       if (fits) floatRect = { top: paneTop + top, bottom: paneTop + region.length, left: cardLeft }

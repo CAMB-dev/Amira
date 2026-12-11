@@ -6,10 +6,12 @@ import {
   blankFrom,
   bottomPanelMode,
   FLOAT_CARD_WIDTH,
+  FLOAT_FALLBACK_MAX_BODY_ROWS,
   FLOAT_MIN_COLS,
   parsePanelHeader,
   preferredPanelMode,
   type RenderedPanel,
+  renderCappedDock,
   renderCollapsedPanels,
   renderFloatCard,
   renderSidebarColumn,
@@ -161,6 +163,23 @@ test("the float card: compact frame in the border token, no fill, capped with sc
   // Short panels make a short card; fewer than its three rows, none.
   expect(renderFloatCard([notes], FLOAT_CARD_WIDTH, 30, 0, ctx).lines).toHaveLength(4)
   expect(renderFloatCard([notes], FLOAT_CARD_WIDTH, 2, 0, ctx).lines).toEqual([])
+})
+
+test("the dock a float card falls back to: the dock's frame, its body capped and scrolled", () => {
+  // Tasks has six rows; Todo's header rule and four rows follow: eleven body rows in all.
+  const res = renderCappedDock(samplePanels, 100, 0, ctx)
+  expect(res.lines).toHaveLength(FLOAT_FALLBACK_MAX_BODY_ROWS + 2)
+  expect(widths(res.lines)).toEqual(new Set([100]))
+  expect(plain(res.lines)[0]).toStartWith("╭─ Tasks")
+  expect(res.maxScroll).toBe(11 - FLOAT_FALLBACK_MAX_BODY_ROWS)
+  expect(plain(res.lines).at(-1)).toMatch(/╰─+ ↓5 ─╯$/)
+  const scrolled = renderCappedDock(samplePanels, 100, 2, ctx)
+  expect(plain(scrolled.lines)[0]).toMatch(/ ↑2 ─╮$/)
+  expect(plain(scrolled.lines).at(-1)).toMatch(/ ↓3 ─╯$/)
+  // Short panels keep their own height, with no cue.
+  const short = plain(renderCappedDock([notes], 100, 0, ctx).lines)
+  expect(short).toHaveLength(4)
+  expect(short.at(-1)).toMatch(/^╰─+╯$/)
 })
 
 test("the sidebar column runs the full height behind a hairline, sections under rules", () => {
@@ -322,6 +341,71 @@ test("float docks instead when the card would cover transcript text", async () =
   } finally {
     await closeImageApp(s)
   }
+})
+
+test("the dock a float card falls back to is capped near its height, and the wheel over it scrolls it", async () => {
+  const wide = "word ".repeat(40).trim()
+  const s = await setup([], {
+    cols: 140,
+    rows: 34,
+    settings: { panelLayout: "float" },
+    history: [...exchange(wide), ...exchange(wide), ...exchange(wide)],
+    panels: [tasksPanel(12)],
+  })
+  try {
+    await waitFor(() => s.live().includes("job-2"), "panels")
+    const lines = rowsOf(s)
+    expect(cardRows(lines, 140)).toEqual([])
+    const top = lines.findIndex((r) => r.startsWith("╭─ Tasks · 12 tasks"))
+    expect(top).toBeGreaterThan(-1)
+    const bottom = lines.findIndex((r, y) => y > top && r.startsWith("╰"))
+    // Six body rows, not all twelve: the rest scroll, as the ↓ cue says.
+    expect(bottom - top - 1).toBe(FLOAT_FALLBACK_MAX_BODY_ROWS)
+    expect(lines[bottom]).toMatch(/ ↓5 ─╯$/)
+    expect(s.live()).toContain("job-6")
+    expect(s.live()).not.toContain("job-7 ")
+    const before = lines.slice(0, top).join("\n")
+    s.terminal.send(wheel(20, top + 2))
+    await waitFor(() => s.live().includes("job-9"), "the dock to scroll")
+    expect(rowsOf(s)[top]).toMatch(/ ↑3 ─╮$/)
+    // The transcript stayed where it was.
+    expect(rowsOf(s).slice(0, top).join("\n")).toBe(before)
+    expect(s.live()).not.toContain("rows below")
+  } finally {
+    await closeImageApp(s)
+  }
+})
+
+test("a message's right-aligned clock does not keep the float card from floating over it", async () => {
+  const s = await setup([{ text: "short reply\nsecond line" }], {
+    cols: 140,
+    rows: 30,
+    settings: { panelLayout: "float" },
+    panels: [tasksPanel(2)],
+  })
+  try {
+    s.terminal.send("go\r")
+    await waitFor(() => s.live().includes("second line") && s.live().includes("job-2"), "the reply")
+    await Bun.sleep(40)
+    const lines = rowsOf(s)
+    const card = cardRows(lines, 140)
+    expect(card.length).toBe(4)
+    // The reply's first row carries its clock in the card's columns: the card covers the clock only.
+    const reply = lines.findIndex((r) => r.includes("short reply"))
+    expect(card).toContain(reply)
+    expect(lines[reply]!.slice(140 - FLOAT_CARD_WIDTH)).toMatch(/^│ ⠋ job-1/)
+  } finally {
+    await closeImageApp(s)
+  }
+})
+
+test("blankFrom: text in the ignored cells (a clock) passes, a background painted there does not", () => {
+  const row = `  reply${" ".repeat(20)}12:00:00`
+  expect(blankFrom(row, 10)).toBe(false)
+  expect(blankFrom(row, 10, { from: 27, to: 35 })).toBe(true)
+  expect(blankFrom(row, 10, { from: 28, to: 35 })).toBe(false)
+  const painted = `\x1b[48;5;236m  reply${" ".repeat(20)}12:00:00\x1b[49m`
+  expect(blankFrom(painted, 10, { from: 27, to: 35 })).toBe(false)
 })
 
 test("a short terminal: the float card never covers the input, the status rows or a dialog", async () => {

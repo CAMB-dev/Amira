@@ -251,6 +251,8 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   let commandRows: string[] = []
   /** Rows the last frame's panels took. */
   let panelRows = 0
+  /** Screen rows of the docked panels in the last frame (top inclusive, bottom exclusive), when shown whole. */
+  let panelScreen: { top: number; bottom: number } | undefined
   let panelCommandRows: string[] = []
   /** The most rows the list below the input had since it opened (full screen keeps them). */
   let listRows = 0
@@ -587,8 +589,11 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     listInset = inputBox.framed(width) ? 2 : 0
     pendingScreenHits = []
     panelTabScreenHits = []
+    panelScreen = undefined
     if (budget > 0 && essential.length <= budget) {
       const visibleTop = ctx.rows - visible.length
+      if (panelRows > 0 && prefixSliceStart === 0)
+        panelScreen = { top: visibleTop, bottom: visibleTop + panelRows }
       // The tabs are the panels' first row, the first of the bottom area: where it ended up on screen.
       // Cut from the top when rows are short, they take no clicks.
       if (live.tabHits.length && panelRows > 0 && prefixSliceStart === 0) {
@@ -671,6 +676,16 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     layout: layoutBottom,
     handlePointer(event, completion) {
       if (!pointerVisible) return false
+      // The wheel over the docked panels scrolls them while they have rows to scroll (the dock a
+      // float card fell back to); otherwise it goes on to the transcript.
+      if (
+        event.action === "wheel" &&
+        panelScreen &&
+        event.y >= panelScreen.top &&
+        event.y < panelScreen.bottom &&
+        live.scrollSide(event.button === "up" ? -3 : 3)
+      )
+        return true
       if (event.action === "press" && event.button === "left") {
         // 0. Clickable live panel tabs (in tabbed bottom dock mode).
         if (panelTabScreenHits.length) {
