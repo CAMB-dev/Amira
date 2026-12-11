@@ -425,7 +425,8 @@ function formatTableRun(
   // The columns before the last stay aligned; the last one wraps under itself (hanging indent).
   const leadW = widths.slice(0, -1).reduce((a, b) => a + b, 0) + gapTotal
   const lastNumeric = paddedRows.some((r) => isNumeric(r[colCount - 1]!, colCount - 1))
-  const hangs = totalW > innerMax && !lastNumeric && innerMax - leadW >= 16
+  // A last column squeezed into a sliver reads badly: below that it goes under the row instead.
+  const hangs = totalW > innerMax && !lastNumeric && innerMax - leadW >= Math.max(24, innerMax * 0.4)
   if (totalW <= innerMax || hangs) {
     const lastRoom = innerMax - leadW
     for (let rIdx = 0; rIdx < paddedRows.length; rIdx++) {
@@ -453,18 +454,29 @@ function formatTableRun(
     return out
   }
 
-  // Too narrow for aligned columns: the leading cells on a row, the last one indented below.
+  // Too narrow beside them: the leading cells on a row (still aligned when they fit), the last
+  // one below, under the second column when that is not far in.
+  const leadFits = leadW - COLUMN_GAP.length <= innerMax
+  const under = widths[0]! + COLUMN_GAP.length
+  const belowIndent = " ".repeat(leadFits && under <= innerMax / 3 ? under : STACK_INDENT.length)
   for (let rIdx = 0; rIdx < paddedRows.length; rIdx++) {
     const r = paddedRows[rIdx]!
-    const head = r
-      .slice(0, -1)
-      .map((cell, i) => styleCell(cell, i, rIdx, false))
-      .join(" ")
-    for (const line of wrapText(head, innerMax)) pushText(line)
+    const cells = r.slice(0, -1)
+    if (leadFits) {
+      pushText(
+        cells
+          .map((cell, i) => padCells(styleCell(cell, i, rIdx, false), widths[i]!))
+          .join(COLUMN_GAP)
+          .trimEnd(),
+      )
+    } else {
+      const head = cells.map((cell, i) => styleCell(cell, i, rIdx, false)).join(" ")
+      for (const line of wrapText(head, innerMax)) pushText(line)
+    }
     const last = r[colCount - 1]!
     if (!last) continue
-    for (const extra of wrapText(last, Math.max(10, innerMax - STACK_INDENT.length))) {
-      pushText(`${STACK_INDENT}${styleCell(extra, colCount - 1, rIdx, false)}`)
+    for (const extra of wrapText(last, Math.max(10, innerMax - belowIndent.length))) {
+      pushText(`${belowIndent}${styleCell(extra, colCount - 1, rIdx, false)}`)
     }
   }
   return out

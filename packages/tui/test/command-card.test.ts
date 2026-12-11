@@ -374,6 +374,12 @@ test("/tools lays out by the card's width: short sources, coloured state, hangin
   expect(rows[1]).toContain(lightTheme.success("on"))
   const off = rows.find((r) => stripAnsi(r).includes("off  read"))!
   expect(off).toContain(lightTheme.muted("off"))
+
+  // Too narrow to keep the description beside the row: it goes under the tool's name.
+  const narrow = renderCommandCard("/tools", [{ level: "info", text }], lightTheme, 50).map(stripAnsi)
+  expect(narrow[1]).toBe(`│ ${"on   monitor  builtin:tools".padEnd(46)} │`)
+  expect(narrow[2]).toStartWith("│      Monitor a command.")
+  expect(narrow.join("")).not.toContain("…")
 })
 
 test("ASCII glyph profile renders pure ASCII borders and dividers", () => {
