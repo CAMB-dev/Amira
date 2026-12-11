@@ -313,6 +313,8 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
     lines(width, ctx, fold, byRoom = false) {
       tabHits = []
       tabIds = []
+      // Only a capped dock drawn this frame scrolls: folded or left out, the wheel goes on.
+      dockMaxScroll = 0
       if (sideKind) return { lines: [], command: false }
       // Folded for want of room, the panels rendered for the frame give their first lines.
       const panels = snapshot(Math.max(1, width - 4), ctx, fold && !byRoom)
@@ -353,6 +355,7 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
     },
     newFrame() {
       snapshots = new Map()
+      dockMaxScroll = 0
     },
     get atSide() {
       return sideKind !== undefined
