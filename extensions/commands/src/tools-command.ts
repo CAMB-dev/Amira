@@ -1,6 +1,25 @@
 import type { CommandContext, CommandDefinition } from "@amira/api"
-import { oneLine, subcommandCandidates } from "./command-utils.ts"
+import { oneLine, sourceLabels, subcommandCandidates } from "./command-utils.ts"
 import { table } from "./format.ts"
+
+/** Words whose trailing dot does not end a sentence, and single initials. */
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|cf|approx|incl|a\.k\.a|[a-z])\.$/i
+
+/**
+ * What a tool does in one sentence: its description's first one, whole (a tool's description
+ * is written for the model and can run to a paragraph).
+ */
+export function firstSentence(description: string): string {
+  const text = oneLine(description, Number.POSITIVE_INFINITY)
+  // A sentence ends at . ! or ? before the end or before a word that starts a new sentence
+  // (not lowercase), and not after an abbreviation such as "e.g." or "etc.".
+  const end = /[.!?](?=$|\s+[^\s\p{Ll}])/gu
+  for (let m = end.exec(text); m; m = end.exec(text)) {
+    const head = text.slice(0, m.index + 1)
+    if (!ABBREVIATION.test(head)) return oneLine(head, 200)
+  }
+  return oneLine(text, 200)
+}
 
 export function toolsCommand(): CommandDefinition {
   const toolNames = (ctx: { session: CommandContext["session"] }, enabled: boolean) => () =>
@@ -42,12 +61,20 @@ export function toolsCommand(): CommandDefinition {
         return
       }
       const hasDesc = tools.some((t) => t.description?.trim())
-      const rows = tools.map((t) => [
-        t.enabled ? "on" : "off",
-        t.name,
-        t.exposure === "active" ? t.source : `${t.source}, ${t.exposure}`,
-        ...(hasDesc ? [t.description ? oneLine(t.description, 56) : ""] : []),
-      ])
+      // The TUI card wraps descriptions under their column; plain frontends get one line each.
+      const whole = ctx.frontend === "tui"
+      const label = sourceLabels(tools.map((t) => t.source))
+      const rows = tools.map((t) => {
+        const from = label(t.source)
+        return [
+          t.enabled ? "on" : "off",
+          t.name,
+          t.exposure === "active" ? from : `${from}, ${t.exposure}`,
+          ...(hasDesc
+            ? [t.description ? (whole ? firstSentence(t.description) : oneLine(t.description, 56)) : ""]
+            : []),
+        ]
+      })
       const off = tools.filter((t) => !t.enabled).length
       ctx.print(`Tools (${tools.length - off} on, ${off} off):\n${table(rows)}`)
     },
