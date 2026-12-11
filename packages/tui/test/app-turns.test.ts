@@ -48,9 +48,9 @@ test("a conversation: user message, tool call and reply end up in the transcript
   // Clocks share one right edge, two cells in: the user band's and the tool row's.
   expect(text).toMatch(new RegExp(`^› what is in a\\.ts\\? {32}${TIMESTAMP}$`, "m"))
   expect(text).toMatch(
-    new RegExp(`^└ read a\\.ts +${TURN_STAMP}\\n {2}✓ contents of a\\.ts \\(\\+2 lines\\)$`, "m"),
+    new RegExp(`^└─read a\\.ts +${TURN_STAMP}\\n {2}✓ contents of a\\.ts \\(\\+2 lines\\)$`, "m"),
   )
-  expect(text.indexOf("└ read")).toBeLessThan(text.indexOf("The file has three lines."))
+  expect(text.indexOf("└─read")).toBeLessThan(text.indexOf("The file has three lines."))
   // One blank line between blocks, and the reply indented so it reads apart from the rest. The
   // user's band has painted padding above and below, apart from each unpainted block gap.
   expect(text).toMatch(
@@ -64,7 +64,7 @@ test("a conversation: user message, tool call and reply end up in the transcript
         `› what is in a\\.ts\\? {32}${TIMESTAMP}`,
         "",
         "",
-        `└ read a\\.ts +${TURN_STAMP}`,
+        `└─read a\\.ts +${TURN_STAMP}`,
         "  ✓ contents of a\\.ts \\(\\+2 lines\\)",
         "",
         "  The file has three lines\\.",
@@ -194,7 +194,7 @@ test("parallel tool calls reach the transcript in call order, whichever finishes
     () =>
       fastDone &&
       new RegExp(
-        `^${SPINNER} slow a\\.ts +${ELAPSED} {2}${TIMESTAMP}\\n└ fast b\\.ts {2}✓ fast result$`,
+        `^${SPINNER} slow a\\.ts +${ELAPSED} {2}${TIMESTAMP}\\n└─fast b\\.ts {2}✓ fast result$`,
         "m",
       ).test(live()),
     "fast held under slow",
@@ -207,7 +207,7 @@ test("parallel tool calls reach the transcript in call order, whichever finishes
   await idle()
   expect(all()).toMatch(
     new RegExp(
-      `^├ slow a\\.ts {2}✓ slow result +${TURN_STAMP}\\n└ fast b\\.ts {2}✓ fast result\\n\\n {2}done$`,
+      `^├─slow a\\.ts {2}✓ slow result +${TURN_STAMP}\\n└─fast b\\.ts {2}✓ fast result\\n\\n {2}done$`,
       "m",
     ),
   )
@@ -236,15 +236,15 @@ test("a running tool shows the last lines of its output live, and only its resul
     "test",
   )
   terminal.send("go\r")
-  // A: live output's tree rail occupies the marker column; its text starts at content column two.
-  await waitFor(() => /^│ l5$/m.test(live()), "live output")
-  expect(live()).toContain("│ l3\n│ l4\n│ l5")
-  expect(live()).not.toContain("│ l2")
+  // A: live output's tree rail occupies the marker column; its text starts two cells past the label.
+  await waitFor(() => /^│ {3}l5$/m.test(live()), "live output")
+  expect(live()).toContain("│   l3\n│   l4\n│   l5")
+  expect(live()).not.toContain("│   l2")
   release()
   await shows("built")
   await idle()
-  expect(all()).toContain("└ stream make  ✓ ok")
-  expect(all()).not.toContain("│ l5")
+  expect(all()).toContain("└─stream make  ✓ ok")
+  expect(all()).not.toContain("│   l5")
   terminal.send("\x03")
   await exited
 })
@@ -279,7 +279,7 @@ test("Esc interrupting a running tool marks it interrupted, muted, not failed", 
   // What it printed before it was stopped stays under it.
   expect(all()).toMatch(
     new RegExp(
-      `^└ hang sleep 100 {2}⊘ interrupted +${TIMESTAMP}\\n {2}Command was aborted\\.\\n\\n⊘ Interrupted$`,
+      `^└─hang sleep 100 {2}⊘ interrupted +${TIMESTAMP}\\n {4}Command was aborted\\.\\n\\n⊘ Interrupted$`,
       "m",
     ),
   )
@@ -332,7 +332,7 @@ test("the built-in presenters: an edit shows its diff with line numbers", async 
   await idle()
   expect(all()).toMatch(
     new RegExp(
-      `^└ Edited src/a\\.ts {2}\\+1 / -1 +${TURN_STAMP}\\n {2}11 {3}keep\\n {2}12 - old\\n {2}12 \\+ new\\n\\n {2}ok$`,
+      `^└─Edited src/a\\.ts {2}\\+1 / -1 +${TURN_STAMP}\\n {2}11 {3}keep\\n {2}12 - old\\n {2}12 \\+ new\\n\\n {2}ok$`,
       "m",
     ),
   )
@@ -357,8 +357,8 @@ test("successful reads in a row, over steps too, go to the scrollback as one Exp
   terminal.send("go\r")
   await shows("done")
   await idle()
-  expect(all()).toMatch(new RegExp(`^└ Read 3 files {2}▸ +${TURN_STAMP}\\n\\n {2}done$`, "m"))
-  expect(all()).not.toContain("└ Read a.ts")
+  expect(all()).toMatch(new RegExp(`^└─Read 3 files {2}▸ +${TURN_STAMP}\\n\\n {2}done$`, "m"))
+  expect(all()).not.toContain("└─Read a.ts")
   terminal.send("\x03")
   await exited
 })
@@ -410,7 +410,7 @@ test("a resumed session shows a boundary with its id, then its history like the 
   })
   await waitFor(() => all().includes("── resumed"), "history")
   expect(all()).toContain(`── resumed ${agent.sessionId} ${"─".repeat(38)}\n\n\n› count`)
-  expect(all()).toContain(["› count", "", "", "└ Found *.ts  ✓ 2 files", "", "  Two."].join("\n"))
+  expect(all()).toContain(["› count", "", "", "└─Found *.ts  ✓ 2 files", "", "  Two."].join("\n"))
   terminal.send("\x03")
   await exited
 })
@@ -911,10 +911,10 @@ test("running tools show as lines with their arguments and are replaced by the r
   )
   await waitFor(() => typeof release === "function", "tool execution started")
   release()
-  await shows("└ slow bun test --watch  ✓ passed")
+  await shows("└─slow bun test --watch  ✓ passed")
   await idle()
   // The live line was replaced by the committed one, not left behind as a duplicate.
-  expect(all().split("└ slow bun test --watch").length - 1).toBe(1)
+  expect(all().split("└─slow bun test --watch").length - 1).toBe(1)
   terminal.send("\x03")
   await exited
 })
@@ -941,7 +941,7 @@ test("Enter while working steers the turn; the message joins it before the next 
   await shows("saw also B")
   await idle()
   const text = all()
-  expect(text.indexOf("└ read")).toBeLessThan(text.indexOf("› also B"))
+  expect(text.indexOf("└─read")).toBeLessThan(text.indexOf("› also B"))
   expect(text.indexOf("› also B")).toBeLessThan(text.indexOf("saw also B"))
   expect(live()).not.toContain("steering ›")
   terminal.send("\x03")

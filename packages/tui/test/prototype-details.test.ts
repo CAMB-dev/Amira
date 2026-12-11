@@ -43,7 +43,7 @@ test("prototype details: warning dirty marker, quiet divider, folded glyph and r
     ],
     100,
   )
-  expect(grouped).toContain(theme.muted("Read 2 files"))
+  expect(grouped).toContain(`${bold(theme.text("Read"))} ${theme.fg2("2 files")}`)
   expect(grouped).not.toContain("a.ts")
   expect(grouped).toContain(theme.muted("▸"))
   const running = runningToolLines(

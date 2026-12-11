@@ -61,7 +61,7 @@ test("sub-agents show under their call: title, role, time, tokens, current tool,
     // Each one's rows became its end line, committed with the call right under its head, in order.
     expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
     expect(text).toMatch(
-      /^└ delegate {2}✓ trend is up \(\+1 line\) · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}├ ✓ done {4}US market trend · explorer · \d+\.\ds · 4\.1k tok\n {2}└ ✓ done {4}Add status bar test · coder · \d+\.\ds · 1\.2k tok$/m,
+      /^└─delegate {2}✓ trend is up \(\+1 line\) · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}├ ✓ done {4}US market trend · explorer · \d+\.\ds · 4\.1k tok\n {2}└ ✓ done {4}Add status bar test · coder · \d+\.\ds · 1\.2k tok$/m,
     )
   } finally {
     shiftedClock.mockRestore()
@@ -150,7 +150,7 @@ test("a sub-agent's end line stays with its call when that call is held behind a
   let firstReplyClock = ""
   await waitFor(() => {
     const match =
-      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow big\.log +\d+s {2}(\d{2}:\d{2}:\d{2})\n└ delegate {2}✓ child answer\n {2}└ ✓ done {4}Look around · explorer · \d+\.\ds · 0 tok/m.exec(
+      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow big\.log +\d+s {2}(\d{2}:\d{2}:\d{2})\n└─delegate {2}✓ child answer\n {2}└ ✓ done {4}Look around · explorer · \d+\.\ds · 0 tok/m.exec(
         live(),
       )
     if (!match) return false
@@ -163,7 +163,7 @@ test("a sub-agent's end line stays with its call when that call is held behind a
   const text = all()
   expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
   expect(text).toMatch(
-    /^├ slow big\.log {2}✓ slow result +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n└ delegate {2}✓ child answer\n {2}└ ✓ done {4}Look around · explorer · \d+\.\ds · 0 tok$/m,
+    /^├─slow big\.log {2}✓ slow result +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n└─delegate {2}✓ child answer\n {2}└ ✓ done {4}Look around · explorer · \d+\.\ds · 0 tok$/m,
   )
   expect(text.match(/✓ done {4}Look around ·/g)).toHaveLength(1)
   terminal.send("\x03")
@@ -201,7 +201,7 @@ test("parallel calls each keep their own sub-agents, matched by call id, not by 
   await idle()
   expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
   expect(all()).toMatch(
-    /^├ delegate {2}✓ one +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n│ └ ✓ done {4}First pass · explorer · \d+\.\ds · 0 tok\n└ delegate {2}✓ two\n {2}└ ✓ done {4}Second pass · explorer · \d+\.\ds · 0 tok$/m,
+    /^├─delegate {2}✓ one +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n│ └ ✓ done {4}First pass · explorer · \d+\.\ds · 0 tok\n└─delegate {2}✓ two\n {2}└ ✓ done {4}Second pass · explorer · \d+\.\ds · 0 tok$/m,
   )
   terminal.send("\x03")
   await exited
@@ -234,7 +234,7 @@ test("nested sub-agents sit one level deeper under their parent's row", async ()
   await idle()
   expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
   expect(all()).toMatch(
-    /^└ delegate {2}✓ outer done · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ ✓ done {4}Outer task · explorer · \d+\.\ds · 0 tok\n {4}└ ✓ done {4}Inner check · explorer · \d+\.\ds · 0 tok$/m,
+    /^└─delegate {2}✓ outer done · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ ✓ done {4}Outer task · explorer · \d+\.\ds · 0 tok\n {4}└ ✓ done {4}Inner check · explorer · \d+\.\ds · 0 tok$/m,
   )
   terminal.send("\x03")
   await exited
@@ -310,7 +310,7 @@ test("sub-agents that outlive their call stay attached and retain their complete
     tree: true,
     onWrite: (screen) => {
       firstReplyClock ||=
-        /^└ launch {2}✓ Started in the background +(\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}|\d{2}:\d{2}:\d{2})$/m.exec(
+        /^└─launch {2}✓ Started in the background +(\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}|\d{2}:\d{2}:\d{2})$/m.exec(
           screen.text,
         )?.[1] ?? ""
     },
@@ -348,10 +348,10 @@ test("sub-agents that outlive their call stay attached and retain their complete
   await idle()
   // The completed call keeps its still-working sub-agent in the retained transcript.
   expect(firstReplyClock).toMatch(/^(?:\d+(?:\.\d)?s · )?\d{2}:\d{2}:\d{2}$/)
-  expect(all()).toMatch(/^└ launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}$/m)
+  expect(all()).toMatch(/^└─launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}$/m)
   await waitFor(
     () =>
-      /^└ launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \d+s · 0 tok\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs\/app\.log\n/m.test(
+      /^└─launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \d+s · 0 tok\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs\/app\.log\n/m.test(
         live(),
       ),
     "background rows",
@@ -421,7 +421,7 @@ test("a compact spawn group shows as one line with its owner's status, not a row
   await idle()
   await waitFor(
     () =>
-      /^└ flow {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Explore · 0\/3 agents\n/m.test(
+      /^└─flow {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Explore · 0\/3 agents\n/m.test(
         live(),
       ),
     "one line for the group",

@@ -1130,7 +1130,7 @@ test("/agents view shows a running sub-agent live; main-session output returns a
     "› task for the explorer",
     "",
     "",
-    "└ read a.ts  ✓ contents of a.ts (+2 lines)",
+    "└─read a.ts  ✓ contents of a.ts (+2 lines)",
     "",
     "  Now waiting.",
     "",
@@ -1157,7 +1157,7 @@ test("/agents view shows a running sub-agent live; main-session output returns a
   s.terminal.send(ESC)
   await waitForMain(s)
   // Fullscreen keeps the delegate block at its original position as it completes in the background.
-  const orderedOutput = ["› go", "└ delegate", "✓ child final answer", "› /agents view", "all done"]
+  const orderedOutput = ["› go", "└─delegate", "✓ child final answer", "› /agents view", "all done"]
   const expectOutput = (text: string) => {
     const order = orderedOutput.map((t) => text.indexOf(t))
     expect(order.every((i) => i >= 0)).toBe(true)
@@ -1562,8 +1562,8 @@ test("viewer streams partial tool output through the host's running renderer", a
   )
   await s.bus.flush()
   const rows = s.render().split("\n")
-  expect(rows).toContain("│ one")
-  expect(rows).toContain("│ two")
+  expect(rows).toContain("│   one")
+  expect(rows).toContain("│   two")
   expect(rows.some((row) => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] bash build/.test(row))).toBe(true)
   s.host.unload("builtin:agent")
 })

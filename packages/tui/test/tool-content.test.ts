@@ -46,7 +46,7 @@ test("search keeps literal glyph-prefixed tool content and highlights only that 
       const from = marked[0]!.indexOf("\x1b[7;4m")
       const to = marked[0]!.indexOf("\x1b[27;24m", from)
       expect(stripAnsi(marked[0]!.slice(from, to))).toBe(query)
-      expect(stripAnsi(marked[0]!.slice(0, from))).toBe(last ? "  " : "│ ")
+      expect(stripAnsi(marked[0]!.slice(0, from))).toBe(last ? "    " : "│   ")
     }
   }
 })
@@ -98,7 +98,7 @@ test("description-implied wrapping survives every multiline tool-label fragment"
         defaultTheme.text("A A A A A A A A"),
       )
       expect(rows.find((row) => stripAnsi(row).includes("Explanation"))).toContain(
-        defaultTheme.muted("  Explanation"),
+        defaultTheme.muted("Explanation"),
       )
       expect(rows.every((row) => visibleWidth(row) <= 20)).toBe(true)
     }
@@ -132,7 +132,7 @@ test("selection-copy distinguishes result chrome from choice marks after child i
     const text = rows.map(stripAnsi)
     const result = text.findIndex((row) => row.trim().endsWith("✓ done"))
     expect(result).toBeGreaterThan(1)
-    expect(rows[result]).toContain(defaultTheme.success("✓ done"))
+    expect(rows[result]).toContain(`${defaultTheme.success("✓")}${defaultTheme.muted(" done")}`)
     const selectRow = (line: number) => {
       pane.selectText({ block, line, col: 0 }, { block, line, col: 89 })
       return pane.selectedText()

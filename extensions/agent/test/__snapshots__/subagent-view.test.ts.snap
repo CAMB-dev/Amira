@@ -6,7 +6,7 @@ exports[`restyled viewer frame uses the main transcript renderers and keeps its 
 ────────────────────────────────────────────────────────────────────────────────
 › Task a
 
-└ read a.ts  ✓ contents of a.ts (+2 lines)
+└─read a.ts  ✓ contents of a.ts (+2 lines)
 
   Now waiting.
 

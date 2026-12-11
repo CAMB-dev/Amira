@@ -199,8 +199,8 @@ test("a resumed history starts at a boundary naming the session, then the transc
     "",
     "  Looking.",
     "",
-    "├ read a.ts  ✓ 2 lines",
-    "└ grep x  ✗ Invalid regular expression",
+    "├─read a.ts  ✓ 2 lines",
+    "└─grep x  ✗ Invalid regular expression",
     "",
     "  Done.",
   ])
@@ -236,13 +236,13 @@ test("a resumed call rejected at its approval prompt reads as it did live, not a
       (r) => r.trim() && !r.startsWith("──"),
     )
   // Dismissed, the call was interrupted; answered no, it was blocked — both as live showed them.
-  expect(rows(messages("aborted"))).toEqual(["└ bash npm publish  ⊘ interrupted"])
+  expect(rows(messages("aborted"))).toEqual(["└─bash npm publish  ⊘ interrupted"])
   expect(rows(messages("blocked"))).toEqual([
-    "└ bash npm publish",
+    "└─bash npm publish",
     "  ⊘ Tool call not approved: the user said no.",
   ])
   // A session stored before rejections were kept shows the failure as it always did.
-  expect(rows(messages())[0]).toBe("└ Ran npm publish")
+  expect(rows(messages())[0]).toBe("└─Ran npm publish")
 })
 
 test("a resumed shell command shows as many output lines as tui.shellOutputLines says", () => {
@@ -270,9 +270,9 @@ test("a resumed shell command shows as many output lines as tui.shellOutputLines
       }),
     ).filter((r) => r.trim() && !r.startsWith("──"))
   // The presenter's own default: its last three lines.
-  expect(rows()).toEqual(["└ Ran ls  ✓ 4 lines", "  … 1 earlier line", "  b", "  c", "  d"])
-  expect(rows(1)).toEqual(["└ Ran ls  ✓ 4 lines", "  … 3 earlier lines", "  d"])
-  expect(rows(0)).toEqual(["└ Ran ls  ✓ 4 lines"])
+  expect(rows()).toEqual(["└─Ran ls  ✓ 4 lines", "    a", "    b", "    c", "    d"])
+  expect(rows(1)).toEqual(["└─Ran ls  ✓ 4 lines", "    … 3 earlier lines", "    d"])
+  expect(rows(0)).toEqual(["└─Ran ls  ✓ 4 lines"])
 })
 
 test("a resumed reply renders as Markdown inside the assistant's gutter", () => {
@@ -311,7 +311,7 @@ test("a resumed reply renders as Markdown inside the assistant's gutter", () => 
     expect(r).toStartWith("  ")
     expect(Bun.stringWidth(r)).toBeLessThanOrEqual(30)
   }
-  expect(rows).toContain("└ read a.ts  ✓ no output")
+  expect(rows).toContain("└─read a.ts  ✓ no output")
 })
 
 test("a sub-agent's compact end line keeps status and stats, not its result text", () => {
