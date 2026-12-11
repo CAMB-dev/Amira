@@ -255,6 +255,7 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
       return {
         kind: "float",
         width: FLOAT_CARD_WIDTH,
+        signature: panels.map((p) => `${p.id}:${p.rows.length}`).join(","),
         render: (height) => {
           const r = renderFloatCard(panels, FLOAT_CARD_WIDTH, height, sideScroll, ctx)
           return draw(r.lines, r.maxScroll)

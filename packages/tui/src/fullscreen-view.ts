@@ -54,6 +54,8 @@ import { activationBoundary, type TranscriptView, View, type ViewHost } from "./
 
 /** The renderer's shortest time between frames. */
 const FRAME_MS = 16
+/** How long the docked card's rows stay blank, the view at the end, before the card floats again. */
+const FLOAT_RETRY_MS = 1000
 /** Rows the transcript keeps when a dialog wants the screen. */
 const MIN_TRANSCRIPT_ROWS = 3
 
@@ -135,11 +137,29 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
   /** The sidebar's first column; it runs the full height. */
   let sidebarLeft = Number.POSITIVE_INFINITY
   /**
-   * The float card fell back to the dock in the last frame. While the transcript is scrolled
-   * it stays docked, so scrolling does not flip the layout back and forth; at the end the
-   * float is tried again.
+   * The float card fell back to the dock. It stays docked, laid out once a frame, so streaming
+   * text and scrolling do not flip the layout back and forth; the float is tried again after a
+   * resize, a change of panels, or once the card's rows have stayed blank for FLOAT_RETRY_MS
+   * while the transcript follows the end.
    */
   let floatDocked = false
+  /** What the dock was decided for: the screen size, the card's width and its panels. */
+  let dockedFor = ""
+  /** Rows the card had when it docked: the rows that must be blank before it floats again. */
+  let dockedCardRows = FLOAT_MIN_ROWS
+  /** Since when the docked card's rows have been blank, while following. */
+  let blankSince: number | undefined
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  const stopRetry = () => {
+    blankSince = undefined
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+  const retryFloat = () => {
+    stopRetry()
+    floatDocked = false
+    renderer.requestRender()
+  }
   /** A press inside the float card or sidebar: its drags stay there. */
   let pressOnSide = false
   let pinned: LinesBlock | undefined
@@ -212,8 +232,15 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     // Live panels at the right edge: a sidebar takes its columns from everything else, a float
     // card only covers blank transcript rows (else they dock above the input this frame).
     let side = host.sidePanels?.(width, ctx)
-    if (side?.kind !== "float") floatDocked = false
-    else if (floatDocked && !pane.following) {
+    const floatFor =
+      side?.kind === "float" ? `${width}x${ctx.rows}:${side.width}:${side.signature ?? ""}` : ""
+    if (floatFor !== dockedFor) {
+      floatDocked = false
+      stopRetry()
+    }
+    // Docked before: the dock again, without trying the float first.
+    const docked = floatDocked && side?.kind === "float" ? side : undefined
+    if (docked) {
       host.dockSidePanels?.()
       side = undefined
     }
@@ -272,6 +299,31 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
       )
     }
     let below = belowRow()
+    /** Whether a card of `height` rows at `cardLeft` would cover nothing in the bottom of `region`. */
+    const blankUnder = (region: string[], height: number, cardLeft: number) => {
+      const top = region.length - height
+      if (height < FLOAT_MIN_ROWS || top < 0) return false
+      const covered = (p: { row: number; from: number; to: number }) =>
+        p.row < region.length && p.row + Math.max(1, p.to - p.from) > top
+      return (
+        // A message's right-aligned clock may go under the card; its text may not.
+        region.slice(top).every((row, i) => {
+          const r = pane.rowAt(top + i)
+          const clock = r && r.line >= 0 ? clockCells(pane.lines(r.block, frameEnv), r.line, row) : undefined
+          return blankFrom(row, Math.max(0, cardLeft - 1), clock)
+        }) && !pane.placements.some(covered)
+      )
+    }
+    if (docked) {
+      // The card's rows at the end of the transcript: blank long enough, the float is tried again.
+      if (!pane.following || !blankUnder([...rows, below], dockedCardRows, width - docked.width)) stopRetry()
+      else {
+        const now = Date.now()
+        blankSince ??= now
+        if (now - blankSince >= FLOAT_RETRY_MS) retryFloat()
+        else retryTimer ??= setTimeout(retryFloat, FLOAT_RETRY_MS - (now - blankSince))
+      }
+    }
     let card: string[] = []
     if (side?.kind === "float") {
       // Bottom-anchored on the transcript's last rows and the row under them, never on the
@@ -280,20 +332,13 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
       card = side.render(region.length)
       const cardLeft = width - side.width
       const top = region.length - card.length
-      const covered = (p: { row: number; from: number; to: number }) =>
-        p.row < region.length && p.row + Math.max(1, p.to - p.from) > top
-      const fits =
-        card.length >= FLOAT_MIN_ROWS &&
-        // A message's right-aligned clock may go under the card; its text may not.
-        region.slice(top).every((row, i) => {
-          const r = pane.rowAt(top + i)
-          const clock = r && r.line >= 0 ? clockCells(pane.lines(r.block, frameEnv), r.line, row) : undefined
-          return blankFrom(row, Math.max(0, cardLeft - 1), clock)
-        }) &&
-        !pane.placements.some(covered)
-      floatDocked = !fits
+      const fits = blankUnder(region, card.length, cardLeft)
       if (fits) floatRect = { top: paneTop + top, bottom: paneTop + region.length, left: cardLeft }
       else {
+        floatDocked = true
+        dockedFor = floatFor
+        dockedCardRows = Math.max(FLOAT_MIN_ROWS, card.length)
+        stopRetry()
         host.dockSidePanels?.()
         side = undefined
         card = []
@@ -573,6 +618,7 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     renderOverlay: () => renderer.render(),
     stop() {
       subagents.stop()
+      stopRetry()
       mouseHandlers.stopEdgeScroll()
       offEmergency?.()
       if (!started) return

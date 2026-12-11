@@ -91,6 +91,11 @@ export interface SidePanels {
    * when its panels are short); a sidebar column has exactly `height`.
    */
   render(height: number): string[]
+  /**
+   * Which panels it shows and how many rows each has: when it changes, a float card that fell
+   * back to the dock is tried again.
+   */
+  signature?: string
 }
 
 /** Where the panels would go at this width; float and sidebar dock when they do not fit. */
