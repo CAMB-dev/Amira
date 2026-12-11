@@ -173,12 +173,13 @@ export function askCardLines(
     )
   }
   const inner = cardInnerWidth(width)
-  const clock = clockText(width, opts.timestamp, opts.turnDurationMs)
-  const head = title(
-    theme,
-    [`${plural(o.answers.length, "answer")}${by}`, ...time],
-    Math.max(4, width - 6 - (clock ? visibleWidth(clock) + 3 : 0)),
-  )
+  const parts = [`${plural(o.answers.length, "answer")}${by}`, ...time]
+  const room = Math.max(4, width - 6)
+  // The title comes first: the turn's clock shows only where the whole title still fits.
+  const head = title(theme, parts, room)
+  const titleW = visibleWidth(["Asked", ...parts].join(` ${glyphs.separator} `))
+  const shownClock = clockText(width, opts.timestamp, opts.turnDurationMs)
+  const clock = shownClock && titleW + visibleWidth(shownClock) + 3 <= room ? shownClock : undefined
   return renderCardFrame({
     header: head.text,
     headerWidth: head.width,
