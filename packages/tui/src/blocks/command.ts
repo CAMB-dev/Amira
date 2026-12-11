@@ -35,7 +35,7 @@ interface CardMeta {
   headerEnd: number
   rows: readonly ("border" | "rule" | "content")[]
   /** Unboxed results: where each row's copyable text starts (after `/cmd · ` on the first). */
-  copyFrom?: readonly number[]
+  copy?: readonly CopyRow[]
 }
 
 const cardMeta = new WeakMap<readonly string[], CardMeta>()
@@ -93,28 +93,54 @@ function splitColumns(line: string): string[] {
   return line.trim().split(/ {2,}/)
 }
 
-/** The cells where a line's columns after the first start (past each run of two or more spaces). */
-function columnStarts(line: string): number[] {
+/**
+ * Where a line's cells after the first start (past each run of two or more spaces) and where
+ * they end (at their last non-space), in cells.
+ */
+function columnEdges(line: string): { starts: number[]; ends: number[] } {
   const starts: number[] = []
+  const ends: number[] = []
   const re = /(\S) {2,}(?=\S)/g
-  for (let m = re.exec(line); m; m = re.exec(line))
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    if (starts.length) ends.push(visibleWidth(line.slice(0, m.index + 1)))
     starts.push(visibleWidth(line.slice(0, m.index + m[0].length)))
-  return starts
+  }
+  if (starts.length) ends.push(visibleWidth(line.trimEnd()))
+  return { starts, ends }
+}
+
+/** How many rows have each position, counting a position once per row. */
+function rowCounts(rows: readonly (readonly number[])[]): Map<number, number> {
+  const counts = new Map<number, number>()
+  for (const row of rows) for (const p of new Set(row)) counts.set(p, (counts.get(p) ?? 0) + 1)
+  return counts
 }
 
 /**
  * Whether consecutive two-space lines really are a table: at least two of them with about the
- * same number of columns (a `total` row may lose an empty cell), whose columns start at the
- * same cells (each start is shared with another row). A lone line such as
+ * same number of columns (a `total` row may lose an empty cell), whose cells line up: each cell
+ * after the first starts or ends at the same cell as a cell of another row, so left- and
+ * right-aligned columns (the numbers of /context) both count. A lone line such as
  * `Error:  could not open x` is prose; so are rows whose gaps do not line up. A single command
- * row right under a heading (an extension's one command in /help) still is a table.
+ * row right under a heading (an extension's one command in /help) still is a table. Linear in
+ * the size of the run.
  */
 function isTableRun(run: readonly string[], afterHeading: boolean): boolean {
   if (run.length === 1) return afterHeading && run[0]!.trim().startsWith("/")
-  const counts = run.map((l) => splitColumns(l).length)
-  if (Math.max(...counts) - Math.min(...counts) > 1) return false
-  const starts = run.map(columnStarts)
-  return starts.every((own, i) => own.every((s) => starts.some((other, j) => j !== i && other.includes(s))))
+  let fewest = Number.POSITIVE_INFINITY
+  let most = 0
+  for (const line of run) {
+    const n = splitColumns(line).length
+    fewest = Math.min(fewest, n)
+    most = Math.max(most, n)
+  }
+  if (most - fewest > 1) return false
+  const edges = run.map(columnEdges)
+  const starts = rowCounts(edges.map((e) => e.starts))
+  const ends = rowCounts(edges.map((e) => e.ends))
+  return edges.every(({ starts: own, ends: ownEnds }) =>
+    own.every((s, c) => starts.get(s)! > 1 || ends.get(ownEnds[c]!)! > 1),
+  )
 }
 
 /**
@@ -510,6 +536,8 @@ function formatEntryRows(
   let afterHeading = false
   let afterTable = false
   let section = ""
+  /** Lines before this index were judged not to be a table and are prose. */
+  let proseUntil = 0
   while (i < lines.length) {
     const line = lines[i]!
     if (!line.trim()) {
@@ -520,7 +548,7 @@ function formatEntryRows(
       continue
     }
 
-    if (isColumnLine(line)) {
+    if (i >= proseUntil && isColumnLine(line)) {
       let end = i
       while (end < lines.length && isColumnLine(lines[end]!)) end++
       const run = lines.slice(i, end)
@@ -531,6 +559,10 @@ function formatEntryRows(
         afterTable = true
         continue
       }
+      // A run is judged whole, and once more without its first line (prose such as
+      // `Error:  could not open x` right before a table); failing both, it is all prose. Not
+      // retrying each shorter tail keeps long unaligned output linear.
+      proseUntil = end > i + 2 && isTableRun(run.slice(1), false) ? i + 1 : end
     }
 
     // In output of several sections, a paragraph led by "Skills: …" is a section like "Keys:".
@@ -643,25 +675,25 @@ function renderUnboxed(
   const ownRow = visibleWidth(first) > room - prefixW && visibleWidth(first) <= restRoom
 
   const rows: string[] = []
-  const copyFrom: number[] = []
+  const copy: CopyRow[] = []
   const pushRest = (text: string) => {
     for (const r of wrapText(text, restRoom)) {
       rows.push(`${" ".repeat(gutterW + hang)}${bodyStyle(r)}`)
-      copyFrom.push(gutterW + hang)
+      copy.push({ from: gutterW + hang })
     }
   }
   if (ownRow) {
     rows.push(`${gutter}${cmdStyle(cmdPlain)}`)
-    copyFrom.push(gutterW + visibleWidth(cmdPlain))
+    copy.push({ from: 0, skip: true }) // The command alone: nothing of the result to copy.
     pushRest(first)
   } else {
     const head = wrapText(first, Math.max(1, room - prefixW))
     rows.push(`${gutter}${cmdStyle(cmdPlain)}${dim(sepPlain)}${bodyStyle(head[0] ?? "")}`)
-    copyFrom.push(gutterW + prefixW)
+    copy.push({ from: gutterW + prefixW })
     if (head.length > 1) pushRest(head.slice(1).join(" "))
   }
   for (const line of lines.slice(1)) pushRest(line)
-  cardMeta.set(rows, { framed: false, frameWidth: width, headerEnd: 0, rows: [], copyFrom })
+  cardMeta.set(rows, { framed: false, frameWidth: width, headerEnd: 0, rows: [], copy })
   return rows
 }
 
@@ -835,7 +867,7 @@ export class CommandBlock extends Block {
   override copyRows(plain: readonly string[], lines: readonly string[] = this.lastLines): CopyRow[] {
     if (!this.outputs.length) return gutterRows(plain, MARKER_WIDTH)
     const meta = cardMeta.get(lines)
-    if (meta?.copyFrom) return plain.map((_, i) => ({ from: meta.copyFrom![i] ?? MARKER_WIDTH }))
+    if (meta?.copy) return plain.map((_, i) => meta.copy![i] ?? { from: MARKER_WIDTH })
     if (!meta?.framed) return chromeRows(plain)
     return plain.map((row, i) => {
       const kind = meta.rows[i]
@@ -850,7 +882,7 @@ export class CommandBlock extends Block {
     if (!this.outputs.length) return gutterRows(plain, MARKER_WIDTH)
     const meta = cardMeta.get(lines)
     // An unboxed result is searched from the command on, so `/settings` itself can be found.
-    if (meta?.copyFrom) return gutterRows(plain, MARKER_WIDTH)
+    if (meta?.copy) return gutterRows(plain, MARKER_WIDTH)
     if (!meta?.framed) return chromeRows(plain)
     return plain.map((row, i) => {
       const kind = meta.rows[i]

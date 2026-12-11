@@ -245,6 +245,73 @@ test("a footnote is set off only after a real table", () => {
   expect(rows.at(-2)).toContain(lightTheme.muted("Run /status for more."))
 })
 
+test("right-aligned number columns of different widths still make one table (/context)", () => {
+  // As extensions/commands' contextReport prints it: table(rows, ["left", "right", "right"]).
+  const text = [
+    "Context window: 128k tokens; ~119k free.",
+    "System prompt              ~261   0%",
+    "Tool definitions (12)     ~4.2k   3%",
+    "User messages (3)           ~48   0%",
+    "Assistant messages (2)   ~1,830   1%",
+    "Tool results (1)        ~2.950k   2%",
+    "Total (estimated)        ~9.29k   7%",
+    "Estimates count about four characters per token.",
+  ].join("\n")
+  const rows = renderCommandCard("/context", [{ level: "info", text }], lightTheme, 80)
+  // Every label is a muted key cell: one table, no row left as prose.
+  for (const label of ["System prompt", "Tool definitions (12)", "User messages (3)", "Total (estimated)"])
+    expect(rows.some((r) => r.includes(lightTheme.muted(label)))).toBe(true)
+  // The footnote follows a table: set off by a blank row and muted.
+  const plain = rows.map(stripAnsi)
+  expect(plain.at(-3)).toBe(`│${" ".repeat(78)}│`)
+  expect(rows.at(-2)).toContain(lightTheme.muted("Estimates count about four characters per token."))
+  // A two-row right-aligned table counts too.
+  const two = renderCommandCard(
+    "/x",
+    [{ level: "info", text: "a    ~261   0%\nbb  ~4.2k  12%" }],
+    lightTheme,
+    80,
+  )
+  expect(stripAnsi(two[0]!)).toStartWith("╭─ /x ")
+})
+
+test("prose with two spaces before a table stays prose, the table stays a table", () => {
+  const text = ["Error:  could not open x", "Model    a/b", "Shell    bash", "Done."].join("\n")
+  const rows = renderCommandCard("/x", [{ level: "info", text }], lightTheme, 60)
+  const plain = rows.map(stripAnsi)
+  expect(plain).toContain(`│ ${"Error:  could not open x".padEnd(56)} │`)
+  expect(rows.some((r) => r.includes(lightTheme.muted("Model")))).toBe(true)
+  expect(rows.at(-2)).toContain(lightTheme.muted("Done."))
+})
+
+test("long unaligned two-space output renders in linear time", () => {
+  // Rows of two and four columns: never a table, however the run is cut.
+  const line = (n: number) => (n % 2 ? "a  b" : "a  b  c  d")
+  const time = (count: number) => {
+    const text = Array.from({ length: count }, (_, n) => line(n)).join("\n")
+    const start = performance.now()
+    const rows = renderCommandCard("/log", [{ level: "info", text }], lightTheme, 100)
+    expect(rows.length).toBe(count + 2)
+    return performance.now() - start
+  }
+  time(500) // warm up
+  const small = time(1000)
+  const large = time(4000)
+  // Quadratic re-checking made four times the lines cost about sixteen times as much.
+  expect(large).toBeLessThan(Math.max(small, 5) * 9)
+})
+
+test("an unboxed result on its own row copies without a blank first row", () => {
+  const block = new CommandBlock("/settings tui.panelLayout float extra args long")
+  block.appendOutput("info", "x".repeat(58))
+  const lines = block.lines(makeEnv(64))
+  const plain = lines.map(stripAnsi)
+  expect(plain.length).toBe(2)
+  const copy = block.copyRows(plain, lines)
+  expect(copy[0]!.skip).toBe(true)
+  expect(sliceCells(plain[1]!, copy[1]!.from, Number.POSITIVE_INFINITY)).toBe("x".repeat(58))
+})
+
 test("a long key in the stacked two-column fallback keeps every wrapped part", () => {
   const key = "a-very-long-key-name-that-cannot-fit-beside-its-value"
   const text = [`${key}  value one`, `${"short".padEnd(key.length)}  value two`].join("\n")
