@@ -95,6 +95,7 @@ function statusCell(model: ManagerModel, row: Row, tab: Tab, w: number, p: Paint
       ? [[`${glyphs.success} ${e.engine}`, "success"]]
       : [[`needs ${e.engine}`, "warning"]]
   }
+  if (row.standalone) return [["standalone", "muted"]]
   if (!inst) return []
   if (inst.error) return [["error", "error"]]
   if (!inst.trusted) return [["not trusted", "warning"]]
@@ -149,7 +150,9 @@ function rowLine(
   if (c.scope) s.push(cell(inst?.scope ?? "", c.scope, "muted"))
   const st = trunc(statusCell(model, row, tab, c.st, p), c.st - 1)
   s.push(...st, [" ".repeat(Math.max(0, c.st - width(st))), ""])
-  const description = clean(row.entry?.description ?? inst?.description ?? "").replace(/\s+/g, " ")
+  const description = clean(
+    row.entry?.description ?? inst?.description ?? row.standalone?.source ?? "",
+  ).replace(/\s+/g, " ")
   if (c.desc) s.push(...trunc([[description, cur ? "fg2" : "muted"]], c.desc))
   return s
 }

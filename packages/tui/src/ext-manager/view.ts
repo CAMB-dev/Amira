@@ -253,8 +253,8 @@ export class ManagerView implements LocalOverlay {
   #settings(): void {
     const m = this.model
     const row = m.current()
-    if (!row?.installed?.settings) return
-    this.#actions.openSettings(row.name)
+    if (row?.standalone) this.#actions.openSettings(row.standalone.identity)
+    else if (row?.installed?.settings) this.#actions.openSettings(row.name)
   }
 
   /** How many failed in the last batch, for tests. */

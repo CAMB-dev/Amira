@@ -25,7 +25,12 @@ export function openExtensionManager(ctx: CommandContext, deps: ManagerDeps): Pr
   if (!admin || deps.overlays.hasFullscreen || deps.overlays.dialogs.length || ctx.signal.aborted)
     return Promise.resolve(false)
   const model = new ManagerModel(
-    { apiVersion: API_VERSION, cwd: ctx.cwd, installed: admin.list() },
+    {
+      apiVersion: API_VERSION,
+      cwd: ctx.cwd,
+      installed: admin.list(),
+      standalone: admin.settings?.().filter((t) => t.standalone) ?? [],
+    },
     admin.contents ? (p) => admin.contents?.(p.name, p.scope) : undefined,
   )
   return new Promise<boolean>((resolve) => {

@@ -192,7 +192,9 @@ export function footerItems(model: ManagerModel, split: boolean, ascii: boolean)
       ...(hasSettings(row) ? [{ text: "enter open settings", priority: 5 }] : []),
       ...(p
         ? [{ text: p.enabled ? "e disable" : "e enable", priority: 3 }]
-        : [{ text: "i install", priority: 5 }]),
+        : row?.standalone
+          ? []
+          : [{ text: "i install", priority: 5 }]),
       ...(up ? [{ text: `u update to ${up.version}`, priority: 3 }] : []),
       ...(p ? [{ text: "x remove", priority: 2 }] : []),
       ...(split ? [{ text: "esc close", priority: 3 }] : []),
@@ -200,6 +202,13 @@ export function footerItems(model: ManagerModel, split: boolean, ascii: boolean)
   }
   const retry = failed && model.showsProgress() ? [{ text: "r retry failed", priority: 4 }] : []
   const enter = { text: "enter details", priority: 4 }
+  if (row?.standalone)
+    return [
+      enter,
+      { text: "c settings", priority: 5 },
+      { text: "/ search", priority: 1 },
+      { text: "esc close", priority: 3 },
+    ]
   if (model.tab === "browse") {
     const n = model.targets().length
     return [
@@ -276,7 +285,9 @@ function detailsPage(model: ManagerModel, iw: number, short: boolean): Line[] {
         ...button(p.enabled ? "Disable" : "Enable", !p.settings && !up),
         ...button("Remove", false),
       ]
-    : [...button("Install", true)]
+    : row.standalone
+      ? [...button("Settings", true)]
+      : [...button("Install", true)]
   L.push(trunc(buttons, iw), [])
   L.push(...detailLines(model, row, Math.min(iw, 110), { title: false, short, settingsRow: false }))
   return L

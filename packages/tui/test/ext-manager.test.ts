@@ -309,3 +309,25 @@ test("the manager does not open over another full-screen view, and c opens setti
   view.handleInput(key("escape"))
   expect(await first).toBe(true)
 })
+
+test("standalone files with settings are listed under Installed and open their settings", () => {
+  const { model, press, screen, actions } = setup()
+  model.data.standalone = [
+    {
+      name: "my-extension",
+      identity: "/abs/my extension.ts",
+      source: "/abs/my extension.ts",
+      standalone: true,
+    },
+  ]
+  model.cursor.installed = "standalone//abs/my extension.ts"
+  const text = screen(160, 44).join("\n")
+  expect(text).toContain("Standalone · 1")
+  expect(text).toContain("standalone file, not a package")
+  expect(text).toContain("c settings")
+  press("x", "e", "u")
+  expect(model.confirm).toBeUndefined()
+  expect(model.batch).toBeUndefined()
+  press("c")
+  expect(actions.settings).toEqual(["/abs/my extension.ts"])
+})

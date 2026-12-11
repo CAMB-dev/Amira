@@ -5,6 +5,7 @@ import type {
   AvailableExtension,
   ExtensionContents,
   ExtensionScope,
+  ExtensionSettingsTarget,
   ExtensionStatusMetadata,
   ManagedExtension,
 } from "@amira/api"
@@ -26,6 +27,8 @@ export interface Row {
   name: string
   entry?: AvailableExtension
   installed?: ManagedExtension
+  /** A standalone extension file with settings (not a package): only its settings open. */
+  standalone?: ExtensionSettingsTarget
 }
 
 export type ListItem = { group: string } | { row: Row; ticked: boolean }
@@ -37,6 +40,8 @@ export interface ManagerData {
   /** The whole index; undefined while it loads or when it could not be loaded. */
   index?: AvailableExtension[]
   indexError?: string
+  /** Standalone files with declared settings. */
+  standalone?: ExtensionSettingsTarget[]
 }
 
 export const rowKey = (p: { name: string; scope: ExtensionScope }) => `${p.scope}/${p.name}`
@@ -232,6 +237,14 @@ export class ManagerModel {
         group: scope === "user" ? `User · ${all.length}` : `Project · ${this.data.cwd} · ${all.length}`,
       })
       for (const p of shown) out.push(item(this.#installedRow(p)))
+    }
+    const files = (this.data.standalone ?? []).filter(
+      (t) =>
+        this.scopeFilter === "all" && matches({ name: t.name, description: t.source }, this.query.installed),
+    )
+    if (files.length) {
+      out.push({ group: `Standalone · ${files.length}` })
+      for (const t of files) out.push(item({ key: `standalone/${t.identity}`, name: t.name, standalone: t }))
     }
     return out
   }

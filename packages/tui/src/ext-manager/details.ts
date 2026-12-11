@@ -28,7 +28,7 @@ function provides(model: ManagerModel, row: Row): Line {
 }
 
 export function hasSettings(row: Row | undefined): boolean {
-  return !!row?.installed?.settings
+  return !!(row?.installed?.settings || row?.standalone)
 }
 
 export function detailLines(
@@ -42,6 +42,21 @@ export function detailLines(
   const e = row.entry
   const up = p ? updateOf(p, model.data.index) : undefined
   const L: Line[] = []
+  if (row.standalone) {
+    const f = opts.focusSettings
+    if (opts.title !== false) L.push([[row.name, "b fg"]], [])
+    L.push(...keyValue("Status", [["standalone file, not a package", "fg"]], w))
+    L.push(...keyValue("Source", [[clean(row.standalone.source), "fg2"]], w), [])
+    if (opts.settingsRow !== false)
+      L.push([
+        [f ? `${glyphs.choice} ` : "  ", "accent b"],
+        ["Settings", f ? "accent b" : "fg"],
+        ["  ", ""],
+        ["c", "b fg2"],
+        [` open ${row.name}'s settings`, "muted"],
+      ])
+    return L
+  }
   const description = clean(e?.description ?? p?.description ?? "")
   if (opts.title !== false) {
     const head: Line = [
