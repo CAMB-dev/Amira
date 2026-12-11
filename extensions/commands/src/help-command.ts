@@ -1,5 +1,5 @@
 import { type CommandDefinition, clip, plural } from "@amira/api"
-import { oneLine, shortSource } from "./command-utils.ts"
+import { oneLine, sourceLabels } from "./command-utils.ts"
 import { table } from "./format.ts"
 
 export function helpCommand(): CommandDefinition {
@@ -37,6 +37,8 @@ export function helpCommand(): CommandDefinition {
       // its own, so it gets them whole; plain frontends get one aligned line per command.
       const whole = ctx.frontend === "tui"
       const describe = (s: string) => (whole ? oneLine(s, Number.POSITIVE_INFINITY) : oneLine(s, 70, more))
+      // Two extensions with the same file or folder name get headings that tell them apart.
+      const label = sourceLabels(sources.filter(Boolean))
       const groups = sources.map((source) => {
         const rows = all
           .filter((c) => (builtIn(c.source) ? "" : c.source) === source)
@@ -45,7 +47,7 @@ export function helpCommand(): CommandDefinition {
             // Leave room for the two-space separator and description even on 80-column terminals.
             return [whole ? signature : clip(signature, 38, more), describe(c.description)]
           })
-        return `${source === "" ? "Commands" : `From ${shortSource(source)}`}:\n${table(rows)}`
+        return `${source === "" ? "Commands" : `From ${label(source)}`}:\n${table(rows)}`
       })
       const keys = ctx.keys?.() ?? []
       if (keys.length)

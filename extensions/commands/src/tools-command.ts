@@ -1,15 +1,24 @@
 import type { CommandContext, CommandDefinition } from "@amira/api"
-import { oneLine, shortSource, subcommandCandidates } from "./command-utils.ts"
+import { oneLine, sourceLabels, subcommandCandidates } from "./command-utils.ts"
 import { table } from "./format.ts"
+
+/** Words whose trailing dot does not end a sentence, and single initials. */
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|cf|approx|incl|a\.k\.a|[a-z])\.$/i
 
 /**
  * What a tool does in one sentence: its description's first one, whole (a tool's description
  * is written for the model and can run to a paragraph).
  */
-function firstSentence(description: string): string {
+export function firstSentence(description: string): string {
   const text = oneLine(description, Number.POSITIVE_INFINITY)
-  const m = /^(.+?[.!?])(?=\s|$)/.exec(text)
-  return oneLine(m?.[1] ?? text, 200)
+  // A sentence ends at . ! or ? before the end or before a word that starts a new sentence
+  // (not lowercase), and not after an abbreviation such as "e.g." or "etc.".
+  const end = /[.!?](?=$|\s+[^\s\p{Ll}])/gu
+  for (let m = end.exec(text); m; m = end.exec(text)) {
+    const head = text.slice(0, m.index + 1)
+    if (!ABBREVIATION.test(head)) return oneLine(head, 200)
+  }
+  return oneLine(text, 200)
 }
 
 export function toolsCommand(): CommandDefinition {
@@ -54,8 +63,9 @@ export function toolsCommand(): CommandDefinition {
       const hasDesc = tools.some((t) => t.description?.trim())
       // The TUI card wraps descriptions under their column; plain frontends get one line each.
       const whole = ctx.frontend === "tui"
+      const label = sourceLabels(tools.map((t) => t.source))
       const rows = tools.map((t) => {
-        const from = shortSource(t.source)
+        const from = label(t.source)
         return [
           t.enabled ? "on" : "off",
           t.name,
