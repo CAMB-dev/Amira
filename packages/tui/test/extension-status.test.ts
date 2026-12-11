@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { type ExtensionStatusMetadata, extensionStatusBadge } from "@amira/api"
-import { defaultTheme, key, type RenderContext, stripAnsi, visibleWidth } from "@amira/tui-kit"
+import { bold, defaultTheme, key, type RenderContext, stripAnsi, visibleWidth } from "@amira/tui-kit"
 import { Dialog } from "../src/dialog.ts"
 import { styledExtensionLabel, styledExtensionStatusBadge } from "../src/extension-status.ts"
 import { glyphs, setGlyphs } from "../src/glyphs.ts"
@@ -45,6 +45,6 @@ test.each([...statuses])("%s badges use ASCII and semantic host tones in either 
 test("badge-like extension names are not recolored without metadata", () => {
   const label = "package [wip]"
   expect(styledExtensionLabel(label, undefined, defaultTheme, false)).toBe(label)
-  expect(styledExtensionLabel(label, {}, defaultTheme, true)).toBe(defaultTheme.accent(label))
+  expect(styledExtensionLabel(label, {}, defaultTheme, true)).toBe(bold(defaultTheme.accent(label)))
   expect(glyphs.pointer).toBeTruthy()
 })

@@ -1,5 +1,6 @@
 import { type ExtensionStatusMetadata, extensionStatusBadge } from "@amira/api"
 import type { Theme } from "@amira/tui-kit"
+import { selectedText } from "./picker.ts"
 
 /** Package maturity uses ASCII text in every glyph mode, with host theme tones only. */
 export function styledExtensionStatusBadge(value: ExtensionStatusMetadata, theme: Theme): string {
@@ -15,7 +16,7 @@ export function styledExtensionLabel(
   theme: Theme,
   selected: boolean,
 ): string {
-  const text = selected ? theme.accent : (value: string) => value
+  const text = selected ? selectedText(theme) : (value: string) => value
   const badge = value ? extensionStatusBadge(value) : ""
   const index = badge ? label.indexOf(badge) : -1
   if (!value || index === -1) return text(label)

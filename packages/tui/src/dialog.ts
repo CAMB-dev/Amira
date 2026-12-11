@@ -32,6 +32,7 @@ import { styledExtensionLabel } from "./extension-status.ts"
 import { chromeText, glyphs, viewEllipsis } from "./glyphs.ts"
 import type { HintItem } from "./hint.ts"
 import { type Action, defaultKeybindings, type Keybindings, keyLabel } from "./keybindings.ts"
+import { selectedText } from "./picker.ts"
 import { styledStatusBadge } from "./status-badge.ts"
 
 export { CONFIRM_LABELS, dialogEchoLines } from "./dialog-echo.ts"
@@ -542,7 +543,7 @@ export class Dialog implements Component {
     const items = choices.slice(start, start + shown).map((c, j) => {
       const i = start + j
       const selected = i === page.selected && focused
-      const marker = selected ? theme.accent(glyphs.choice) : " "
+      const marker = selected ? selectedText(theme)(glyphs.choice) : " "
       const digit = digits ? `${theme.muted(String(i + 1))}  ` : ""
       const box = page.multi ? `${page.checked.has(i) ? glyphs.checked : glyphs.unchecked} ` : ""
       const status =
