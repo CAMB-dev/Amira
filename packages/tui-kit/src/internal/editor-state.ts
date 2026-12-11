@@ -1,6 +1,6 @@
 import type { Editor, EditorPart } from "../components/editor.ts"
 
-type Restore = (parts: EditorPart[], placeholder?: string) => void
+type Restore = (parts: EditorPart[], placeholder?: string, keepPlaceholder?: boolean) => void
 
 // Constructors register closures so native focus can reset private editing state without
 // exposing another Editor method or retaining editors after their owners are disposed.
@@ -42,4 +42,11 @@ export function restoreEditorState(editor: Editor, parts: EditorPart[], placehol
   const restore = restorers.get(editor)
   if (!restore) throw new Error("Editor state restorer was not registered")
   restore(parts, placeholder)
+}
+
+/** Internal draft boundary that keeps the current placeholder, e.g. a view claiming the input. */
+export function swapEditorDraft(editor: Editor, parts: EditorPart[]): void {
+  const restore = restorers.get(editor)
+  if (!restore) throw new Error("Editor state restorer was not registered")
+  restore(parts, undefined, true)
 }

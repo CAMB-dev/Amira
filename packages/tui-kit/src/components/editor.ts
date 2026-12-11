@@ -145,7 +145,7 @@ export class Editor implements Component {
     this.promptWidth = visibleWidth(this.prompt)
     this.pastes = new EditorPastes(opts)
     const placeholder = opts.placeholder
-    registerEditorState(this, (parts, scopedPlaceholder) => {
+    registerEditorState(this, (parts, scopedPlaceholder, keepPlaceholder) => {
       this.setParts(parts)
       // setParts deliberately remembers the old content. A native focus boundary must not:
       // drop every snapshot and kill-ring part, including their paste and image payloads.
@@ -157,7 +157,7 @@ export class Editor implements Component {
       this.batching = false
       this.top = 0
       this.hidden = { above: 0, below: 0 }
-      this.opts.placeholder = scopedPlaceholder ?? placeholder
+      if (!keepPlaceholder) this.opts.placeholder = scopedPlaceholder ?? placeholder
     })
   }
 
