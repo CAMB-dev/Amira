@@ -45,7 +45,7 @@
 
 格式见 [`ThemeDefinition`](../../packages/api/src/themes.ts)。`name` 必填，不能为空，不能有首尾空白或控制字符。`description`、`dark`、`light`、`glyphs` 和 `shimmerEffect` 均可省略。颜色必须是不带透明度的 `#RGB` 或 `#RRGGBB` 十六进制字符串；不接受 `cyan` 等颜色名称、CSS 函数、alpha 通道或 ANSI 转义序列。
 
-配色是部分覆盖，不必替换全部默认颜色。`bg` 和 `fg` 是计算表面颜色的参考值，不会重设终端背景。`shimmer` 和 `shimmerEnd` 是独立的渐变起止颜色；省略时继承该外观的默认 Amira 渐变。下面是包含全部颜色键及部分符号覆盖的完整文件，可保存为 `~/.amira/themes/my-theme.json`：
+配色是部分覆盖，不必替换全部默认颜色。`bg` 和 `fg` 是计算表面颜色的参考值，不会重设终端背景。`shimmer` 和 `shimmerEnd` 是独立的渐变起止颜色；省略时继承该外观的默认 Amira 渐变。`findMatchBg` 和 `findCurrentBg` 是 Ctrl+F 查找时每个匹配项和当前匹配项的背景色，当前匹配项同时加粗；匹配文字保留原有颜色，除非 `findCurrentFg` 为当前匹配项指定文字颜色。省略时继承该外观的默认值（深色默认设置了 `findCurrentFg`，浅色没有）。下面是包含全部颜色键及部分符号覆盖的完整文件，可保存为 `~/.amira/themes/my-theme.json`：
 
 ```json
 {
@@ -78,7 +78,10 @@
     "string": "#8dd8bd",
     "number": "#b5b4ee",
     "shimmer": "#78dbe2",
-    "shimmerEnd": "#6fb3e8"
+    "shimmerEnd": "#6fb3e8",
+    "findMatchBg": "#4a3d1a",
+    "findCurrentBg": "#e2b356",
+    "findCurrentFg": "#121212"
   },
   "light": {
     "bg": "#f6f5f2",
@@ -107,7 +110,9 @@
     "string": "#23765d",
     "number": "#6356a6",
     "shimmer": "#157c84",
-    "shimmerEnd": "#1f6aa8"
+    "shimmerEnd": "#1f6aa8",
+    "findMatchBg": "#f3e3b5",
+    "findCurrentBg": "#e6c35c"
   },
   "glyphs": {
     "bullets": ["*", "-", "+"],

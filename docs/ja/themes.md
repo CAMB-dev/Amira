@@ -45,7 +45,7 @@
 
 形式は [`ThemeDefinition`](../../packages/api/src/themes.ts) で定義されています。`name` は必須で、空であってはならず、前後の空白や制御文字を含めることもできません。`description`、`dark`、`light`、`glyphs`、`shimmerEffect` は任意です。色には、不透明な `#RGB` または `#RRGGBB` の 16 進数文字列を使います。`cyan` などの色名、CSS 関数、アルファチャンネル、ANSI エスケープシーケンスは使えません。
 
-パレットは一部の色を上書きするもので、すべてのデフォルト色を置き換えるものではありません。`bg` と `fg` は表示領域の基準色であり、端末を塗り直す指定ではありません。`shimmer` と `shimmerEnd` は独立したグラデーションの色で、省略すると、その表示モードの Amira のデフォルトグラデーションを継承します。次の完全なファイル例には、すべてのパレットキーといくつかのグリフの上書きを示しています。`~/.amira/themes/my-theme.json` として保存してください。
+パレットは一部の色を上書きするもので、すべてのデフォルト色を置き換えるものではありません。`bg` と `fg` は表示領域の基準色であり、端末を塗り直す指定ではありません。`shimmer` と `shimmerEnd` は独立したグラデーションの色で、省略すると、その表示モードの Amira のデフォルトグラデーションを継承します。`findMatchBg` と `findCurrentBg` は、Ctrl+F の検索で各一致箇所と現在の一致箇所の背後に表示される背景色で、現在の一致箇所は太字にもなります。一致した文字は元の色のままですが、`findCurrentFg` を指定すると現在の一致箇所の文字色になります。省略すると、その表示モードのデフォルトを継承します（ダークのデフォルトは `findCurrentFg` を設定し、ライトは設定しません）。次の完全なファイル例には、すべてのパレットキーといくつかのグリフの上書きを示しています。`~/.amira/themes/my-theme.json` として保存してください。
 
 ```json
 {
@@ -78,7 +78,10 @@
     "string": "#8dd8bd",
     "number": "#b5b4ee",
     "shimmer": "#78dbe2",
-    "shimmerEnd": "#6fb3e8"
+    "shimmerEnd": "#6fb3e8",
+    "findMatchBg": "#4a3d1a",
+    "findCurrentBg": "#e2b356",
+    "findCurrentFg": "#121212"
   },
   "light": {
     "bg": "#f6f5f2",
@@ -107,7 +110,9 @@
     "string": "#23765d",
     "number": "#6356a6",
     "shimmer": "#157c84",
-    "shimmerEnd": "#1f6aa8"
+    "shimmerEnd": "#1f6aa8",
+    "findMatchBg": "#f3e3b5",
+    "findCurrentBg": "#e6c35c"
   },
   "glyphs": {
     "bullets": ["*", "-", "+"],

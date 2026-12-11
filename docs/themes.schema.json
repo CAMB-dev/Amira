@@ -94,7 +94,10 @@
         "string": { "$ref": "#/$defs/hex" },
         "number": { "$ref": "#/$defs/hex" },
         "shimmer": { "$ref": "#/$defs/hex" },
-        "shimmerEnd": { "$ref": "#/$defs/hex" }
+        "shimmerEnd": { "$ref": "#/$defs/hex" },
+        "findMatchBg": { "$ref": "#/$defs/hex" },
+        "findCurrentBg": { "$ref": "#/$defs/hex" },
+        "findCurrentFg": { "$ref": "#/$defs/hex" }
       }
     },
     "glyph": {

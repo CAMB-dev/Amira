@@ -1072,8 +1072,10 @@ test("Ctrl+F finds text in the transcript, highlights matches and moves between 
   expect(view()).not.toContain("newer")
   expect(view()).not.toContain("shift+tab mode")
   expect(view()).toContain("needle 30")
-  // The current match is marked (inverse and underlined), the other one inverse.
-  expect(terminal.output).toContain("\x1b[7;4mneedle\x1b[27;24m")
+  // The current match has the bold find background, not inverse video.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: matching SGR sequences
+  expect(terminal.output).toMatch(/\x1b\[1m\x1b\[48;[\d;]+m(?:\x1b\[38;[\d;]+m)?needle/)
+  expect(terminal.output).not.toContain("\x1b[7;4mneedle")
   terminal.send("\r")
   await shows("1/2")
   expect(view()).toContain("needle 5")

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { defaultTheme, ImageStore, stripAnsi, surfaceTheme, visibleWidth } from "@amira/tui-kit"
+import { createTheme, defaultTheme, ImageStore, stripAnsi, surfaceTheme, visibleWidth } from "@amira/tui-kit"
 import { plain } from "../../tui-kit/test/context.ts"
 import { fakeProvider } from "../../tui-kit/test/fake-images.ts"
 import {
@@ -393,6 +393,28 @@ test("highlight keeps escape sequences and marks ranges of the plain text", () =
   const out = highlight(line, [{ col: 1, len: 3, current: false }])
   expect(stripAnsi(out)).toBe("abcdef")
   expect(out).toBe("a\x1b[7mb\x1b[31m\x1b[7mcd\x1b[27m\x1b[0mef")
+})
+
+test("theme find marks paint over a band and coloured text, then restore the line's own styling", () => {
+  const theme = createTheme({ env: {}, colorDepth: "truecolor", platform: "other", theme: "light" })
+  const marks = { match: theme.findMatch, current: theme.findCurrent }
+  // A band background with red text inside it: both resume once each mark closes.
+  const line = "\x1b[48;5;254mab\x1b[31mcd\x1b[39mef\x1b[49m"
+  const out = highlight(
+    line,
+    [
+      { col: 1, len: 2, current: false },
+      { col: 4, len: 1, current: true },
+    ],
+    marks,
+  )
+  expect(stripAnsi(out)).toBe("abcdef")
+  const [matchOn, matchOff] = theme.findMatch!("\0").split("\0")
+  const [currentOn, currentOff] = theme.findCurrent!("\0").split("\0")
+  expect(out).toBe(
+    `\x1b[48;5;254ma${matchOn}b\x1b[31m${matchOn}c${matchOff}\x1b[48;5;254m\x1b[31md\x1b[39m` +
+      `${currentOn}e${currentOff}\x1b[48;5;254m\x1b[31m\x1b[39mf\x1b[49m`,
+  )
 })
 
 test("folding a reply cuts long code blocks and hides details bodies", () => {

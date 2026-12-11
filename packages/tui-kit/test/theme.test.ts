@@ -287,3 +287,38 @@ test("named palettes accept shorthand hex, and omitted shimmer stops keep their 
   expect(theme.accent("x")).toBe("\x1b[38;2;17;34;51mx\x1b[39m")
   expect(theme.shimmer0!("x")).toBe(createTheme(options).shimmer0!("x"))
 })
+
+test("find marks paint theme backgrounds, keep text colour, and fall back to inverse without colour", () => {
+  const dark = createTheme({ ...options, theme: "dark" })
+  expect(dark.findMatch!("x")).toBe("\x1b[48;2;74;61;26mx\x1b[49m")
+  expect(dark.findCurrent!("x")).toBe(
+    "\x1b[1m\x1b[48;2;226;179;86m\x1b[38;2;18;18;18mx\x1b[39m\x1b[49m\x1b[22m",
+  )
+  const light = createTheme({ ...options, theme: "light" })
+  expect(light.findMatch!("x")).toBe("\x1b[48;2;243;227;181mx\x1b[49m")
+  // Light keeps the text's own colour on the current match: no foreground.
+  expect(light.findCurrent!("x")).toBe("\x1b[1m\x1b[48;2;230;195;92mx\x1b[49m\x1b[22m")
+  const indexed = createTheme({ ...options, theme: "light", colorDepth: "256" })
+  expect(indexed.findMatch!("x")).toBe(`\x1b[48;5;${nearest256(palettes.light.findMatchBg)}mx\x1b[49m`)
+  for (const theme of [
+    terminalTheme,
+    monoTheme,
+    createTheme({ ...options, theme: "terminal" }),
+    createTheme({ ...options, colorDepth: "16" }),
+  ]) {
+    expect(theme.findMatch!("x")).toBe("\x1b[7mx\x1b[27m")
+    expect(theme.findCurrent!("x")).toBe("\x1b[7;4mx\x1b[27;24m")
+  }
+})
+
+test("theme definitions override find tokens; omitted ones keep the appearance defaults", () => {
+  const definition = { dark: { findMatchBg: "#102030" }, light: { findCurrentFg: "#000000" } } as const
+  const dark = createTheme({ ...options, theme: "custom", themeVariant: "dark", definition })
+  expect(dark.findMatch!("x")).toBe("\x1b[48;2;16;32;48mx\x1b[49m")
+  expect(dark.findCurrent!("x")).toBe(createTheme({ ...options, theme: "dark" }).findCurrent!("x"))
+  const light = createTheme({ ...options, theme: "custom", themeVariant: "light", definition })
+  expect(light.findMatch!("x")).toBe(createTheme({ ...options, theme: "light" }).findMatch!("x"))
+  expect(light.findCurrent!("x")).toBe(
+    "\x1b[1m\x1b[48;2;230;195;92m\x1b[38;2;0;0;0mx\x1b[39m\x1b[49m\x1b[22m",
+  )
+})

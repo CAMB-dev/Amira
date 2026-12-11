@@ -31,6 +31,9 @@ export const palettes = {
     keyword: "#6fb3e8",
     string: "#8dd8bd",
     number: "#b5b4ee",
+    findMatchBg: "#4a3d1a",
+    findCurrentBg: "#e2b356",
+    findCurrentFg: "#121212",
   },
   light: {
     bg: "#f6f5f2",
@@ -60,10 +63,15 @@ export const palettes = {
     keyword: "#1f6aa8",
     string: "#23765d",
     number: "#6356a6",
+    findMatchBg: "#f3e3b5",
+    findCurrentBg: "#e6c35c",
   },
 } satisfies Record<Background, Record<string, Hex>>
 
-export type Palette = Record<keyof typeof palettes.dark, Hex>
+/** Find marks keep each cell's own text colour unless findCurrentFg is set (dark forces ink). */
+export type Palette = Record<Exclude<keyof typeof palettes.dark, "findCurrentFg">, Hex> & {
+  findCurrentFg?: Hex
+}
 export type SurfaceName =
   | "userBg"
   | "codeBg"

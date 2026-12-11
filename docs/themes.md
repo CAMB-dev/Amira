@@ -45,7 +45,7 @@ Restart Amira or run `/reload` while idle after changing theme files or package 
 
 The format is [`ThemeDefinition`](../packages/api/src/themes.ts). `name` is required and must be non-empty, with no surrounding whitespace or control characters. `description`, `dark`, `light`, `glyphs` and `shimmerEffect` are optional. Colors are opaque `#RGB` or `#RRGGBB` hex strings; names such as `cyan`, CSS functions, alpha channels and ANSI escape sequences are not accepted.
 
-A palette is a set of partial overrides, not a replacement for every default color. `bg` and `fg` are reference colors for surfaces, not requests to repaint the terminal. `shimmer` and `shimmerEnd` are independent gradient stops; when omitted, they inherit the default Amira gradient for that appearance. The following complete file shows all palette keys and a few glyph overrides. Save it as `~/.amira/themes/my-theme.json`:
+A palette is a set of partial overrides, not a replacement for every default color. `bg` and `fg` are reference colors for surfaces, not requests to repaint the terminal. `shimmer` and `shimmerEnd` are independent gradient stops; when omitted, they inherit the default Amira gradient for that appearance. `findMatchBg` and `findCurrentBg` are the backgrounds that Ctrl+F find puts behind each match and behind the current match, which is also bold; matched text keeps its own color unless `findCurrentFg` sets one for the current match. When omitted, they inherit the defaults for that appearance (the dark default sets `findCurrentFg`, the light one does not). The following complete file shows all palette keys and a few glyph overrides. Save it as `~/.amira/themes/my-theme.json`:
 
 ```json
 {
@@ -78,7 +78,10 @@ A palette is a set of partial overrides, not a replacement for every default col
     "string": "#8dd8bd",
     "number": "#b5b4ee",
     "shimmer": "#78dbe2",
-    "shimmerEnd": "#6fb3e8"
+    "shimmerEnd": "#6fb3e8",
+    "findMatchBg": "#4a3d1a",
+    "findCurrentBg": "#e2b356",
+    "findCurrentFg": "#121212"
   },
   "light": {
     "bg": "#f6f5f2",
@@ -107,7 +110,9 @@ A palette is a set of partial overrides, not a replacement for every default col
     "string": "#23765d",
     "number": "#6356a6",
     "shimmer": "#157c84",
-    "shimmerEnd": "#1f6aa8"
+    "shimmerEnd": "#1f6aa8",
+    "findMatchBg": "#f3e3b5",
+    "findCurrentBg": "#e6c35c"
   },
   "glyphs": {
     "bullets": ["*", "-", "+"],
