@@ -26,8 +26,8 @@ for (const variant of ["dark", "light"] as const) {
       "summary",
       80,
     )
-    expect(rows[0]).toContain(theme.muted("├"))
-    expect(rows[0]).not.toContain(theme.dim("├"))
+    expect(rows[0]).toContain(theme.muted("├─"))
+    expect(rows[0]).not.toContain(theme.dim("├─"))
     const running = runningToolLines(
       theme,
       undefined,
@@ -37,7 +37,7 @@ for (const variant of ["dark", "light"] as const) {
       80,
     )
     expect(running[0]).not.toContain("├")
-    expect(running[1]).toBe(`${theme.muted("│")} ${theme.muted("live")}`)
+    expect(running[1]).toBe(`${theme.muted("│")}   ${theme.muted("live")}`)
     const children = subagentRows(sub, 6000, 80, theme, false)
     expect(children[0]).toContain(theme.muted("├"))
   })

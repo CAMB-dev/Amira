@@ -31,7 +31,9 @@ export const MAX_DIFF_LINE_ROWS = 4
 /** Marks the gap between two hunks, in the line number column. */
 export const HUNK_GAP = "⋯"
 
-function styleOf(kind: ToolLine["kind"], theme: Theme): StyleFn {
+function styleOf(kind: ToolLine["kind"], theme: Theme, output = false): StyleFn {
+  // A tool's output (program lines, file content, plain text) recedes behind the conversation.
+  if (output && (kind === "code" || kind === "text")) return theme.muted
   switch (kind) {
     case "diff-add":
     case "success":
@@ -116,7 +118,8 @@ export interface ToolLayoutLine extends ToolLine {
  * read without colors too). A hunk gap shows as "⋯" in the number column unless a view passes
  * its own decoration. Other lines take one row each, cut to the width, unless the presenter
  * requests wrapping. Marked rows keep their glyph separate from the text's color and hang
- * descriptions under the label.
+ * descriptions under the label. With `output`, code and plain text lines are muted: a tool's
+ * output, subordinate to the conversation around it (diff lines keep their own colors).
  */
 export function renderToolLines(
   lines: ToolLayoutLine[],
@@ -126,6 +129,7 @@ export function renderToolLines(
   onWrap?: (row: number, join: "" | " ") => void,
   onRow?: (row: number, from: number) => void,
   view?: ViewMarkers,
+  output = false,
 ): string[] {
   // Views pass their own decorations; they can be wider than the legacy one-cell marker, and
   // both the last kept wrap row and the gap must reserve their real display width. Callers
@@ -177,7 +181,7 @@ export function renderToolLines(
       const record = onWrap && ((row: number, join: "" | " ") => onWrap(offset + row, join))
       const content = onRow && ((row: number, from: number) => onRow(offset + row, from))
       // A live answer can wrap to hundreds of thousands of rows: never pass them as arguments.
-      for (const row of presenterRows(l, text, theme, width, indent, record, content)) out.push(row)
+      for (const row of presenterRows(l, text, theme, width, indent, record, content, output)) out.push(row)
       return
     }
     if (l.kind === "diff-hunk" && (text === "⋮" || text.startsWith(HUNK_GAP))) {
@@ -201,7 +205,7 @@ export function renderToolLines(
     const no = header ? "" : `${gutter ? `${number} ` : ""}${signed ? "  " : ""}`
     const prefix = `${indent}${no}`
     const row = truncateToWidth(`${prefix}${text}`, width, marker)
-    const style = header ? (themeToken(theme, "path") ?? theme.muted) : styleOf(l.kind, theme)
+    const style = header ? (themeToken(theme, "path") ?? theme.muted) : styleOf(l.kind, theme, output)
     // As in the signed-diff branch, a view's wider marker can start inside the gutter: keep
     // the clipped row whole instead of restoring an untruncated prefix over it.
     append([
@@ -226,6 +230,7 @@ function presenterRows(
   indent: string,
   onWrap?: (row: number, join: "" | " ") => void,
   onRow?: (row: number, from: number) => void,
+  output = false,
 ): string[] {
   const continuation = line.continuationMarker ? visibleWidth(`${glyphs[line.continuationMarker]} `) : 0
   indent += " ".repeat(line.hangingIndent ?? continuation)
@@ -234,7 +239,7 @@ function presenterRows(
   const hanging = " ".repeat(visibleWidth(lead))
   const room = Math.max(1, width - visibleWidth(indent) - visibleWidth(lead))
   const labelRows = wrapText(text, room, room, onWrap)
-  const style = styleOf(line.kind, theme)
+  const style = styleOf(line.kind, theme, output)
   const rows = labelRows.map((row, i) => {
     onRow?.(i, visibleWidth(indent) + (i ? visibleWidth(hanging) : 0))
     return `${indent}${i ? hanging : line.marker === "success" ? theme.success(lead) : theme.muted(lead)}${style(row)}`

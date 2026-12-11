@@ -730,12 +730,12 @@ test("renderTools groups only consecutive exploration and preserves exact host s
     expect(text.join("\n")).not.toContain("✓ +1")
     expect(rows.some((row) => row.includes(theme.error("✗ missing")))).toBe(true)
     if (level === "full") {
-      expect(text.filter((row) => row === "├ read a.ts")).toHaveLength(2)
+      expect(text.filter((row) => row === "├─read a.ts")).toHaveLength(2)
       expect(text.join("\n")).not.toContain("▸")
       expect(text.filter((row) => row.trim().endsWith("second"))).toHaveLength(2)
     } else {
-      expect(text[0]).toBe("├ Read 2 files  ▸")
-      expect(text.at(-1)).toBe("└ Listed 2 directories  ▸")
+      expect(text[0]).toBe("├─Read 2 files  ▸")
+      expect(text.at(-1)).toBe("└─Listed 2 directories  ▸")
       expect(rows[2]).toContain(theme.muted("▸"))
     }
     if (level !== "collapsed") {
@@ -754,8 +754,8 @@ test("renderTool in an open view uses the registry passed by the app", async () 
     },
   })
   s.terminal.send("/progress\r")
-  await waitFor(() => s.view().includes("├ test from registry  ✓ presented result"), "the presenter")
-  expect(s.view()).toContain("├ test from registry  ✓ presented result")
+  await waitFor(() => s.view().includes("├─test from registry  ✓ presented result"), "the presenter")
+  expect(s.view()).toContain("├─test from registry  ✓ presented result")
   s.terminal.send(ESC)
   await waitFor(() => s.view().includes("│ › Message Amira"), "closed")
   s.terminal.send("\x03")
@@ -882,7 +882,7 @@ test("transcript helpers share main reply/tool styles, closing rails and running
   const ctx = { ...renderContext, theme: defaultTheme, color: true }
   const rows = viewer.render(80, ctx)
   expect(rows[2]).toContain(defaultTheme.path("a.ts"))
-  expect(stripAnsi(rows[2]!)).toBe("└ read a.ts  ✓ done")
+  expect(stripAnsi(rows[2]!)).toBe("└─read a.ts  ✓ done")
   expect(rows[4]).toBe(`  ${defaultTheme.strong!("Now waiting.")}`)
   expect(rows.slice(5, 8).map(stripAnsi)).toEqual(["", "  ───", ""])
   expect(stripAnsi(rows[8]!)).toMatch(/^⠋ wait +1s$/)

@@ -292,7 +292,8 @@ export const shellPresenter: ToolPresenter<BashParams, BashDetails | BackgroundJ
     if (detail !== "summary" || tail <= 0) return []
     // The tail is the last lines that say something: blank ones would take its few rows.
     const said = out.filter((line) => line.text.trim())
-    if (said.length <= tail) return said
+    // Hiding a single line behind a note would take as many rows as showing it.
+    if (said.length <= tail + 1) return said
     return [{ kind: "muted", text: `… ${plural(said.length - tail, "earlier line")}` }, ...said.slice(-tail)]
   },
 }

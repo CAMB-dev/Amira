@@ -135,6 +135,10 @@ test("shell: the command alone as head, exit code and output lines as result, ou
     { kind: "code", text: "4" },
     { kind: "code", text: "5" },
   ])
+  // A note hiding one line would take its row: the line shows instead.
+  expect(shellPresenter.body!(view({ command: "x" }, long), { ...opts, outputLines: 4 })).toEqual(
+    ["1", "2", "3", "4", "5"].map((text) => ({ kind: "code", text })),
+  )
   const quiet = {
     content: [{ type: "text" as const, text: "(no output)\n\nExit code: 0" }],
     details: { exitCode: 0, timedOut: false, aborted: false, outputLines: 0 },

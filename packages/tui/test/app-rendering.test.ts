@@ -772,9 +772,9 @@ for (const mode of ["fullscreen"] as const) {
     expect(text.indexOf("Let me check.")).toBeLessThan(text.indexOf("web_search"))
     expect(text.indexOf("web_search")).toBeLessThan(text.indexOf("v24 is the LTS."))
     expect(text.indexOf("v24 is the LTS.")).toBeLessThan(text.indexOf("Sources:"))
-    expect(text).toMatch(/^└ web_search node lts {2}✓ Web search: "node lts"$/m)
+    expect(text).toMatch(/^└─web_search node lts {2}✓ Web search: "node lts"$/m)
     // The row is shown once, not once per state.
-    expect(text.split("└ web_search").length).toBe(2)
+    expect(text.split("└─web_search").length).toBe(2)
     terminal.send("\x03")
     await exited
   })

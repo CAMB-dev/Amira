@@ -58,7 +58,7 @@ const full = (c = call, width = 90) =>
 test("full ask transcript at width 90 preserves choice colors and every offered description", () => {
   const rows = full()
   expect(plain(rows)).toEqual([
-    "└ Asked Which approach? (+1 more)",
+    "└─Asked Which approach? (+1 more)",
     "  ✓ 2 answers",
     "  Approach",
     "  Which approach?",

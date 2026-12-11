@@ -233,7 +233,7 @@ test("reads in a row become one Explored row, which unfolds to the calls", async
   terminal.send("go\r")
   await shows("Both read.")
   await idle()
-  expect(withoutClocks(view())).toContain("└ Read 2 files  ▸\n\n  Both read.")
+  expect(withoutClocks(view())).toContain("└─Read 2 files  ▸\n\n  Both read.")
   expect(view()).not.toContain("Read a.ts")
   // Selected, Enter replaces the folded row with each original call.
   terminal.send(CTRL_UP)
@@ -241,12 +241,12 @@ test("reads in a row become one Explored row, which unfolds to the calls", async
   await waitFor(() => /tool call \d+ of|Explored \d+ of/.test(view()), "the row selected")
   terminal.clearWrites()
   terminal.send("\r")
-  await waitFor(() => view().includes("├ Read a.ts"), "unfolded")
+  await waitFor(() => view().includes("├─Read a.ts"), "unfolded")
   // A: occupied root-marker cells are selected in inverse video; blank gutters get ▌.
   for (const marker of ["├", "│", "└"]) expect(terminal.output).toContain(`\x1b[7m${marker}`)
   expect(view()).toMatch(
     new RegExp(
-      `├ Read a\\.ts +${blockClock("tool")}\\n│ ✓ contents of a\\.ts …\\n└ Read b\\.ts\\n▌ ✓ contents of b\\.ts …`,
+      `├─Read a\\.ts +${blockClock("tool")}\\n│ ✓ contents of a\\.ts …\\n└─Read b\\.ts\\n▌ ✓ contents of b\\.ts …`,
     ),
   )
   terminal.send(ESC)
@@ -303,7 +303,7 @@ test("the conversation is drawn on the alternate screen and printed to the norma
     "› what is in a.ts?",
     "",
     "",
-    "└ read a.ts",
+    "└─read a.ts",
     "  ✓ contents of a.ts (+2 lines)",
     "",
     "  The file has three lines.",
@@ -330,7 +330,7 @@ test("the conversation is drawn on the alternate screen and printed to the norma
   expect(clockRows[0]).toBe(
     `${userHead}${" ".repeat(58 - visibleWidth(userHead) - visibleWidth(userClock))}${userClock}`,
   )
-  const toolHead = "└ read a.ts"
+  const toolHead = "└─read a.ts"
   expect(clockRows[1]).toBe(`${toolHead}${" ".repeat(58 - visibleWidth(toolHead) - clockCells)}${clock}`)
   expect(screen.lines[0]).toMatch(/^ {2}\/work\/proj +0 \/ 128K$/)
   expect(screen.lines[1]).toBe("")
@@ -469,7 +469,7 @@ test("parallel tool calls keep their places in call order and finish in place", 
   await waitFor(
     () =>
       new RegExp(
-        `[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow a\\.ts +\\d+(?:\\.\\d+)?s {2}${blockClock("tool")}\\n└ fast b\\.ts {2}✓ fast result`,
+        `[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow a\\.ts +\\d+(?:\\.\\d+)?s {2}${blockClock("tool")}\\n└─fast b\\.ts {2}✓ fast result`,
       ).test(view()),
     "fast done in place",
   )
@@ -485,7 +485,7 @@ test("parallel tool calls keep their places in call order and finish in place", 
   await idle()
   expect(view()).toMatch(
     new RegExp(
-      `├ slow a\\.ts {2}✓ slow result +${blockClock("tool")}\\n└ fast b\\.ts {2}✓ fast result\\n\\n {2}done`,
+      `├─slow a\\.ts {2}✓ slow result +${blockClock("tool")}\\n└─fast b\\.ts {2}✓ fast result\\n\\n {2}done`,
     ),
   )
   terminal.send("\x03")
@@ -542,7 +542,7 @@ test("sub-agents stay under their call, also running in the background after the
   await waitFor(
     () =>
       new RegExp(
-        `└ launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \\d+s · 0 tok\\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs/app\\.log`,
+        `└─launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \\d+s · 0 tok\\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs/app\\.log`,
       ).test(view()),
     "rows under the call",
   )
@@ -556,7 +556,7 @@ test("sub-agents stay under their call, also running in the background after the
   await waitFor(
     () =>
       new RegExp(
-        `└ launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ ✓ done    Scan the logs · explorer · \\d+\\.\\ds · 0 tok`,
+        `└─launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ ✓ done    Scan the logs · explorer · \\d+\\.\\ds · 0 tok`,
       ).test(view()),
     "end line under the call",
   )
@@ -616,7 +616,7 @@ test("a compact spawn group is one line under its call, with its owner's status,
   await waitFor(
     () =>
       new RegExp(
-        `└ flow {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \\S+ tok · Explore · 0/3 agents`,
+        `└─flow {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \\S+ tok · Explore · 0/3 agents`,
       ).test(view()),
     "one line for the group under its call",
   )
@@ -717,7 +717,7 @@ test("blocks fold and unfold: a tool call's output, a reply's details; Ctrl+O ap
   terminal.send("\r")
   await waitFor(() => view().includes("line 3"), "unfolded")
   // A: selecting output replaces its blank marker cell without moving content from column 2.
-  expect(view()).toMatch(/▌ line 2\n▌ line 3/)
+  expect(view()).toMatch(/▌ {3}line 2\n▌ {3}line 3/)
   terminal.send(" ")
   await waitFor(() => !view().includes("line 3"), "folded again")
   // Esc stops selecting; Ctrl+O then shows every call in full, folded ones keeping theirs.
@@ -799,7 +799,7 @@ test("a click selects no block: a draft keeps Enter, typing types; right-click s
   terminal.send("go\r")
   await shows("first answer")
   await idle()
-  const row = screen.lines.findIndex((l) => l.includes("└ read a.ts"))
+  const row = screen.lines.findIndex((l) => l.includes("└─read a.ts"))
   expect(row).toBeGreaterThanOrEqual(0)
   terminal.send("next question")
   await shows("│ › next question")
@@ -810,7 +810,7 @@ test("a click selects no block: a draft keeps Enter, typing types; right-click s
   expect(view()).not.toMatch(SELECT_BAR)
   expect(agent.messages.filter((m) => m.role === "user")).toHaveLength(2)
   // With the input empty a click selects no block either (that is Ctrl+↑): typing still types.
-  const again = screen.lines.findIndex((l) => l.includes("└ read a.ts"))
+  const again = screen.lines.findIndex((l) => l.includes("└─read a.ts"))
   terminal.send(click(again))
   terminal.send(click(again - 1))
   terminal.send("x")
@@ -1341,13 +1341,13 @@ test("dialogs answer in the bottom area; forms and the viewer take the screen wi
   terminal.send("\x1b[B\r")
   await shows("thanks")
   await idle()
-  expect(view()).toContain("└ ask  ✓ true")
+  expect(view()).toContain("└─ask  ✓ true")
   // A form draws over the transcript on the same alternate screen.
   const form = host.ui.api("x").form(webhookForm)
   await shows("Where to send build results")
   terminal.send("https://ci.example\x13")
   expect(await form).toEqual({ url: "https://ci.example" })
-  await shows("└ ask  ✓ true")
+  await shows("└─ask  ✓ true")
   // So does the sub-agent viewer.
   terminal.send("/agents view\r")
   await shows("No sub-agents")
@@ -1381,7 +1381,7 @@ test("a resumed session shows its history as blocks, and the printout keeps it",
   await shows("── resumed")
   // A: resumed history uses the same root-marker/content grid as the live transcript.
   const shown =
-    /── resumed s_[^\n]*─\n\n\n› earlier question\n\n\n {2}Earlier answer\.\n\n└ read old\.ts {2}✓ old contents/
+    /── resumed s_[^\n]*─\n\n\n› earlier question\n\n\n {2}Earlier answer\.\n\n└─read old\.ts {2}✓ old contents/
   expect(view()).toMatch(shown)
   terminal.send("\x03")
   await exited
@@ -1407,8 +1407,8 @@ test("a resumed session shows a call rejected at its approval prompt as it was l
     } as Message,
   ]
   const { terminal, view, shows, exited } = await setup([], { history })
-  await shows("└ read old.ts")
-  expect(view()).toContain("└ read old.ts  ⊘ interrupted")
+  await shows("└─read old.ts")
+  expect(view()).toContain("└─read old.ts  ⊘ interrupted")
   expect(view()).not.toContain("✗ read old.ts")
   terminal.send("\x03")
   await exited

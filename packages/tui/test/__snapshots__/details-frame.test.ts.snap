@@ -20,11 +20,11 @@ exports[`width-100 fullscreen details frames: verb groups and sticky prompt whil
 
   Transcript detail 18.
 
-├ Read 3 files · Searched 2 patterns  ▸
-├ Edited a.ts  +0 / -0
-└ Ran bun test  ✓ 412 pass (+1 line)
-  412 pass
-  0 fail
+├─Read 3 files · Searched 2 patterns  ▸
+├─Edited a.ts  +0 / -0
+└─Ran bun test  ✓ 412 pass (+1 line)
+    412 pass
+    0 fail
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › Message Amira                                                                                  │
@@ -55,9 +55,9 @@ exports[`width-100 fullscreen details frames: verb groups and sticky prompt whil
 
   Transcript detail 18.
 
-├ Read 3 files · Searched 2 patterns  ▸
-├ Edited a.ts  +0 / -0
-└ Ran bun test  ✓ 412 pass (+1 line)
+├─Read 3 files · Searched 2 patterns  ▸
+├─Edited a.ts  +0 / -0
+└─Ran bun test  ✓ 412 pass (+1 line)
   ↓ 2 rows below · ctrl+end follows
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › Message Amira                                                                                  │
