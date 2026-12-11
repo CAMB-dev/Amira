@@ -175,7 +175,7 @@ test("extension installs stay responsive and cancel through actual Esc/Ctrl+C at
       }
 })
 
-test("extension picker sections filter and show details at 120/60 columns in fullscreen", async () => {
+test("/ext opens the extension manager with tabs, search and details at 120/60 columns in fullscreen", async () => {
   for (const mode of ["fullscreen"] as const)
     for (const cols of [120, 60]) {
       const admin: ExtensionAdmin = {
@@ -223,27 +223,35 @@ test("extension picker sections filter and show details at 120/60 columns in ful
         api.registerCommand(extensionCommand(api).command)
       }, "test-ext-picker")
       terminal.send("/ext\r")
-      await waitFor(() => live().includes("Available from the index"), `${mode}/${cols}: available section`)
-      expect(live()).toContain("Installed")
-      expect(live()).toContain("d details")
-      // The progress panel is for installs and updates, not for the picker.
+      await waitFor(() => live().includes("Installed 1 · Browse 1"), `${mode}/${cols}: manager`)
+      expect(live()).toContain("Amira API")
+      expect(live()).toContain("fixture")
+      // The progress panel is for installs and updates, not for the manager.
       expect(live()).not.toContain("Extensions · working")
-      terminal.send("avail")
-      await waitFor(
-        () => live().includes("filter") && !live().includes("fixture 1.0.0"),
-        `${mode}/${cols}: filter`,
-      )
+      terminal.send("\t")
+      await waitFor(() => live().includes("available"), `${mode}/${cols}: browse`)
+      terminal.send("/avail\r")
+      await waitFor(() => live().includes("1 of 1"), `${mode}/${cols}: search`)
       terminal.send("\x1b")
-      await waitFor(() => host.ui.pending.length === 0, `${mode}/${cols}: dismissed`)
+      await waitFor(() => !live().includes("Amira API"), `${mode}/${cols}: closed`)
       terminal.send("/ext\r")
-      await waitFor(() => live().includes("Available from the index"), `${mode}/${cols}: reopened`)
-      terminal.send("d")
-      await waitFor(() => all().includes("Source: local repository"), `${mode}/${cols}: details`)
+      await waitFor(() => live().includes("Installed 1 · Browse 1"), `${mode}/${cols}: reopened`)
+      terminal.send("\r")
+      await waitFor(
+        () =>
+          live().includes(cols >= 90 ? "Details  ← list" : "‹ Installed / fixture") &&
+          live().includes("local repository"),
+        `${mode}/${cols}: details`,
+      )
+      expect(all()).not.toContain("Available from the index")
       expect(agent.messages).toHaveLength(0)
+      // Esc leaves the details page first on a narrow screen, then closes the manager.
+      terminal.send(cols >= 90 ? "\x1b" : "\x1b\x1b")
+      await waitFor(() => !live().includes("Amira API"), `${mode}/${cols}: closed again`)
       terminal.send("\x04")
       await exited
     }
-})
+}, 20_000)
 
 test("cancelling an extension operation leaves concurrent compaction alone; compact aliases stop only their compaction", async () => {
   for (const viaCommand of [false, true]) {
