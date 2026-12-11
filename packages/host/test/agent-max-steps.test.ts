@@ -118,7 +118,7 @@ for (const maxSteps of [0, 500]) {
       })
       expect(events.filter((event) => event.type === "turn.start")).toHaveLength(1)
       expect(events.filter((event) => event.type === "turn.end").map((event) => event.data)).toEqual([
-        { reason: "aborted", steps: 1 },
+        { reason: "aborted", abortCause: "budget", steps: 1 },
       ])
       expect(events.some((event) => event.type === "turn.steer" && event.data.state === "promoted")).toBe(
         false,

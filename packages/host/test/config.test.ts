@@ -844,6 +844,19 @@ test("tui settings: bell, title, progress, reflow and submitWhileWorking", () =>
   ])
 })
 
+test("tui live panel settings: panelLayout and panelStyle take their listed values only", () => {
+  for (const panelLayout of ["auto", "float", "dock", "tabbed", "sidebar"] as const) {
+    for (const panelStyle of ["frame", "collapsed"] as const) {
+      const raw = { tui: { panelLayout, panelStyle } }
+      expect(validateSettings(raw, "f")).toEqual({ settings: raw, warnings: [] })
+    }
+  }
+  expect(() => validateSettings({ tui: { panelLayout: "top-right" } }, "f")).toThrow('"tui.panelLayout"')
+  expect(() => validateSettings({ tui: { panelLayout: 1 } }, "f")).toThrow('"tui.panelLayout"')
+  expect(() => validateSettings({ tui: { panelStyle: "folded" } }, "f")).toThrow('"tui.panelStyle"')
+  expect(() => validateSettings({ tui: { panelStyle: true } }, "f")).toThrow('"tui.panelStyle"')
+})
+
 test("tui.mode is fullscreen or inline", () => {
   for (const mode of ["fullscreen", "inline"] as const) {
     expect(validateSettings({ tui: { mode } }, "f")).toEqual({ settings: { tui: { mode } }, warnings: [] })

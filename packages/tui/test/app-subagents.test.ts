@@ -40,7 +40,7 @@ test("sub-agents show under their call: title, role, time, tokens, current tool,
   let firstReplyClock = ""
   await waitFor(() => {
     const match =
-      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s {2}(\d{2}:\d{2}:\d{2})\n {2}├ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working US market trend · explorer · \d+s · 4\.1k tok\n {2}│ └ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] read a\.ts\n {2}└ · queued {2}Add status bar test · coder\n/m.exec(
+      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s {2}(\d{2}:\d{2}:\d{2})\n {2}├─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working US market trend · explorer · \d+s · 4\.1k tok\n {2}│ └─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] read a\.ts\n {2}└─· queued {2}Add status bar test · coder\n/m.exec(
         live(),
       )
     if (!match) return false
@@ -49,7 +49,7 @@ test("sub-agents show under their call: title, role, time, tokens, current tool,
   }, "rows under the call")
   // No list of sub-agents at the bottom of the live region: only the activity line is there.
   expect(
-    live().match(/(?:├ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working US market trend|└ · queued {2}Add status bar test) ·/g),
+    live().match(/(?:├─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working US market trend|└─· queued {2}Add status bar test) ·/g),
   ).toHaveLength(2)
   await shows("all done")
   await idle()
@@ -61,7 +61,7 @@ test("sub-agents show under their call: title, role, time, tokens, current tool,
     // Each one's rows became its end line, committed with the call right under its head, in order.
     expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
     expect(text).toMatch(
-      /^└ delegate {2}✓ trend is up \(\+1 line\) · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}├ ✓ done {4}US market trend · explorer · \d+\.\ds · 4\.1k tok\n {2}└ ✓ done {4}Add status bar test · coder · \d+\.\ds · 1\.2k tok$/m,
+      /^└─delegate {2}✓ trend is up \(\+1 line\) · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}├─✓ done {4}US market trend · explorer · \d+\.\ds · 4\.1k tok\n {2}└─✓ done {4}Add status bar test · coder · \d+\.\ds · 1\.2k tok$/m,
     )
   } finally {
     shiftedClock.mockRestore()
@@ -150,7 +150,7 @@ test("a sub-agent's end line stays with its call when that call is held behind a
   let firstReplyClock = ""
   await waitFor(() => {
     const match =
-      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow big\.log +\d+s {2}(\d{2}:\d{2}:\d{2})\n└ delegate {2}✓ child answer\n {2}└ ✓ done {4}Look around · explorer · \d+\.\ds · 0 tok/m.exec(
+      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow big\.log +\d+s {2}(\d{2}:\d{2}:\d{2})\n└─delegate {2}✓ child answer\n {2}└─✓ done {4}Look around · explorer · \d+\.\ds · 0 tok/m.exec(
         live(),
       )
     if (!match) return false
@@ -163,7 +163,7 @@ test("a sub-agent's end line stays with its call when that call is held behind a
   const text = all()
   expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
   expect(text).toMatch(
-    /^├ slow big\.log {2}✓ slow result +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n└ delegate {2}✓ child answer\n {2}└ ✓ done {4}Look around · explorer · \d+\.\ds · 0 tok$/m,
+    /^├─slow big\.log {2}✓ slow result +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n└─delegate {2}✓ child answer\n {2}└─✓ done {4}Look around · explorer · \d+\.\ds · 0 tok$/m,
   )
   expect(text.match(/✓ done {4}Look around ·/g)).toHaveLength(1)
   terminal.send("\x03")
@@ -190,7 +190,7 @@ test("parallel calls each keep their own sub-agents, matched by call id, not by 
   let firstReplyClock = ""
   await waitFor(() => {
     const match =
-      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s {2}(\d{2}:\d{2}:\d{2})\n│ └ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working First pass · explorer · \d+s · 0 tok\n[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Second pass · explorer · \d+s · 0 tok$/m.exec(
+      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s {2}(\d{2}:\d{2}:\d{2})\n│ └─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working First pass · explorer · \d+s · 0 tok\n[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Second pass · explorer · \d+s · 0 tok$/m.exec(
         live(),
       )
     if (!match) return false
@@ -201,7 +201,7 @@ test("parallel calls each keep their own sub-agents, matched by call id, not by 
   await idle()
   expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
   expect(all()).toMatch(
-    /^├ delegate {2}✓ one +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n│ └ ✓ done {4}First pass · explorer · \d+\.\ds · 0 tok\n└ delegate {2}✓ two\n {2}└ ✓ done {4}Second pass · explorer · \d+\.\ds · 0 tok$/m,
+    /^├─delegate {2}✓ one +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n│ └─✓ done {4}First pass · explorer · \d+\.\ds · 0 tok\n└─delegate {2}✓ two\n {2}└─✓ done {4}Second pass · explorer · \d+\.\ds · 0 tok$/m,
   )
   terminal.send("\x03")
   await exited
@@ -223,7 +223,7 @@ test("nested sub-agents sit one level deeper under their parent's row", async ()
   let firstReplyClock = ""
   await waitFor(() => {
     const match =
-      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s {2}(\d{2}:\d{2}:\d{2})\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Outer task · explorer · \d+s · 0 tok\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Inner check · explorer · \d+s · 0 tok\n/m.exec(
+      /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate +\d+s {2}(\d{2}:\d{2}:\d{2})\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Outer task · explorer · \d+s · 0 tok\n {4}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] delegate\n {4}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Inner check · explorer · \d+s · 0 tok\n/m.exec(
         live(),
       )
     if (!match) return false
@@ -234,7 +234,7 @@ test("nested sub-agents sit one level deeper under their parent's row", async ()
   await idle()
   expect(firstReplyClock).toMatch(/^\d{2}:\d{2}:\d{2}$/)
   expect(all()).toMatch(
-    /^└ delegate {2}✓ outer done · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ ✓ done {4}Outer task · explorer · \d+\.\ds · 0 tok\n {4}└ ✓ done {4}Inner check · explorer · \d+\.\ds · 0 tok$/m,
+    /^└─delegate {2}✓ outer done · \d+\.\ds +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└─✓ done {4}Outer task · explorer · \d+\.\ds · 0 tok\n {4}└─✓ done {4}Inner check · explorer · \d+\.\ds · 0 tok$/m,
   )
   terminal.send("\x03")
   await exited
@@ -273,7 +273,7 @@ test("after an interrupt, stopped and surviving sub-agents retain their final st
     "test",
   )
   terminal.send("go\r")
-  await waitFor(() => /└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Stop me · explorer · \d+s · 0 tok/.test(live()), "both running")
+  await waitFor(() => /└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Stop me · explorer · \d+s · 0 tok/.test(live()), "both running")
   terminal.send("\x1b[27u")
   // The one it stopped may not have ended yet when the turn does.
   await waitFor(() => /Interrupted · [12] sub-agents? still running · \/agents/.test(all()), "the interrupt")
@@ -284,7 +284,7 @@ test("after an interrupt, stopped and surviving sub-agents retain their final st
     () => /‖ stopped Stop me ·/.test(all()) && /✓ done {4}Keep going ·/.test(all()),
     "the stopped and completed rows rendered",
   )
-  expect(all()).toMatch(/└ ‖ stopped Stop me · explorer · \d+\.\ds · 0 tok/)
+  expect(all()).toMatch(/└─‖ stopped Stop me · explorer · \d+\.\ds · 0 tok/)
   expect(all().match(/‖ stopped Stop me ·/g)).toHaveLength(1)
   // The completed survivor stays attached to its tool call, without a duplicate row.
   expect(all().match(/✓ done {4}Keep going ·/g)).toHaveLength(1)
@@ -310,7 +310,7 @@ test("sub-agents that outlive their call stay attached and retain their complete
     tree: true,
     onWrite: (screen) => {
       firstReplyClock ||=
-        /^└ launch {2}✓ Started in the background +(\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}|\d{2}:\d{2}:\d{2})$/m.exec(
+        /^└─launch {2}✓ Started in the background +(\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}|\d{2}:\d{2}:\d{2})$/m.exec(
           screen.text,
         )?.[1] ?? ""
     },
@@ -348,10 +348,10 @@ test("sub-agents that outlive their call stay attached and retain their complete
   await idle()
   // The completed call keeps its still-working sub-agent in the retained transcript.
   expect(firstReplyClock).toMatch(/^(?:\d+(?:\.\d)?s · )?\d{2}:\d{2}:\d{2}$/)
-  expect(all()).toMatch(/^└ launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}$/m)
+  expect(all()).toMatch(/^└─launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}$/m)
   await waitFor(
     () =>
-      /^└ launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \d+s · 0 tok\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs\/app\.log\n/m.test(
+      /^└─launch {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \d+s · 0 tok\n {4}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs\/app\.log\n/m.test(
         live(),
       ),
     "background rows",
@@ -421,7 +421,7 @@ test("a compact spawn group shows as one line with its owner's status, not a row
   await idle()
   await waitFor(
     () =>
-      /^└ flow {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Explore · 0\/3 agents\n/m.test(
+      /^└─flow {2}✓ Started in the background +\d+(?:\.\d)?s · \d{2}:\d{2}:\d{2}\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Explore · 0\/3 agents\n/m.test(
         live(),
       ),
     "one line for the group",
@@ -429,7 +429,7 @@ test("a compact spawn group shows as one line with its owner's status, not a row
   expect(live()).not.toContain("Scan api")
   group!.setStatus("Verify · 2/3 agents")
   await waitFor(
-    () => /└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Verify · 2\/3 agents/.test(live()),
+    () => /└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Verify · 2\/3 agents/.test(live()),
     "the new status",
   )
   release()
@@ -484,12 +484,12 @@ for (const mode of ["fullscreen"] as const) {
       await s.shows("Started group")
       await waitFor(
         () =>
-          /^└ ([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]) in the background\n {2}└ \1 working workflow demo · 1 working · \S+ tok · Explore · 0\/1 agents$/m.test(
+          /^└─([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]) in the background\n {2}└─\1 working workflow demo · 1 working · \S+ tok · Explore · 0\/1 agents$/m.test(
             s.live(),
           ),
         "the background tree",
       )
-      expect(s.live().match(/^└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] in the background$/gm)).toHaveLength(1)
+      expect(s.live().match(/^└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] in the background$/gm)).toHaveLength(1)
       expect(s.live().match(/workflow demo/g)).toHaveLength(1)
       expect(s.live()).not.toContain("Scan api")
 
@@ -500,7 +500,7 @@ for (const mode of ["fullscreen"] as const) {
       await s.bus.flush()
       await waitFor(
         () =>
-          /^└ ✓ in the background\n {2}└ ✓ done {4}workflow demo · 1\/1 done · 0 tok · Explore · 0\/1 agents$/m.test(
+          /^└─✓ in the background\n {2}└─✓ done {4}workflow demo · 1\/1 done · 0 tok · Explore · 0\/1 agents$/m.test(
             s.live(),
           ),
         "the ended background tree",

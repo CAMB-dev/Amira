@@ -30,11 +30,11 @@ test("tool summaries use path and command tokens without changing their text", (
     const call = { name: "tool", args, result: textResult("done") }
     const rows = finishedToolLines(theme, undefined, call, "collapsed", 80)
     expect(rows[0]).toContain(style(summary))
-    expect(stripAnsi(rows[0]!)).toBe(`├ tool ${summary}  ✓ done`)
-    expect(rows[0]).toContain(theme.muted("├"))
+    expect(stripAnsi(rows[0]!)).toBe(`├─tool ${summary}  ✓ done`)
+    expect(rows[0]).toContain(theme.muted("├─"))
     expect(rows[0]).toContain(theme.fg2("tool"))
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toContain(theme.success("✓ done"))
+    expect(rows[0]).toContain(`${theme.success("✓")}${theme.muted(" done")}`)
     const rejected = finishedToolLines(theme, undefined, { ...call, rejected: "blocked" }, "collapsed", 80)
     expect(rejected[0]).toContain(theme.muted(summary))
     expect(rejected[0]).toContain(theme.muted("tool"))
@@ -53,7 +53,9 @@ test("tool summaries use path and command tokens without changing their text", (
     expect(failed).toHaveLength(1)
     expect(failed[0]).toContain(theme.error("✗ failed"))
     const expanded = finishedToolLines(theme, undefined, call, "full", 80)
-    expect(expanded[1]).toBe(`${theme.muted("│")} ${theme.success("✓ done")}${theme.muted("")}`)
+    expect(expanded[1]).toBe(
+      `${theme.muted("│")} ${theme.success("✓")}${theme.muted(" done")}${theme.muted("")}`,
+    )
     const running = runningToolLines(theme, undefined, { ...call, startedAt: 0 }, 1000, "⠋", 80)
     expect(running[0]).toContain(style(summary))
     expect(running[0]).toContain(theme.accent("⠋"))

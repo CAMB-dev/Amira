@@ -147,13 +147,14 @@ async function setup(steps: MockStep[], o: Options) {
   /** Semantic rows of the open rounded frame; raw geometry is covered by layout-grid.test. */
   const dialog = () => {
     const lines = screen.lines
-    const end = lines.findLastIndex((line) => /^╰─+╯$/.test(line.trimStart()))
+    // The bottom edge carries the status (model · mode) the composer had.
+    const end = lines.findLastIndex((line) => /^╰─.*─╯$/.test(line.trimStart()))
     if (end === -1) return []
     const start = lines.findLastIndex((line, i) => i < end && /^╭(?: |─ )/.test(line.trimStart()))
     if (start === -1) return []
     const left = lines[start]!.indexOf("╭")
     // The footer is an interior row; normalize only the intact frame and marker gutter.
-    expect(lines[end]!.slice(left)).toMatch(/^╰─+╯$/)
+    expect(lines[end]!.slice(left)).toMatch(/^╰─+(?: m1 · \w+ ─)?╯$/)
     return lines.slice(start, end).map((line, i) => {
       const row = line.slice(left)
       if (lines[start]!.includes("╭─ ")) {
@@ -305,7 +306,7 @@ for (const mode of MODES) {
       )
       expect(s.all()).toMatch(
         new RegExp(
-          `^└ Asked Which approach do you prefer\\? +${TIMESTAMP}\\n {2}✓ \\(own words\\) "both, 2 steps"$`,
+          `^└─Asked Which approach do you prefer\\? +${TIMESTAMP}\\n {2}✓ \\(own words\\) "both, 2 steps"$`,
           "m",
         ),
       )
@@ -379,9 +380,9 @@ for (const mode of MODES) {
       await s.shows("b")
       await s.idle()
       // The echo wraps like any line: the answer follows the question.
-      expect(s.all()).toMatch(new RegExp(`^└ Asked 你想… {2}${TIMESTAMP}\\n {2}✓ 修补$`, "m"))
+      expect(s.all()).toMatch(new RegExp(`^└─Asked 你想… {2}${TIMESTAMP}\\n {2}✓ 修补$`, "m"))
       expect(s.all()).toMatch(
-        new RegExp(`^└ Asked Whic… {2}${TIMESTAMP}\\n {2}✓ Rewrite \\(Recommended\\)$`, "m"),
+        new RegExp(`^└─Asked Whic… {2}${TIMESTAMP}\\n {2}✓ Rewrite \\(Recommended\\)$`, "m"),
       )
       s.terminal.send("\x03")
       await s.exited
@@ -434,7 +435,7 @@ for (const mode of MODES) {
       // Each call says who let it run.
       expect(s.all()).toMatch(
         new RegExp(
-          `^${mode === "fullscreen" ? "├" : "└"} wipe {2}✓ wiped · allowed by you +${TIMESTAMP}\\n└ wipe {2}✓ wiped · allowed · session rule$`,
+          `^${mode === "fullscreen" ? "├─" : "└─"}wipe {2}✓ wiped · allowed by you +${TIMESTAMP}\\n└─wipe {2}✓ wiped · allowed · session rule$`,
           "m",
         ),
       )
@@ -486,7 +487,7 @@ test(
     expect(s.toolResult("wipe")).toContain("the user said no: move them to the trash")
     expect(s.all()).toMatch(
       new RegExp(
-        `^└ wipe +${TIMESTAMP}\\n {2}⊘ Tool call not approved: the user said no: move them to\\n {2}the trash$`,
+        `^└─wipe +${TIMESTAMP}\\n {2}⊘ Tool call not approved: the user said no: move them to\\n {2}the trash$`,
         "m",
       ),
     )

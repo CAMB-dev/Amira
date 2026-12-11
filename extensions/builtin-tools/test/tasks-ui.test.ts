@@ -80,15 +80,19 @@ function fixture() {
 test("tasks panel combines jobs, monitors and active agents, folds and clips rows", () => {
   const { registry, session } = fixture()
   const panel = tasksPanel(registry, () => session)
-  const options = { width: 100, now: Date.now(), sessionId: "root", collapsed: false }
+  const options = { width: 120, now: Date.now(), sessionId: "root", collapsed: false }
   const rows = panel.render(options).map(rowText)
   expect(rows).toHaveLength(6)
-  expect(rows[0]).toBe("5 background tasks · 3 working · 1 idle · 1 paused · /tasks to see or stop")
-  // Badge, name and time columns line up across jobs, monitors and agents.
-  expect(rows[1]).toBe("working job1         · 0s · npm run dev · ready")
-  expect(rows[2]).toBe("working job2 monitor · 0s · Watch build · ready")
-  expect(rows[3]).toBe("working child        · 2s · Build the feature · Tests pass")
-  expect(rows[4]).toBe("idle    idle         · 2s · Build the feature · Tests pass")
+  expect(rows[0]).toBe("Tasks · 5 tasks · 3 working · 1 idle · 1 paused · /tasks to see or stop")
+  // Badge, readable label, elapsed time, task id, and latest output line up cleanly.
+  expect(rows[1]).toBe("working  npm run dev        0s  job1          ready")
+  expect(rows[2]).toBe("working  Watch build        0s  job2 monitor  ready")
+  expect(rows[3]).toBe("working  Build the feature  2s  child         Tests pass")
+  expect(rows[4]).toBe("idle     Build the feature  2s  idle          Tests pass")
+  // Below about 120 terminal columns the id gives way first.
+  const narrow = panel.render({ ...options, width: 100 }).map(rowText)
+  expect(narrow[1]).toBe("working  npm run dev        0s  ready")
+  expect(narrow[3]).toBe("working  Build the feature  2s  Tests pass")
   expect(panel.render({ ...options, collapsed: true })).toHaveLength(1)
 })
 
@@ -96,7 +100,7 @@ test("tasks panel rows use the host badge, separator and cut marker", () => {
   const { registry, session } = fixture()
   const badges: string[] = []
   const rows = tasksPanel(registry, () => session).render({
-    width: 40,
+    width: 64,
     now: Date.now(),
     sessionId: "root",
     collapsed: false,
@@ -108,7 +112,7 @@ test("tasks panel rows use the host badge, separator and cut marker", () => {
   })
   expect(rows[0]).toEqual({
     kind: "muted",
-    text: "5 background tasks . 3 working . 1 idle . 1 paused . /tasks to see or stop",
+    text: "Tasks . 5 tasks . 3 working . 1 idle . 1 paused . /tasks to see or stop",
   })
   expect(badges).toEqual([
     "working padded",
@@ -121,9 +125,72 @@ test("tasks panel rows use the host badge, separator and cut marker", () => {
   expect(job.kind).toBe("segments")
   if (job.kind !== "segments") return
   expect(job.parts[0]).toEqual({ kind: "accent", text: "* working" })
-  expect(job.parts[1]).toEqual({ kind: "muted", text: " job1         . " })
-  // The label gives up half of what is left to the last output line, cut with the host marker.
-  expect(rowText(rows[3]!)).toBe("* working child        . 2s . Build... . Tests pass")
+  // The label keeps its full length while the row has room; the output takes the rest.
+  expect(job.parts[1]).toEqual({ kind: "text", text: "  npm run dev      " })
+  expect(rowText(rows[3]!)).toContain("Build the feature")
+  expect(rowText(rows[3]!)).toContain("Tests pass")
+  // Short of room, the output goes first, then the label is cut with the host's marker
+  // while the elapsed time stays.
+  const tight = tasksPanel(registry, () => session).render({
+    width: 20,
+    now: Date.now(),
+    sessionId: "root",
+    collapsed: false,
+    glyphs: { separator: ".", more: "..." },
+  })
+  expect(rowText(tight[3]!)).toBe("⠋ Build the f...  2s")
+
+  // Compact sidebar width omits the long id and asks for symbol-only badges.
+  const compactBadges: string[] = []
+  const compactRows = tasksPanel(registry, () => session).render({
+    width: 38,
+    now: Date.now(),
+    sessionId: "root",
+    collapsed: false,
+    statusBadge: (state, options) => {
+      compactBadges.push(`${state}:${options?.label ?? "default"}`)
+      return [{ kind: "accent", text: "*" }]
+    },
+  })
+  expect(compactBadges[0]).toBe("working:")
+  expect(rowText(compactRows[1]!)).not.toContain("job1")
+  expect(rowText(compactRows[1]!)).toContain("npm run dev")
+})
+
+test("the word badge never cuts the label short, and the clock does not change the choice", () => {
+  const registry = new JobRegistry({
+    start(_spec, emit) {
+      emit({ type: "spawned", pid: 7, contained: true })
+      return { stop: () => emit({ type: "exit", code: null, signal: null }) }
+    },
+  })
+  const job = registry.start({
+    command: "x",
+    meta: { description: "Inspect delayed status fixture" },
+    argv: [],
+    cwd: "/work",
+  })
+  const panel = tasksPanel(registry)
+  const at = (width: number, ms: number) =>
+    rowText(
+      panel.render({
+        width,
+        now: (job.startedAt ?? Date.now()) + ms,
+        sessionId: "root",
+        collapsed: false,
+        statusBadge: (state, options) => [
+          { kind: "accent", text: options?.pad ? `* ${state.padEnd(7)}` : `*${options?.label ?? ""}` },
+        ],
+      })[1]!,
+    )
+  // A float card's row: the whole label fits only beside the bare symbol, at 2s and at 1m 20s.
+  expect(at(40, 2000)).toBe("* Inspect delayed status fixture  2s")
+  expect(at(40, 80_000)).toBe("* Inspect delayed status fixture  1m 20s")
+  // With room for the whole label beside it, the word shows, also as the time grows.
+  expect(at(60, 2000)).toMatch(/^\* working {2}Inspect delayed status fixture {2}2s$/)
+  expect(at(60, 80_000)).toMatch(/^\* working {2}Inspect delayed status fixture {2}1m 20s$/)
+  // Just past the room with a short time: the time's reserve keeps the symbol.
+  expect(at(47, 2000)).toMatch(/^\* Inspect delayed status fixture +2s$/)
 })
 
 test("/tasks lists, opens existing views, and prints output when a view is unavailable", async () => {
@@ -264,9 +331,9 @@ test("/tasks shows idle and paused states without counting them as running, and 
       collapsed: false,
     })
     .map(rowText)
-  expect(rows[0]).toBe("5 background tasks · 3 working · 1 idle · 1 paused · /tasks to see or stop")
-  expect(rows.join("\n")).toContain("idle    idle         · 2s")
-  expect(rows.join("\n")).toContain("paused  paused       · 2s")
+  expect(rows[0]).toBe("Tasks · 5 tasks · 3 working · 1 idle · 1 paused · /tasks to see or stop")
+  expect(rows.join("\n")).toContain("idle     Build the feature  2s  idle")
+  expect(rows.join("\n")).toContain("paused   Build the feature  2s  paused")
   expect(command.args!.complete!("view ", f.ctx)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ value: "view idle" }),
@@ -321,7 +388,7 @@ test("/tasks keeps idle and paused agents visible with no running work", async (
       collapsed: false,
     })
     .map(rowText)
-  expect(rows[0]).toBe("2 background tasks · 1 idle · 1 paused · /tasks to see or stop")
+  expect(rows[0]).toBe("Tasks · 2 tasks · 1 idle · 1 paused · /tasks to see or stop")
   expect(rows.join("\n")).not.toContain("working")
   await tasksCommand(f.registry).run("stop idle", f.ctx)
   expect(f.output.at(-1)).toBe("Stopped idle.")
@@ -364,8 +431,10 @@ test("/tasks stops each kind, stops all, handles missing refs and hides at zero"
 test("unified tasks panel, folding, job/agent views and stop-all", async () => {
   const f = fixture()
   const app = await setup([], {
-    cols: 110,
+    // Wide enough for task ids (about 120 columns), docked so the rows are full width.
+    cols: 130,
     rows: 35,
+    settings: { panelLayout: "dock" },
     control: f.session,
     extensions: [
       (api) => {
@@ -377,23 +446,33 @@ test("unified tasks panel, folding, job/agent views and stop-all", async () => {
   try {
     app.host.setSessionControl(f.session, () => app.agent)
     app.bus.emit("ui.render", {}, { sessionId: app.agent.sessionId })
-    await waitFor(() => app.live().includes("5 background tasks · 3 working"), "combined panel")
-    expect(app.live()).toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working job2 monitor · +0s · Watch build/)
-    expect(app.live()).toMatch(/working child +· 2s/)
-    expect(app.live()).toMatch(/○ idle +idle +· 2s/)
-    expect(app.live()).toMatch(/‖ paused +paused +· 2s/)
-    app.bus.emit(
-      "message.delta",
-      { kind: "text", text: "Streaming progress" },
-      { sessionId: "child", parentSessionId: app.agent.sessionId },
-    )
+    await waitFor(() => app.live().includes("Tasks · 5 tasks · 3 working"), "combined panel")
+    expect(app.live()).toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working {2}Watch build +0s {2}job2 monitor/)
+    expect(app.live()).toMatch(/working {2}Build the feature +2s {2}child/)
+    expect(app.live()).toMatch(/○ idle +Build the feature +2s {2}idle/)
+    expect(app.live()).toMatch(/‖ paused +Build the feature +2s {2}paused/)
+    // Only a complete line shows: the one still streaming waits for its line break.
+    const delta = (text: string) =>
+      app.bus.emit(
+        "message.delta",
+        { kind: "text", text },
+        { sessionId: "child", parentSessionId: app.agent.sessionId },
+      )
+    delta("Streaming prog")
+    await Bun.sleep(50)
+    app.bus.emit("ui.render", {}, { sessionId: app.agent.sessionId })
+    await Bun.sleep(50)
+    expect(app.live()).not.toContain("Streaming prog")
+    delta("ress\nnext")
     await waitFor(() => app.live().includes("Streaming progress"), "streaming agent preview")
+    expect(app.live()).not.toContain("Streaming progress next")
     app.terminal.send("\x14")
     await waitFor(() => !app.live().includes("job2 monitor"), "folded panel")
-    expect(app.live()).toContain("5 background tasks · 3 working")
+    // Folded to one summary line: the counts as status symbols.
+    expect(app.live()).toMatch(/▸ Tasks [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]3 ‖1 ○1 +ctrl\+t expand/)
     app.terminal.send("/tasks\r")
     await waitFor(
-      () => app.live().includes("Background tasks") && app.live().includes("job2 monitor · 0s · Watch build"),
+      () => app.live().includes("Background tasks") && /job2 monitor · \d+s · Watch build/.test(app.live()),
       "combined picker",
     )
     app.terminal.send("\x1b[B\r")
@@ -417,7 +496,7 @@ test("unified tasks panel, folding, job/agent views and stop-all", async () => {
     await waitFor(() => !app.live().includes("Implement it"), "closed paused agent view")
     app.terminal.send("/tasks stop all\r")
     await app.shows("Stopped 5 background tasks.")
-    await waitFor(() => !app.live().includes("5 background tasks · 3 working"), "hidden tasks panel")
+    await waitFor(() => !app.live().includes("Tasks · 5 tasks · 3 working"), "hidden tasks panel")
     expect(f.registry.running()).toHaveLength(0)
     expect(f.stopped).toEqual(["child", "idle", "paused"])
     expect(app.screen.altSwitches).toEqual([true])

@@ -259,6 +259,10 @@ export interface PackageSettings {
   untrustedProjects?: string[]
 }
 
+export type TuiPanelLayout = "auto" | "float" | "dock" | "tabbed" | "sidebar"
+
+export type TuiPanelStyle = "frame" | "collapsed"
+
 export interface TuiSettings {
   /** @deprecated Ignored: the UI always runs fullscreen. "inline" shows a removal notice. */
   mode?: "fullscreen" | "inline"
@@ -322,6 +326,24 @@ export interface TuiSettings {
    * (the tool output level "summary"; "full" shows all). 0 shows none. See DEFAULT_SHELL_OUTPUT_LINES.
    */
   shellOutputLines?: number
+  /**
+   * Where live panels (background tasks, todo, swarm, workflow) render:
+   * - "float": a card at the bottom right just above the input on wide terminals (>=120 cols),
+   *   shown only over blank transcript rows; otherwise (and when narrow) as "dock"
+   * - "dock": one rounded hairline card above the input
+   * - "tabbed": one panel at a time in a height-capped card above the input, with tabs
+   * - "sidebar": a full-height right column on wide terminals (>=120 cols) when the panels have
+   *   at least 6 rows; otherwise as "dock"
+   * - "auto": "float" on wide terminals (>=120 cols), "tabbed" when narrow
+   * See DEFAULT_TUI_PANEL_LAYOUT.
+   */
+  panelLayout?: TuiPanelLayout
+  /**
+   * How live panels show: "frame" draws them in full; "collapsed" folds them to one summary line
+   * (`Todo 2/5 · Tasks 1`) until the fold key (`panels.toggle`, Ctrl+T by default) unfolds them.
+   * See DEFAULT_TUI_PANEL_STYLE.
+   */
+  panelStyle?: TuiPanelStyle
 }
 
 export type WebSearchBackend = "exa" | "brave" | "tavily" | "searxng"

@@ -204,9 +204,9 @@ test("a long body starts at its top unless the view follows its end; the body sc
   top.terminal.send("/progress\r")
   await waitFor(() => top.view().includes("read the diff"), "the top")
   expect(top.screen.lines[2]).toBe("read the diff")
-  expect(top.screen.lines.at(-1)).toMatch(/^ {2}1–5 of 42 · /)
+  expect(top.screen.lines.at(-1)).toMatch(/^ {2}1–6 of 42 · /)
   top.terminal.send("\x1b[B")
-  await waitFor(() => top.screen.lines.at(-1)!.startsWith("  2–6 of 42"), "scrolled a row")
+  await waitFor(() => top.screen.lines.at(-1)!.startsWith("  2–7 of 42"), "scrolled a row")
   // Ctrl+C leaves the view, not Amira.
   top.terminal.send("\x03")
   await waitFor(() => top.view().includes("│ › Message Amira"), "closed")
@@ -309,8 +309,8 @@ test("a key can ask to confirm first: y goes ahead, any other key does not", asy
   await waitFor(() => s.view().includes("check the tests"), "the view")
   s.terminal.send("x")
   const question = "  Stop the run? y stops it · any other key keeps it running"
-  await waitFor(() => s.screen.lines.at(-6) === question, "the question")
-  expect(s.screen.lines.slice(-6, -4)).toEqual([question, `╭${"─".repeat(78)}╮`])
+  await waitFor(() => s.screen.lines.at(-5) === question, "the question")
+  expect(s.screen.lines.slice(-5, -3)).toEqual([question, `╭${"─".repeat(78)}╮`])
   // Any other key keeps it running, and is used up: "q" does not close the view.
   s.terminal.send("q")
   await waitFor(() => answers.length === 1, "no")
@@ -730,12 +730,12 @@ test("renderTools groups only consecutive exploration and preserves exact host s
     expect(text.join("\n")).not.toContain("✓ +1")
     expect(rows.some((row) => row.includes(theme.error("✗ missing")))).toBe(true)
     if (level === "full") {
-      expect(text.filter((row) => row === "├ read a.ts")).toHaveLength(2)
+      expect(text.filter((row) => row === "├─read a.ts")).toHaveLength(2)
       expect(text.join("\n")).not.toContain("▸")
       expect(text.filter((row) => row.trim().endsWith("second"))).toHaveLength(2)
     } else {
-      expect(text[0]).toBe("├ Read 2 files  ▸")
-      expect(text.at(-1)).toBe("└ Listed 2 directories  ▸")
+      expect(text[0]).toBe("├─Read 2 files  ▸")
+      expect(text.at(-1)).toBe("└─Listed 2 directories  ▸")
       expect(rows[2]).toContain(theme.muted("▸"))
     }
     if (level !== "collapsed") {
@@ -754,8 +754,8 @@ test("renderTool in an open view uses the registry passed by the app", async () 
     },
   })
   s.terminal.send("/progress\r")
-  await waitFor(() => s.view().includes("├ test from registry  ✓ presented result"), "the presenter")
-  expect(s.view()).toContain("├ test from registry  ✓ presented result")
+  await waitFor(() => s.view().includes("├─test from registry  ✓ presented result"), "the presenter")
+  expect(s.view()).toContain("├─test from registry  ✓ presented result")
   s.terminal.send(ESC)
   await waitFor(() => s.view().includes("│ › Message Amira"), "closed")
   s.terminal.send("\x03")
@@ -882,7 +882,7 @@ test("transcript helpers share main reply/tool styles, closing rails and running
   const ctx = { ...renderContext, theme: defaultTheme, color: true }
   const rows = viewer.render(80, ctx)
   expect(rows[2]).toContain(defaultTheme.path("a.ts"))
-  expect(stripAnsi(rows[2]!)).toBe("└ read a.ts  ✓ done")
+  expect(stripAnsi(rows[2]!)).toBe("└─read a.ts  ✓ done")
   expect(rows[4]).toBe(`  ${defaultTheme.strong!("Now waiting.")}`)
   expect(rows.slice(5, 8).map(stripAnsi)).toEqual(["", "  ───", ""])
   expect(stripAnsi(rows[8]!)).toMatch(/^⠋ wait +1s$/)

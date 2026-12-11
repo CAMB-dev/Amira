@@ -117,7 +117,8 @@ for (const cols of [60, 90, 100]) {
           expect(top).toBeGreaterThanOrEqual(0)
           expect(app.screen.lines[top + 1]).toContain("│ › 1  first")
           expect(app.screen.lines[top + 2]).toContain("enter choose")
-          expect(app.screen.lines[top + 3]).toMatch(/╰─+╯/)
+          // The status rides in the dialog's bottom border.
+          expect(app.screen.lines[top + 3]).toMatch(/╰─+ m1 · auto ─╯/)
           expect(app.live()).not.toContain("Provider")
           app.terminal.send("\x1b[B")
           await waitFor(() => app.live().includes("│ › 2  second"), "second selected")
@@ -151,10 +152,9 @@ for (const cols of [60, 90, 100]) {
             expect(row[left]).toBe("│")
             expect(row[right]).toBe("│")
           }
-          expect(rows[bottom]).toMatch(/╰─+╯/)
-          expect(rows[bottom + 1]).toContain("m1 · auto")
-          expect(rows[bottom + 2]).toContain("ctrl+o detail")
-          expect(rows[bottom + 2]).toContain("shift+tab mode")
+          expect(rows[bottom]).toMatch(/╰─+ m1 · auto ─╯/)
+          expect(rows[bottom + 1]).toContain("ctrl+o detail")
+          expect(rows[bottom + 1]).toContain("shift+tab mode")
           expect(rows.slice(top, bottom + 1).join("\n")).toMatch(/↑ \d+ rows?/)
           expect(app.screen.y).toBeGreaterThan(top)
           expect(app.screen.y).toBeLessThan(bottom)

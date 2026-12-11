@@ -47,11 +47,17 @@ function applyEditableToLive(
   previewingTheme: boolean,
   deps: Pick<SettingsCommandDeps, "themes" | "termStatus" | "requestRender" | "redraw">,
 ): void {
-  const layoutChanged = target.margin !== next.margin || target.marginRows !== next.marginRows
+  const layoutChanged =
+    target.margin !== next.margin ||
+    target.marginRows !== next.marginRows ||
+    target.panelLayout !== next.panelLayout ||
+    target.panelStyle !== next.panelStyle
   const shimmer = shimmerEffectFromChoice(next.shimmer, originalShimmer)
   Object.assign(target, {
     margin: next.margin,
     marginRows: next.marginRows,
+    panelLayout: next.panelLayout,
+    panelStyle: next.panelStyle,
     shellOutputLines: next.shellOutputLines,
     theme: next.theme,
     themeVariant: next.themeVariant,
@@ -110,7 +116,7 @@ export function settingsCommand(deps: SettingsCommandDeps): CommandDefinition {
     name: "settings",
     description: "Open fullscreen tabbed settings with live Layout & Theme previews",
     args: {
-      hint: "[layout | theme | behavior | alerts | preview | margin <0-12> | marginRows <0-2> | reset]",
+      hint: "[layout | theme | behavior | alerts | preview | margin <0-12> | marginRows <0-2> | panelLayout <value> | panelStyle <value> | reset]",
       complete: () => [
         { value: "layout", description: "open Layout & Display tab" },
         { value: "theme", description: "open Theme & Appearance tab" },
@@ -119,6 +125,11 @@ export function settingsCommand(deps: SettingsCommandDeps): CommandDefinition {
         { value: "preview", description: "open translucent live Layout preview over chat" },
         { value: "margin", description: "set side margin in cells (0–12)" },
         { value: "marginRows", description: "set top/bottom margin in rows (0–2)" },
+        {
+          value: "panelLayout",
+          description: "set where live panels sit: auto, float, dock, tabbed, sidebar",
+        },
+        { value: "panelStyle", description: "set how live panels show: frame or collapsed" },
         { value: "reset", description: "reset TUI settings to defaults" },
       ],
     },
@@ -209,8 +220,28 @@ async function runDirect(parts: string[], ctx: CommandContext, deps: SettingsCom
     ctx.print(summarizePatch({ [sub]: parsed }))
     return
   }
+  if (sub === "panelLayout" || sub === "panelStyle") {
+    const field = SETTINGS_FIELDS.find((f) => f.key === sub)
+    const values =
+      field?.kind === "choice" && Array.isArray(field.options)
+        ? field.options.map((o) => String(o.value))
+        : []
+    if (rawValue === undefined) {
+      ctx.print(`${sub}: ${current[sub]} (${values.join(", ")})`)
+      return
+    }
+    if (!values.includes(rawValue)) {
+      ctx.print(`${sub} must be one of: ${values.join(", ")}.`, "error")
+      return
+    }
+    const next = { ...current, [sub]: rawValue }
+    applyEditableToLive(deps.settings, next, runtimeTheme.shimmer, false, deps)
+    await deps.saveTuiSettings?.({ [sub]: rawValue })
+    ctx.print(summarizePatch({ [sub]: rawValue }))
+    return
+  }
   ctx.print(
-    "Usage: /settings [layout | theme | behavior | alerts | preview | margin <0-12> | marginRows <0-2> | reset]",
+    "Usage: /settings [layout | theme | behavior | alerts | preview | margin <0-12> | marginRows <0-2> | panelLayout <value> | panelStyle <value> | reset]",
     "warning",
   )
 }

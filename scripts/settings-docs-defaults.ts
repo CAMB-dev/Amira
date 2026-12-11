@@ -80,6 +80,8 @@ export const settingsDefaults = {
   "tui.reflow": d.DEFAULT_TUI_REFLOW,
   "tui.submitWhileWorking": d.DEFAULT_TUI_SUBMIT_WHILE_WORKING,
   "tui.images": d.DEFAULT_TUI_IMAGES,
+  "tui.panelLayout": d.DEFAULT_TUI_PANEL_LAYOUT,
+  "tui.panelStyle": d.DEFAULT_TUI_PANEL_STYLE,
   "tui.shellOutputLines": d.DEFAULT_SHELL_OUTPUT_LINES,
   "mcpServers.<name>.args": d.DEFAULT_MCP_ARGS,
   "mcpServers.<name>.disabled": d.DEFAULT_MCP_DISABLED,

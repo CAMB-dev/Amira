@@ -26,8 +26,8 @@ for (const variant of ["dark", "light"] as const) {
       "summary",
       80,
     )
-    expect(rows[0]).toContain(theme.muted("├"))
-    expect(rows[0]).not.toContain(theme.dim("├"))
+    expect(rows[0]).toContain(theme.muted("├─"))
+    expect(rows[0]).not.toContain(theme.dim("├─"))
     const running = runningToolLines(
       theme,
       undefined,
@@ -37,25 +37,25 @@ for (const variant of ["dark", "light"] as const) {
       80,
     )
     expect(running[0]).not.toContain("├")
-    expect(running[1]).toBe(`${theme.muted("│")} ${theme.muted("live")}`)
+    expect(running[1]).toBe(`${theme.muted("│")}   ${theme.muted("live")}`)
     const children = subagentRows(sub, 6000, 80, theme, false)
-    expect(children[0]).toContain(theme.muted("├"))
+    expect(children[0]).toContain(theme.muted("├─"))
   })
 }
 
 test("sub-agent trees put the spinner after each running arm and status before finished titles", () => {
   const rows = treeRows([{ ...sub, id: "child", parent: "main" }], 6000, 80, defaultTheme)
   expect(rows.map(stripAnsi)[0]).toMatch(
-    /^└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working List and summarise files · explorer · 6s · 31k tok$/,
+    /^└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working List and summarise files · explorer · 6s · 31k tok$/,
   )
-  expect(rows.map(stripAnsi)[1]).toMatch(/^ {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] bash cd src && ls$/)
+  expect(rows.map(stripAnsi)[1]).toMatch(/^ {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] bash cd src && ls$/)
   const end = { status: "done" as const, durationMs: 6000, tokens: 31_000 }
   expect(stripAnsi(subagentEndLine(sub, end, 100, defaultTheme))).toBe(
-    "└ ✓ done    List and summarise files · explorer · 6.0s · 31k tok",
+    "└─✓ done    List and summarise files · explorer · 6.0s · 31k tok",
   )
   expect(
     stripAnsi(subagentEndLine(sub, { ...end, status: "error", error: "failed" }, 100, defaultTheme)),
-  ).toStartWith("└ ✗ failed  List")
+  ).toStartWith("└─✗ failed  List")
   const notice = userLines(
     defaultTheme,
     {

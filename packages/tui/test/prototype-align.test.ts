@@ -155,7 +155,6 @@ test(
           {
             label: "responding",
             spinner: "⠋",
-            stepMs: 4100,
             turnMs: 80000,
             tokens: 12400,
             rate: 186,
@@ -216,12 +215,12 @@ test(
       )
       view.render()
       const frame = screen.lines.join("\n")
-      expect(frame).toContain("├ Read 3 files · Searched 2 patterns  ▸")
+      expect(frame).toContain("├─Read 3 files · Searched 2 patterns  ▸")
       expect(frame).toContain("Edited packages/tui/src/status-bar.ts")
       expect(frame).toContain("Ran bun test packages/tui  ✓ 412 pass · 3.1s")
       expect(frame).toContain("  Status bar layout")
       expect(frame).toContain("⠋ Running git diff --stat")
-      expect(frame).toContain("│  1 file changed, 12 insertions(+), 3 deletions(-)")
+      expect(frame).toContain("│    1 file changed, 12 insertions(+), 3 deletions(-)")
       expect(frame).toMatch(/∴ Thought for 4\.2s +8:19:00 PM/m)
       expect(frame.split("\n").filter((row) => row.includes("8:19:00 PM"))).toHaveLength(2)
       expect(frame).toContain("shift+tab mode  ·  esc stop  ·  ctrl+o detail  ·  ? keys")
@@ -260,8 +259,7 @@ for (const mode of ["fullscreen"] as const) {
       expect(s.live()).not.toContain("999 tok/s")
       const rows = s.live().split("\n")
       const border = rows.findIndex((row) => row.startsWith("╰"))
-      expect(rows[border]).toBe(`╰${"─".repeat(118)}╯`)
-      expect(rows[border + 1]).toBe(`${" ".repeat(111)}m1 · auto`)
+      expect(rows[border]).toBe(`╰${"─".repeat(106)} m1 · auto ─╯`)
     } finally {
       await closeImageApp(s)
     }

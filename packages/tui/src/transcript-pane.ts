@@ -56,6 +56,9 @@ interface Position {
   offset: number
 }
 
+/** A saved scroll position of the pane (see TranscriptPane.viewState). */
+export type PaneViewState = { following: boolean; unseen: boolean; anchor?: Position; top?: Position }
+
 /**
  * A cell of the transcript's text: column `col` of a block's line (`line` -1 is the gap row
  * before it). Infinity as `col` is the end of the line.
@@ -208,6 +211,11 @@ export class TranscriptPane {
     this.finder.invalidate()
   }
 
+  /** The block row drawn at row `i` of the last frame's viewport; none for padding and chrome. */
+  rowAt(i: number): PaneRow | undefined {
+    return i < this.overlayRows ? undefined : this.layout[i - this.padding]
+  }
+
   /** A block's lines at the env's width. */
   lines(block: Block, env: BlockEnv): string[] {
     return this.draw(block, env).lines
@@ -337,6 +345,18 @@ export class TranscriptPane {
   }
 
   // --- scrolling
+
+  /**
+   * Where the view is. render() moves it (a scrolled view too short for the height follows the
+   * end), so a trial render at another height restores it after.
+   */
+  viewState(): PaneViewState {
+    return { following: this.following, unseen: this.unseen, anchor: this.anchor, top: this.top }
+  }
+
+  restoreView(state: PaneViewState): void {
+    ;({ following: this.following, unseen: this.unseen, anchor: this.anchor, top: this.top } = state)
+  }
 
   /** Scrolls by `rows` (negative is up). Reaching the end follows it again. */
   scrollBy(rows: number): void {

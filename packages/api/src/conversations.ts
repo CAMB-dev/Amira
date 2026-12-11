@@ -79,7 +79,7 @@ export interface OwnedConversationSnapshot {
 /**
  * Owner identity and lifetime are supplied by the host, not by the extension.
  * The public conversation interfaces, api.conversations capability and ToolSession.restricted
- * require a maintainer API_VERSION bump before release; the version file is not changed here.
+ * shipped in API_VERSION 0.1.73.
  */
 export interface OwnedConversations {
   /**

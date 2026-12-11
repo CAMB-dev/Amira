@@ -39,6 +39,9 @@ export type PopupAction =
   /** Run this command (or skill) line (Enter). */
   | { type: "run"; line: string }
 
+/** The widest the command name column gets, so a long signature does not crowd out descriptions. */
+export const COMMAND_COLUMN = 28
+
 /** One line of text that starts with the sigil: the only input the popup opens for. */
 const isInputFor = (sigil: PopupSigil, text: string) =>
   text.startsWith(sigil) && /^.\S*(?:[ \t][^\n]*)?$/.test(text)
@@ -158,7 +161,7 @@ export class CommandPopup implements Component {
     }
     if (this.keys.is(e, "popup.up") || this.keys.is(e, "popup.down")) {
       const up = this.keys.is(e, "popup.up")
-      // Nothing marked yet (a bare sigil): ↓ marks the first row, ↑ the last.
+      // Nothing marked yet (a bare "$"): ↓ marks the first row, ↑ the last.
       if (this.#pickedNothing(r)) this.#selected = up ? n - 1 : 0
       else this.#selected = (this.#selected + (up ? -1 : 1) + n) % n
       this.#navigated = true
@@ -171,8 +174,9 @@ export class CommandPopup implements Component {
     }
     if (!this.keys.is(e, "popup.accept")) return undefined
     if (!r.command) {
-      // A bare "/" names nothing yet; Enter only runs a command once one is picked or typed.
-      if (this.#pickedNothing(r)) return { type: "handled" }
+      // A bare sigil names nothing yet; Enter only runs a command or skill once one is picked or
+      // a letter typed. A bare "/" still marks its first row, for ↓ and Tab to start from.
+      if (this.#bare(r)) return { type: "handled" }
       // Text that is not the start of the skill's name, case included, is prose ("$HOME" next
       // to home-assistant): the editor sends it. The list still ranks without case.
       if (sigil === "$" && !this.#navigated && !chosen.startsWith(r.text.slice(1))) return undefined
@@ -227,14 +231,22 @@ export class CommandPopup implements Component {
     return (this.#shown?.candidates.length ?? 0) > 0
   }
 
-  /** Whether pressing accept now will actually run a command or skill (false on bare sigil). */
+  /** Whether pressing accept now will actually run a command or skill (false on a bare "/" or "$"). */
   get canAccept(): boolean {
-    return this.hasCandidates && !(this.#shown && this.#pickedNothing(this.#shown))
+    return this.hasCandidates && !(this.#shown && this.#bare(this.#shown))
   }
 
-  /** A bare sigil with nothing picked yet: no candidate is chosen. */
-  #pickedNothing(r: Result): boolean {
+  /** Nothing typed after the sigil and nothing picked: Enter does nothing. */
+  #bare(r: Result): boolean {
     return !r.command && r.text === this.sigil && !this.#navigated
+  }
+
+  /**
+   * A bare "$" with nothing picked yet: no candidate is chosen, since text after a "$" is often
+   * prose. A bare "/" preselects its first command, as the list it opens is only commands.
+   */
+  #pickedNothing(r: Result): boolean {
+    return this.sigil === "$" && !r.command && r.text === this.sigil && !this.#navigated
   }
 
   render(width: number, ctx: RenderContext, maxRows = Number.POSITIVE_INFINITY): string[] {
@@ -287,14 +299,24 @@ export class CommandPopup implements Component {
       label: label(c),
       ...(c.description ? { description: c.description } : {}),
     }))
-    // A bare sigil names nothing yet: no row is marked until one is picked, as Enter does nothing.
+    // A bare "$" names nothing yet: no row is marked until one is picked, as Enter does nothing.
     const selected = this.#pickedNothing(r) ? -1 : this.#selected
     if (!theme) return rows.map((row) => row.label)
-    return pickerRows(rows, selected, width, theme, maxRows, (index, y) => {
-      if (r !== this.#current) return
-      const id = `${r.command ?? ""}:${r.candidates[index]!.value}`
-      this.#mouseRows.set(id, index)
-      this.#hits.add(id, { x: 0, y, width, height: 1 })
-    })
+    // Command names are capped so their descriptions stay readable; argument values are not.
+    const labelMax = r.command ? undefined : COMMAND_COLUMN
+    return pickerRows(
+      rows,
+      selected,
+      width,
+      theme,
+      maxRows,
+      (index, y) => {
+        if (r !== this.#current) return
+        const id = `${r.command ?? ""}:${r.candidates[index]!.value}`
+        this.#mouseRows.set(id, index)
+        this.#hits.add(id, { x: 0, y, width, height: 1 })
+      },
+      labelMax,
+    )
   }
 }

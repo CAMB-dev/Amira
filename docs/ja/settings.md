@@ -330,6 +330,8 @@ Amira に組み込みのプロバイダーはありません。各エントリ�
 | `tui.submitWhileWorking` | `"steer" \| "queue"` | `"steer"` | ターンの実行中に Enter を押したときの動作です。`"steer"` は実行中のターンにメッセージを送り、`"queue"` はターンの終了後に送ります。キュー用のキーはもう一方の動作を行います。 |  |
 | `tui.images` | `"auto" \| "on" \| "off"` | `"auto"` | `images` 拡張機能で返信内の画像を表示します。`"auto"` は端末が対応する場合、`"on"` は常に表示し、`"off"` は表示しません。 |  |
 | `tui.shellOutputLines` | `number` | `3` | 成功したシェルコマンドの下に表示する、出力の末尾の行数です。`0` では表示しません。 |  |
+| `tui.panelLayout` | `"auto" \| "float" \| "dock" \| "tabbed" \| "sidebar"` | `"auto"` | ライブパネル（バックグラウンドタスク、TODO、Swarm、Workflow）の配置です。`"float"` は広い端末（`>=120` 列）で入力欄の右上にカードを置き、会話記録の空白行の上にだけ表示します。重なる場合は `"dock"` になります。`"dock"` は入力欄の上に 1 つの細枠カードで積み上げます。`"tabbed"` は高さ上限付きのカードにパネルを 1 つずつ表示し、パネルごとにタブを付けます（`alt+t` で次へ）。`"sidebar"` は広い端末でパネルが 6 行以上あるとき右側に全高の列を設け、それ以外は `"dock"` になります。`"auto"` は広い端末で `"float"`、狭い端末で `"tabbed"` を使います。 |  |
+| `tui.panelStyle` | `"frame" \| "collapsed"` | `"frame"` | ライブパネルの表示方法です。`"frame"` は細枠で全体を表示し、`"collapsed"` は 1 行の要約（`▸ Todo 2/5 · Tasks ⠋1`）に折りたたみ、折りたたみキー（`panels.toggle`、既定は `ctrl+t`）で同じ位置に展開します。 |  |
 
 ## サブエージェント
 

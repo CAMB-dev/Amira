@@ -1,5 +1,5 @@
 import { type CommandDefinition, clip, plural } from "@amira/api"
-import { oneLine } from "./command-utils.ts"
+import { oneLine, sourceLabels } from "./command-utils.ts"
 import { table } from "./format.ts"
 
 export function helpCommand(): CommandDefinition {
@@ -33,23 +33,33 @@ export function helpCommand(): CommandDefinition {
       const sources = [...new Set(all.map((c) => (builtIn(c.source) ? "" : c.source)))].sort(
         (a, b) => Number(b === "") - Number(a === ""),
       )
+      // The TUI lays /help out in a card that wraps descriptions and puts each usage on a row of
+      // its own, so it gets them whole; plain frontends get one aligned line per command.
+      const whole = ctx.frontend === "tui"
+      const describe = (s: string) => (whole ? oneLine(s, Number.POSITIVE_INFINITY) : oneLine(s, 70, more))
+      // Two extensions with the same file or folder name get headings that tell them apart.
+      const label = sourceLabels(sources.filter(Boolean))
       const groups = sources.map((source) => {
         const rows = all
           .filter((c) => (builtIn(c.source) ? "" : c.source) === source)
-          .map((c) => [
+          .map((c) => {
+            const signature = `/${c.name}${c.aliases.length ? ` (${c.aliases.map((a) => `/${a}`).join(", ")})` : ""}${c.hint ? ` ${c.hint}` : ""}`
             // Leave room for the two-space separator and description even on 80-column terminals.
-            clip(
-              `/${c.name}${c.aliases.length ? ` (${c.aliases.map((a) => `/${a}`).join(", ")})` : ""}${c.hint ? ` ${c.hint}` : ""}`,
-              38,
-              more,
-            ),
-            oneLine(c.description, 70, more),
-          ])
-        return `${source === "" ? "Commands" : `From ${source}`}:\n${table(rows)}`
+            return [whole ? signature : clip(signature, 38, more), describe(c.description)]
+          })
+        return `${source === "" ? "Commands" : `From ${label(source)}`}:\n${table(rows)}`
       })
       const keys = ctx.keys?.() ?? []
       if (keys.length)
-        groups.push(`Keys:\n${table(keys.map((k) => [k.keys, oneLine(k.description, 70, more)]))}`)
+        groups.push(
+          `Keys:\n${table(
+            keys.map((k) => {
+              // A qualifier on the key ("tab (f6 if the view needs Tab)") reads as part of what it does.
+              const m = /^(\S.*?)\s+(\([^()]+\))$/.exec(k.keys)
+              return m ? [m[1]!, describe(`${k.description} ${m[2]}`)] : [k.keys, describe(k.description)]
+            }),
+          )}`,
+        )
       // Skills run with a $, not a slash; typing $ lists them.
       const n = ctx.skills().length
       groups.push(

@@ -12,6 +12,7 @@ import {
   type PanelDefinition,
   type PanelLine,
   type PanelRenderOptions,
+  padCells,
   plural,
   type SessionControl,
   type SubagentInfo,
@@ -20,7 +21,7 @@ import {
   type ViewSegment,
 } from "@amira/api"
 import { STOP_GRACE_MS } from "./jobs.ts"
-import { JOB_VIEW, jobsCommand, lastLine } from "./jobs-ui.ts"
+import { JOB_VIEW, jobsCommand } from "./jobs-ui.ts"
 
 interface Task {
   kind: "job" | "monitor" | "agent"
@@ -35,6 +36,20 @@ interface Task {
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
+/** How often at most the output line a task shows moves on. */
+const OUTPUT_REFRESH_MS = 1000
+
+/** The last complete line of streamed text: the line still arriving is left out. */
+function lastCompleteLine(text: string): string {
+  const lines = text.split(/\r?\n/)
+  lines.pop()
+  for (let i = lines.length - 1; i >= 0; i--) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences would garble a summary
+    const line = oneLine(lines[i]!.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, ""))
+    if (line) return line
+  }
+  return ""
+}
 const liveAgent = (s: SubagentInfo) =>
   s.status === "running" || s.status === "queued" || s.status === "idle" || s.status === "paused"
 
@@ -66,7 +81,7 @@ function tasks(
       state: "working" as const,
       startedAt: job.startedAt,
       label: oneLine(typeof job.meta.description === "string" ? job.meta.description : job.command),
-      last: lastLine(registry, job.id),
+      last: lastCompleteLine(registry.tail(job.id, 2000)),
     })),
     ...(session
       ?.subagents()
@@ -77,11 +92,7 @@ function tasks(
         state: agentStatusState(agent),
         startedAt: agent.startedAt,
         label: oneLine(agent.title || agent.task),
-        last:
-          streams
-            ?.get(agent.id)
-            ?.split(/\r?\n/)
-            .findLast((l) => l.trim()) ?? agentLast(session, agent.id),
+        last: lastCompleteLine(streams?.get(agent.id) ?? "") || agentLast(session, agent.id),
       })) ?? []),
   ]
 }
@@ -125,30 +136,89 @@ function taskRow(task: Task, now: number, separator = "·"): string {
 }
 
 /**
- * A panel row: the shared status badge, then name, elapsed time, label and last output line,
- * the name and time padded so every row's columns line up.
+ * Row widths from which a field shows. The id needs about a 120-column terminal (the margins
+ * and the panel frame take the rest); the label and the output need a few words each.
  */
-function taskSegments(
-  task: Task,
-  opts: PanelRenderOptions,
-  columns: { name: number; time: number },
-): ViewSegment[] {
-  const separator = ` ${opts.glyphs?.separator ?? "·"} `
+const ID_MIN_ROW = 112
+const LABEL_MIN = 12
+const OUTPUT_MIN = 10
+/**
+ * Cells kept for the elapsed time when choosing the badge ("1m 20s"), so the choice does not
+ * change as the clock ticks.
+ */
+const TIME_RESERVE = 6
+
+interface RowLayout {
+  word: boolean
+  /** Cells of the badge and the gap after it. */
+  head: number
+  label: number
+  time: number
+  name: number
+  output: boolean
+}
+
+/**
+ * Columns shared by every row at this width, the fields by priority: badge, label, elapsed
+ * time, latest output, id. A lower one gives way first; the label keeps its full length when
+ * the row has room for it.
+ */
+function rowLayout(live: readonly Task[], opts: PanelRenderOptions): RowLayout {
+  const { width, now } = opts
+  // The host's badge is its symbol, a space and the label padded to 7; the fallback is the label.
+  const wordHead = (opts.statusBadge ? 9 : 7) + 2
+  const symbolHead = 2
+  const labelMax = Math.max(1, ...live.map((task) => textCells(task.label)))
+  const timeMax = Math.max(0, ...live.map((task) => textCells(taskTime(task, now))))
+  const nameMax = Math.max(0, ...live.map((task) => textCells(taskName(task))))
+  const anyOutput = live.some((task) => task.last)
+  const fields = { time: timeMax ? timeMax + 2 : 0, name: width >= ID_MIN_ROW ? nameMax + 2 : 0 }
+  const outputMin = anyOutput ? OUTPUT_MIN + 2 : 0
+  // The word badge ("working") only while the whole label still fits beside it.
+  const timeReserve = timeMax ? Math.max(timeMax, TIME_RESERVE) + 2 : 0
+  const word = width - wordHead - timeReserve >= labelMax + outputMin
+  const head = word ? wordHead : symbolHead
+  if (head + Math.min(labelMax, LABEL_MIN) + fields.time + fields.name > width) fields.name = 0
+  if (head + Math.min(labelMax, LABEL_MIN) + fields.time > width) fields.time = 0
+  const labelRoom = () => Math.max(1, Math.min(labelMax, width - head - fields.time - fields.name))
+  const outputRoom = () => width - head - labelRoom() - fields.time - fields.name
+  // The id is the last to get room: it gives way to the output line.
+  if (anyOutput && fields.name && outputRoom() < outputMin) fields.name = 0
+  return {
+    word,
+    head,
+    label: labelRoom(),
+    time: fields.time ? timeMax : 0,
+    name: fields.name ? nameMax : 0,
+    output: anyOutput && outputRoom() >= outputMin,
+  }
+}
+
+/** A panel row: the shared status badge, the label, elapsed time, the task id and its latest output line. */
+function taskSegments(task: Task, opts: PanelRenderOptions, layout: RowLayout): ViewSegment[] {
+  const more = opts.glyphs?.more ?? "…"
   const badge = AGENT_STATUS_BADGES[task.state]
+  const head = layout.word
+    ? (opts.statusBadge?.(task.state, { pad: true }) ?? [{ kind: badge.role, text: badge.label.padEnd(7) }])
+    : (opts.statusBadge?.(task.state, { label: "" }) ?? [{ kind: badge.role, text: badge.symbol }])
+  const gap = layout.word ? "  " : " "
+  const label = clip(task.label, layout.label, more)
   const rawTime = taskTime(task, opts.now)
-  const timeCell = columns.time > 0 ? (rawTime || "-").padStart(columns.time) : ""
-  const head = [
-    ...(opts.statusBadge?.(task.state, { pad: true }) ?? [{ kind: badge.role, text: badge.label.padEnd(7) }]),
-    { kind: "muted" as const, text: ` ${taskName(task).padEnd(columns.name)}${separator}` },
-    ...(timeCell ? [{ kind: "muted" as const, text: `${timeCell}${separator}` }] : []),
-  ]
-  const room = Math.max(0, opts.width - head.reduce((n, part) => n + textCells(part.text), 0))
-  const last = room >= 10 ? oneLine(task.last) : ""
-  const label = clip(task.label, last ? Math.max(8, Math.floor(room / 2)) : room, opts.glyphs?.more ?? "…")
+  const used =
+    layout.head + layout.label + (layout.time ? layout.time + 2 : 0) + (layout.name ? layout.name + 2 : 0)
+  const outputRoom = opts.width - used - 2
+  const last = layout.output && task.last && outputRoom >= 4 ? clip(task.last, outputRoom, more) : ""
   return [
     ...head,
-    { kind: "text", text: label },
-    ...(last ? [{ kind: "muted" as const, text: `${separator}${last}` }] : []),
+    {
+      kind: "text",
+      text: `${gap}${last || layout.time || layout.name ? padCells(label, layout.label) : label}`,
+    },
+    ...(layout.time ? [{ kind: "muted" as const, text: `  ${(rawTime || "-").padStart(layout.time)}` }] : []),
+    ...(layout.name
+      ? [{ kind: "muted" as const, text: `  ${padCells(taskName(task), last ? layout.name : 0)}` }]
+      : []),
+    ...(last ? [{ kind: "muted" as const, text: `  ${last}` }] : []),
   ]
 }
 
@@ -158,11 +228,21 @@ export function tasksPanel(
   session: () => SessionControl | undefined = () => undefined,
   streams?: Map<string, string>,
 ): PanelDefinition {
+  /** The output line each task shows, and since when: it moves on at most once a second. */
+  const shown = new Map<string, { text: string; at: number }>()
+  const steady = (task: Task, now: number): Task => {
+    const before = shown.get(task.id)
+    if (before?.text && before.text !== task.last && now - before.at < OUTPUT_REFRESH_MS)
+      return { ...task, last: before.text }
+    if (!before || before.text !== task.last) shown.set(task.id, { text: task.last, at: now })
+    return task
+  }
   return {
     id: "background-jobs",
     order: 10,
     render(opts) {
-      const live = tasks(registry, session(), streams)
+      const live = tasks(registry, session(), streams).map((task) => steady(task, opts.now))
+      for (const id of shown.keys()) if (!live.some((task) => task.id === id)) shown.delete(id)
       if (!live.length) return []
       const counts = (Object.keys(AGENT_STATUS_BADGES) as AgentStatusState[])
         .map((state) => {
@@ -174,17 +254,14 @@ export function tasksPanel(
       const lines: PanelLine[] = [
         {
           kind: "muted",
-          text: [plural(live.length, "background task"), ...counts, "/tasks to see or stop"].join(separator),
+          text: ["Tasks", plural(live.length, "task"), ...counts, "/tasks to see or stop"].join(separator),
         },
       ]
       if (opts.collapsed) return lines
-      const columns = {
-        name: Math.max(...live.map((task) => textCells(taskName(task)))),
-        time: Math.max(...live.map((task) => textCells(taskTime(task, opts.now)))),
-      }
+      const layout = rowLayout(live, opts)
       return [
         ...lines,
-        ...live.map((task) => ({ kind: "segments" as const, parts: taskSegments(task, opts, columns) })),
+        ...live.map((task) => ({ kind: "segments" as const, parts: taskSegments(task, opts, layout) })),
       ]
     },
   }

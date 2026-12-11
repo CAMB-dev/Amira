@@ -139,6 +139,23 @@ test("the picker opens for @, inserts the chosen path with a space, and a direct
   expect(updates).toBeGreaterThan(0)
 })
 
+test("a bare @ marks the first path; Tab inserts it, Enter waits for a letter or a pick", () => {
+  const picker = new FilePicker(fileList(files), () => {})
+  picker.update("see @")
+  expect(picker.open).toBe(true)
+  expect(picker.canAccept).toBe(false)
+  expect(picker.render(60, plain)[0]).toStartWith("› ")
+  expect(picker.handleKey(key("enter"))).toEqual({ type: "handled" })
+  expect(picker.open).toBe(true)
+  expect(picker.handleKey(key("tab"))?.type).toBe("insert")
+  picker.handleKey(key("down"))
+  expect(picker.canAccept).toBe(true)
+  expect(picker.handleKey(key("enter"))?.type).toBe("insert")
+  picker.update("see @R")
+  expect(picker.canAccept).toBe(true)
+  expect(picker.handleKey(key("enter"))).toEqual({ type: "insert", replace: 2, text: "@README.md " })
+})
+
 test("↑↓ move the selection, Esc closes until the word changes, other keys pass", () => {
   const picker = new FilePicker(fileList(files), () => {})
   picker.update("@app")

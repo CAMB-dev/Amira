@@ -150,6 +150,11 @@ const ansiMarkdownTheme = {
 
 export type MarkdownToken = keyof typeof ansiMarkdownTheme
 
+const plainText: StyleFn = (s) => s
+
+/** The current find match without colour: inverse and underlined, opened and closed together. */
+const findCurrentMark: StyleFn = (text) => `\x1b[7;4m${text}\x1b[27;24m`
+
 /** Half-block ends use the body's background as their foreground, leaving the outside clear. */
 function chip(foreground: number, background: number): StyleFn {
   const edge = fg256(background)
@@ -184,11 +189,9 @@ export const terminalTheme: Theme = {
   /** Text selected with the mouse, as in a full-screen transcript. */
   selection: inverse,
   findMatch: inverse,
-  findCurrent: compose(inverse, underline),
+  findCurrent: findCurrentMark,
   ...ansiMarkdownTheme,
 }
-
-const plainText: StyleFn = (s) => s
 
 /**
  * The theme for a terminal without colors (NO_COLOR): what colors told apart is told apart by
@@ -214,7 +217,7 @@ export const monoTheme: Theme = {
   shimmerEnd: bold,
   selection: inverse,
   findMatch: inverse,
-  findCurrent: compose(inverse, underline),
+  findCurrent: findCurrentMark,
   diffAddedWordBg: underline,
   diffRemovedWordBg: underline,
   heading: bold,
@@ -361,7 +364,7 @@ export function createTheme(options: ThemeOptions = {}): Theme {
   // A missing variant falls back to the default of that variant, not the other palette.
   const variant = background ?? "dark"
   const overrides = options.definition?.[variant]
-  const p = { ...palettes[variant], ...overrides }
+  const p: Palette = { ...palettes[variant], ...overrides }
   const shimmer = options.shimmerColors?.[0] ?? p.shimmer
   const shimmerEnd = options.shimmerColors?.[1] ?? p.shimmerEnd
   const fg = (hex: Hex, fallback = gray) => (depth === "16" ? fallback : sgr(quantize(hex, depth, 90), 39))
@@ -404,10 +407,14 @@ export function createTheme(options: ThemeOptions = {}): Theme {
     comment: compose(italic, fg(p.muted)),
     shimmer: fg(shimmer, cyan),
     shimmerEnd: fg(shimmerEnd, blue),
-    findMatch: inverse,
-    findCurrent: compose(inverse, underline),
   }
   if (depth === "16") return theme
+  // Find marks paint a background and keep the text's own colour; the current one is also bold.
+  const findBg = (hex: Hex) => sgr(quantize(hex, depth, 43, true), 49)
+  theme.findMatch = findBg(p.findMatchBg)
+  theme.findCurrent = p.findCurrentFg
+    ? compose(bold, findBg(p.findCurrentBg), fg(p.findCurrentFg))
+    : compose(bold, findBg(p.findCurrentBg))
   const fades = depth === "truecolor" ? 32 : 8
   for (let i = 0; i < 16; i++) {
     const highlight = blend(shimmer, shimmerEnd, i / 15)

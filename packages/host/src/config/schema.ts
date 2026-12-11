@@ -348,6 +348,8 @@ const settings = object({
     submitWhileWorking: oneOf("steer", "queue"),
     images: oneOf("auto", "on", "off"),
     shellOutputLines: integer(0),
+    panelLayout: oneOf("auto", "float", "dock", "tabbed", "sidebar"),
+    panelStyle: oneOf("frame", "collapsed"),
   }),
   permissions,
 })

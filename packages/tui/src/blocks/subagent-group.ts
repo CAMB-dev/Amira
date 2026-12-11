@@ -1,5 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@amira/tui-kit"
-import { glyphs, viewEllipsis } from "../glyphs.ts"
+import { viewEllipsis } from "../glyphs.ts"
 import { markerPrefix } from "../grid.ts"
 import {
   backgroundLabel,
@@ -9,7 +9,7 @@ import {
   subtree,
   treeRows,
 } from "../subagents.ts"
-import { treeContinuation } from "../tool-view.ts"
+import { treeArm, treeContinuation } from "../tool-view.ts"
 import { Block, type BlockEnv } from "./base.ts"
 
 /**
@@ -63,9 +63,8 @@ export class SubagentGroupBlock extends Block {
     this.running = counts.working + counts.queued + counts.paused > 0
     const roots = this.roots.flatMap((id) => env.nodes.get(id) ?? [])
     const { theme, width } = env
-    const arm = this.last ? glyphs.treeLast : glyphs.treeBranch
-    const cells = Math.max(visibleWidth(glyphs.treeBranch), visibleWidth(glyphs.treeLast))
-    const tree = theme.muted(arm + " ".repeat(cells - visibleWidth(arm)))
+    // The same arm as a tool row's head: `├─` / `└─`.
+    const tree = theme.muted(treeArm(this.last))
     const continuation = treeContinuation(theme, this.last)
     const treeWidth = Math.max(0, width - visibleWidth(continuation))
     const mark = subagentGroupMark(list, env.groups, theme, env.spinner)

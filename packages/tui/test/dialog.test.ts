@@ -3,7 +3,7 @@ import { expect, spyOn, test } from "bun:test"
 import type { AgentStatusState, AskQuestion } from "@amira/api"
 import { EventBus } from "@amira/core"
 import { UiRequests } from "@amira/host"
-import { CURSOR_MARKER, defaultTheme, key, stripAnsi, textKey, visibleWidth } from "@amira/tui-kit"
+import { bold, CURSOR_MARKER, defaultTheme, key, stripAnsi, textKey, visibleWidth } from "@amira/tui-kit"
 import { plain } from "../../tui-kit/test/context.ts"
 import { Dialog, type DialogAnswer, type DialogRequest, dialogEchoLines } from "../src/dialog.ts"
 import { defaultKeys, Keybindings } from "../src/keybindings.ts"
@@ -283,6 +283,15 @@ test("select highlights its initial option, and Enter keeps it", () => {
   expect(d.rows()).toContain("› 2  high (current)")
   d.press("enter")
   expect(d.answers).toEqual(["high (current)"])
+})
+
+test("the selected option's cursor and label are bold accent; other rows stay plain", () => {
+  const d = select(["alpha", "beta"])
+  const frame = d.dialog.render(60, { theme: defaultTheme, color: true, rows: 20 }).join("\n")
+  const lit = (s: string) => bold(defaultTheme.accent(s))
+  expect(frame).toContain(lit("›"))
+  expect(frame).toContain(lit("alpha"))
+  expect(frame).not.toContain(defaultTheme.accent("beta"))
 })
 
 test("select navigates and filters from an initial option; Escape cancels", () => {

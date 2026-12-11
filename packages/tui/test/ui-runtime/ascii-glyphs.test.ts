@@ -471,7 +471,7 @@ test("ASCII views separate batched non-exploration tool labels with an ASCII sep
     }
     const rows = viewRows(definition, 60)
     expect(rows.join("\n")).not.toMatch(/[^\p{ASCII}]/u)
-    expect(rows.map((row) => stripAnsi(row)).join("\n")).toContain("| other src/a.ts . limit=20")
+    expect(rows.map((row) => stripAnsi(row)).join("\n")).toContain("|-other src/a.ts . limit=20")
     expect(rows.every((row) => visibleWidth(row) <= 60)).toBe(true)
   } finally {
     setGlyphs(before)
@@ -494,7 +494,7 @@ test("Unicode views keep the middle dot in batched non-exploration tool labels",
       viewRows(definition, 60)
         .map((row) => stripAnsi(row))
         .join("\n"),
-    ).toContain("├ other src/a.ts · limit=20")
+    ).toContain("├─other src/a.ts · limit=20")
   } finally {
     setGlyphs(before)
   }
@@ -520,7 +520,7 @@ test("ASCII views draw running tools with ASCII spinner frames and cuts", () => 
     expect(rows.join("\n")).not.toMatch(/[^\p{ASCII}]/u)
     const live = rows.find((row) => stripAnsi(row).includes("xxx"))
     expect(live).toBeDefined()
-    expect(stripAnsi(live!)).toBe(`| ${"x".repeat(19)}...`)
+    expect(stripAnsi(live!)).toBe(`|   ${"x".repeat(17)}...`)
     expect(visibleWidth(live!)).toBe(24)
   } finally {
     setGlyphs(before)
@@ -545,7 +545,7 @@ test("ASCII views end cut tool heads with three periods", () => {
     }
     const rows = viewRows(definition, 12)
     expect(rows.join("\n")).not.toMatch(/[^\p{ASCII}]/u)
-    expect(stripAnsi(rows[0]!)).toBe("| other a...")
+    expect(stripAnsi(rows[0]!)).toBe("|-other a...")
     expect(visibleWidth(rows[0]!)).toBe(12)
   } finally {
     setGlyphs(before)
@@ -651,7 +651,7 @@ test("ASCII views cut a folded exploration row with three periods", () => {
     setGlyphs(ascii.glyphs)
     const rows = viewRows(explorationView(2), 12)
     expect(rows.join("\n")).not.toMatch(/[^\p{ASCII}]/u)
-    expect(stripAnsi(rows[0]!)).toBe("| Read...  >")
+    expect(stripAnsi(rows[0]!)).toBe("|-Read...  >")
     expect(visibleWidth(rows[0]!)).toBe(12)
   } finally {
     setGlyphs(before)
@@ -687,7 +687,7 @@ test("ASCII views draw generic preview notes with ASCII decorations", () => {
     const rows = viewRows(noteView(), 80, 8)
     expect(rows.join("\n")).not.toMatch(/[^\p{ASCII}]/u)
     const note = rows.find((row) => stripAnsi(row).includes("lines omitted"))
-    expect(stripAnsi(note!)).toBe("| ... 10 lines omitted (2-11)".padEnd(80))
+    expect(stripAnsi(note!)).toBe("|   ... 10 lines omitted (2-11)".padEnd(80))
     expect(visibleWidth(note!)).toBe(80)
   } finally {
     setGlyphs(before)
@@ -699,7 +699,7 @@ test("Unicode views keep the API's preview-note decorations", () => {
   try {
     setGlyphs()
     const note = viewRows(noteView(), 80, 8).find((row) => stripAnsi(row).includes("lines omitted"))
-    expect(stripAnsi(note!)).toBe("│ … 10 lines omitted (2–11)".padEnd(80))
+    expect(stripAnsi(note!)).toBe("│   … 10 lines omitted (2–11)".padEnd(80))
   } finally {
     setGlyphs(before)
   }

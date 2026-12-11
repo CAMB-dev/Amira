@@ -44,31 +44,28 @@ for (const mode of ["fullscreen"] as const) {
         settings: { mode },
         extensions: [(api) => registerJobs(api, jobs.registry)],
       })
-      await waitFor(
-        () => live().includes("2 background tasks · 2 working · /tasks to see or stop"),
-        "the panel",
-      )
+      await waitFor(() => live().includes("Tasks · 2 tasks · 2 working"), "the panel")
       const lines = screenLines(live())
-      const head = lines.findIndex((l) => l.includes("2 background tasks · 2 working"))
+      const head = lines.findIndex((l) => l.includes("Tasks · 2 tasks · 2 working"))
       const rows = lines.slice(head + 1, head + 3)
-      // On the content column, beside the input's text, under the summary.
-      expect(lines[head]!.indexOf("2 background")).toBe(rows[0]!.search(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/))
-      expect(rows[0]!.trim()).toMatch(/^. working job1 · 0s · npm run dev · Local: http:\/\/localho/)
-      expect(rows[1]!.trim()).toMatch(/^. working job2 · 0s · bun test --watch/)
-      // Long rows are cut to the width, never wrapped; the id and time come first.
+      // Wide, a float card at the right edge over blank transcript rows; narrow, the dock.
+      if (cols === 120) expect(lines[head]!.indexOf("╭─ Tasks")).toBeGreaterThan(0)
+      else expect(lines[head]!.startsWith("╭─ Tasks")).toBe(true)
+      expect(lines[head]).toMatch(/\/tasks ─╮$/)
+      // By priority: badge, label, elapsed time. A label too long for the row is cut short and
+      // takes the symbol badge, not the word; the output line gives way before it.
+      expect(rows[0]).toMatch(/│ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] npm run dev +0s │$/)
+      expect(rows[1]).toMatch(/│ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] bun test --watch --coverage packa.*… +0s │$/)
       for (const row of rows) expect(row.length).toBeLessThanOrEqual(cols)
-      // Narrow, the command gives way first, so the last line of output still shows.
-      expect(rows[1]).toContain("· 12 pass")
-      if (cols === 60) expect(rows[1]).toContain("…")
       // The panel sits above the input box.
-      expect(head).toBeLessThan(lines.findIndex((l) => l.startsWith("╭")))
-      // Folded (Ctrl+T), only the summary stays.
+      expect(head).toBeLessThan(lines.findIndex((l) => /^╭─+╮$/.test(l)))
+      // Folded (Ctrl+T), one summary line stays.
       terminal.send("\x14")
-      await waitFor(() => !live().includes("working job1"), "the folded panel")
-      expect(live()).toContain("2 background tasks · 2 working · /tasks to see or stop")
+      await waitFor(() => !live().includes("npm run dev"), "the folded panel")
+      expect(live()).toMatch(/▸ Tasks [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]2 +ctrl\+t expand/)
       // Stopped jobs leave the panel; with none running it goes.
       await jobs.registry.stopAll()
-      await waitFor(() => !live().includes("background task"), "the panel to go")
+      await waitFor(() => !live().includes("▸ Tasks"), "the panel to go")
       terminal.send("\x03")
       await exited
     })
@@ -128,33 +125,33 @@ for (const mode of ["fullscreen"] as const) {
 }
 
 for (const mode of ["fullscreen"] as const) {
-  test(`Shift+Tab cycles the permission mode, shown below the input's plain border (${mode})`, async () => {
+  test(`Shift+Tab cycles the permission mode, shown in the input's bottom border (${mode})`, async () => {
     const { agent, terminal, live, exited } = await setup([], { cols: 100, settings: { mode } })
     // Model and permission mode share a right-aligned label, including the default auto.
-    await waitFor(() => /^╰─{98}╯\n {91}m1 · auto$/m.test(live()), "the status")
+    await waitFor(() => /^╰─{86} m1 · auto ─╯$/m.test(live()), "the status")
     expect(
       live()
         .split("\n")
-        .find((row) => /m1 · auto$/.test(row)),
+        .find((row) => /m1 · auto ─╯$/.test(row)),
     ).not.toContain(" mode ")
     expect(live()).toContain("shift+tab mode")
     terminal.send("\x1b[Z")
-    await waitFor(() => /^╰─{98}╯\n {90}m1 · edits$/m.test(live()), "edits below the border")
+    await waitFor(() => /^╰─{85} m1 · edits ─╯$/m.test(live()), "edits in the border")
     expect(agent.permissions.mode).toBe("edits")
     expect(live()).toContain(
       "Permission mode: edits — changes files without asking; asks before shell commands",
     )
     terminal.send("\x1b[Z")
-    await waitFor(() => /^╰─{98}╯\n {91}m1 · plan$/m.test(live()), "plan below the border")
+    await waitFor(() => /^╰─{86} m1 · plan ─╯$/m.test(live()), "plan in the border")
     expect(agent.permissions.mode).toBe("plan")
     terminal.send("\x1b[Z")
     await waitFor(() => live().includes("Permission mode: auto"), "back to auto")
-    await waitFor(() => /^╰─{98}╯\n {91}m1 · auto$/m.test(live()), "auto restored below the border")
+    await waitFor(() => /^╰─{86} m1 · auto ─╯$/m.test(live()), "auto restored in the border")
     expect(agent.permissions.mode).toBe("auto")
     // Typed text stays: the key is not the editor's.
     terminal.send("hi")
     terminal.send("\x1b[Z")
-    await waitFor(() => /^╰─{98}╯\n {90}m1 · edits$/m.test(live()), "edits again")
+    await waitFor(() => /^╰─{85} m1 · edits ─╯$/m.test(live()), "edits again")
     expect(live()).toContain("│ › hi")
     terminal.send("\x03")
     terminal.send("\x03")

@@ -10,9 +10,20 @@ import { createProvider, setupFixtures } from "./provider.ts"
 import { renderScreen, screenAnsi, screenText } from "./render.ts"
 import { checkout, positiveInteger, type SessionConfig, saveJson, type WalkRequest } from "./session.ts"
 import { createShutdown } from "./shutdown.ts"
+import {
+  answerColorQueries,
+  TERMINAL_THEMES,
+  type TerminalAppearance,
+  terminalAppearance,
+} from "./terminal-colors.ts"
 
 /** Deliberately do not inherit credentials, user extensions, terminal identity or Amira settings. */
-function childEnvironment(home: string, amira: string, origin: string): Record<string, string> {
+function childEnvironment(
+  home: string,
+  amira: string,
+  origin: string,
+  appearance: TerminalAppearance,
+): Record<string, string> {
   const env: Record<string, string> = {}
   for (const key of ["PATH", "Path", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL"]) {
     if (process.env[key]) env[key] = process.env[key]!
@@ -31,6 +42,8 @@ function childEnvironment(home: string, amira: string, origin: string): Record<s
     TEMP: path.join(home, "tmp"),
     TERM: "xterm-256color",
     COLORTERM: "truecolor",
+    // ConPTY swallows OSC 11 queries on Windows; COLORFGBG is the TUI's fallback there.
+    COLORFGBG: appearance === "light" ? "0;15" : "15;0",
     UI_WALK_PROVIDER_ORIGIN: origin,
   }
 }
@@ -52,12 +65,16 @@ export async function runDaemon(config: SessionConfig): Promise<void> {
   let exitTimer: ReturnType<typeof setTimeout> | undefined
   let parentGuard: ParentGuard | undefined
   let closing = false
+  const appearance = config.terminal ?? terminalAppearance(undefined, config.theme)
   const screen = new Terminal({
     cols: config.cols,
     rows: config.rows,
     allowProposedApi: true,
     scrollback: 5000,
+    theme: TERMINAL_THEMES[appearance],
   })
+  // Lets the TUI detect the background (OSC 11) as in a real terminal, where the PTY passes it on.
+  answerColorQueries(screen)
   let writes = Promise.resolve()
   let lastOutput = Date.now()
   let lastCommand = Date.now()
@@ -127,7 +144,7 @@ export async function runDaemon(config: SessionConfig): Promise<void> {
     const fixtures = await setupFixtures(amira, cwd, provider, config.theme)
     const extensions = await copyExtensions(amira, config.extensions)
     const posix = process.platform !== "win32"
-    const env = childEnvironment(home, amira, provider.baseUrl.replace(/\/v1\/?$/, ""))
+    const env = childEnvironment(home, amira, provider.baseUrl.replace(/\/v1\/?$/, ""), appearance)
     child = Bun.spawn(
       [
         process.execPath,

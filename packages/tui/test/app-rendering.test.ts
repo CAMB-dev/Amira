@@ -151,13 +151,10 @@ test("extension installs stay responsive and cancel through actual Esc/Ctrl+C at
           () => active !== undefined && live().includes("fetching 42%"),
           `${mode}/${cols}: fetching`,
         )
-        expect(live().split("\n")).toContain(
-          cols === 120
-            ? "  shift+tab mode  ·  esc cancel command  ·  ctrl+o detail  ·  ? keys  ·  enter send"
-            : "  shift+tab mode  ·  esc cancel command  ·  ctrl+o detail",
-        )
-        // One key in the hint, as while a turn runs; Ctrl+C cancels too.
-        expect(live()).not.toContain("ctrl+c cancel command")
+        // The command's own row says "esc stop": the hint does not repeat it.
+        expect(live()).toMatch(/^⠋ \/ext… +0s {3}esc stop$/m)
+        expect(live().split("\n")).toContain("  enter send  ·  shift+tab mode  ·  ctrl+o detail  ·  ? keys")
+        expect(live()).not.toContain("cancel command")
         terminal.send("draft stays available")
         await waitFor(() => live().includes("draft stays available"), `${mode}/${cols}: responsive draft`)
         progress({ name: "fixture", phase: "extracting", detail: "local fixture repository" })
@@ -339,22 +336,25 @@ test("live panels sit above the input in fullscreen, fold with Ctrl+T and follow
     })
     await waitFor(() => live().includes("› test it"), `${mode}: the panel`)
     const rows = live().split("\n")
-    // On the content column, as the input box text and the key hint.
-    const panelRow = rows.findIndex((r) => r.startsWith("  Todos 1/3"))
-    const boxRow = rows.findIndex((r) => r.startsWith("╭"))
+    // Live panel renders in its rounded hairline card right above the input box.
+    const panelRow = rows.findIndex((r) => r.startsWith("╭─ Todos 1/3"))
+    const boxRow = rows.findIndex((r, i) => i > panelRow && r.startsWith("╭"))
     expect(panelRow).toBeGreaterThan(-1)
-    // The panel, then a blank line, then the input box.
-    expect(boxRow).toBe(panelRow + 5)
+    // Top border + 3 items + bottom border + blank gap = 6 rows before the input box.
+    expect(boxRow).toBe(panelRow + 6)
     expect(seen?.hasData).toBe(true)
     // How to fold them is in the key reference, not the hint.
     expect(live()).not.toContain("fold panels")
     terminal.send("\x14")
     await waitFor(() => !live().includes("› test it"), `${mode}: folded`)
-    expect(live()).toContain("Todos 1/3")
-    // Folded, the hint says how to unfold them.
-    expect(live()).toMatch(
-      /^ {2}shift\+tab mode {2}· {2}ctrl\+o detail {2}· {2}\? keys {2}· {2}ctrl\+t unfold panels$/m,
-    )
+    // Folded to one summary line in the dock's place, which says how to unfold it.
+    const folded = live().split("\n")
+    const summary = folded.findIndex((r) => r.startsWith("▸ Todo 1/3"))
+    expect(summary).toBeGreaterThan(-1)
+    expect(folded[summary]).toMatch(/ctrl\+t expand$/)
+    expect(folded.findIndex((r, i) => i > summary && r.startsWith("╭"))).toBe(summary + 2)
+    // The footer does not say it again.
+    expect(live()).toMatch(/^ {2}shift\+tab mode {2}· {2}ctrl\+o detail {2}· {2}\? keys$/m)
     terminal.send("\x14")
     items = ["✓ write the parser", "✓ test it", "› ship it"]
     // A change shows at the next redraw the extension asks for.
@@ -385,13 +385,15 @@ test("live panels give way on a short screen: folded, then cut, the input box al
         },
       ],
     })
-    await waitFor(() => live().includes("Todos 0/9"), `${mode}: the panel`)
+    await waitFor(() => live().includes("▸ Todo 0/9"), `${mode}: the panel`)
     const rows = live().split("\n")
-    // Folded to its header, since the whole list does not fit; the input box and hints stay.
+    // Folded to its summary, since the whole list does not fit; the input box and hints stay.
+    // The fold key cannot unfold it here, so the line does not offer it. With the status in the
+    // composer's border, the row it took is free for the blank line under the summary.
     expect(live()).not.toContain("step 1")
-    const panel = rows.indexOf("  Todos 0/9")
+    const panel = rows.indexOf("▸ Todo 0/9")
     const top = rows.findIndex((r) => r.startsWith("╭"))
-    expect(rows.slice(panel, top)).toEqual(mode === "fullscreen" ? ["  Todos 0/9"] : ["  Todos 0/9", ""])
+    expect(rows.slice(panel, top)).toEqual(["▸ Todo 0/9", ""])
     expect(rows.some((r) => r.startsWith("╰"))).toBe(true)
     expect(rows).toContain("  shift+tab mode  ·  ctrl+o detail  ·  ? keys")
     terminal.send("\x04")
@@ -407,7 +409,7 @@ test("an extension's notice shows in the transcript", async () => {
   await exited
 })
 
-test("the status stays below the intact frame when a dialog takes the input box's place and closes", async () => {
+test("the status moves into the dialog's bottom border when it takes the input box's place, and back", async () => {
   for (const mode of ["fullscreen"] as const) {
     const { terminal, live, host, bus, agent, exited } = await setup([], { settings: { mode } })
     bus.emit(
@@ -419,43 +421,52 @@ test("the status stays below the intact frame when a dialog takes the input box'
     )
     await waitFor(
       () =>
-        /^ {2}⎇ main\* {2}\/work\/proj +0 \/ 128K$/m.test(live()) &&
-        /^╰─{58}╯\n {51}m1 · auto$/m.test(live()),
+        /^ {2}⎇ main\* {2}\/work\/proj +0 \/ 128K$/m.test(live()) && /^╰─{46} m1 · auto ─╯$/m.test(live()),
       `${mode}: header and input status`,
     )
     expect(live()).toMatch(/^ {2}⎇ main\* {2}\/work\/proj +0 \/ 128K$/m)
     const answer = host.ui.api("x").confirm("Proceed?")
     await waitFor(() => live().includes("Proceed?"), `${mode}: the dialog`)
     const rows = live().split("\n")
-    // No input box: the status stays under the intact dialog frame, and the composer hint is gone.
-    expect(rows).toContain(`╰${"─".repeat(58)}╯`)
-    const status = rows.findIndex((r) => /^ {51}m1 · auto$/.test(r))
-    expect(status).toBe(rows.findIndex((r) => r.startsWith("╰")) + 1)
+    // No input box: the status rides in the dialog's own bottom border, and the composer hint is gone.
+    const status = rows.findIndex((r) => /^╰─{46} m1 · auto ─╯$/.test(r))
+    expect(status).toBe(rows.findIndex((r) => r.startsWith("╰")))
+    // A blank row stays under it, so the border's corner is not the screen's last cell.
+    expect(status).toBe(rows.length - 2)
+    expect(rows.at(-1)).toBe("")
     expect(status).toBeGreaterThan(rows.findIndex((r) => r.includes("Proceed?")))
     expect(live()).not.toContain("shift+tab mode")
     expect(live()).toMatch(/^ {2}⎇ main\* {2}\/work\/proj +0 \/ 128K$/m)
     terminal.send("\x1b[27u")
     expect(await answer).toBeUndefined()
     await waitFor(
-      () => live().includes("│ › Message Amira") && /^╰─{58}╯\n {51}m1 · auto$/m.test(live()),
+      () => live().includes("│ › Message Amira") && /^╰─{46} m1 · auto ─╯$/m.test(live()),
       `${mode}: composer and status restored`,
     )
-    expect(live()).toMatch(/^ {51}m1 · auto$/m)
     terminal.send("\x03")
     await exited
   }
 })
 
-test("a command list below the input box leaves the separate status below its plain bottom edge", async () => {
+test("a command list opens against the input box's top border; the status stays in its bottom one", async () => {
   const { terminal, live, exited } = await setup([], { commands: testCommands([]) })
   terminal.send("/")
   await waitFor(() => live().includes("↑↓ select · tab complete · esc close"), "the list")
-  expect(live()).toMatch(/^╰─{58}╯\n {51}m1 · auto$/m)
+  const rows = live().split("\n")
+  const top = rows.findIndex((r) => r.startsWith("╭"))
+  // The list's last item sits right above the box; the box, then its keys, end the screen.
+  expect(rows[top - 1]).toMatch(/^ {4}\/\S+/)
+  expect(rows.slice(top + 2)).toEqual([
+    `╰${"─".repeat(46)} m1 · auto ─╯`,
+    "  ↑↓ select · tab complete · esc close",
+  ])
+  // The first command is preselected.
+  expect(rows.slice(0, top).find((r) => r.startsWith("  › /"))).toBeDefined()
   terminal.send("\x03\x03")
   await exited
 })
 
-test("the right-aligned model stays below the plain border; workspace, cost and context fit the header in fullscreen", async () => {
+test("the right-aligned model rides in the bottom border; workspace, cost and context fit the header in fullscreen", async () => {
   for (const mode of ["fullscreen"] as const) {
     for (const cols of [100, 44, 34, 12]) {
       const { terminal, live, agent, bus, idle, exited } = await setup(
@@ -471,21 +482,18 @@ test("the right-aligned model stays below the plain border; workspace, cost and 
       )
       terminal.send("go\r")
       await idle()
-      const status = () => {
-        const rows = live().split("\n")
-        return rows[rows.findIndex((r) => r.startsWith("╰")) + 1] ?? ""
-      }
-      await waitFor(() => status().includes("m1"), `${mode} ${cols}: the status`)
-      const line = status()
-      expect([mode, cols, line.length]).toEqual([mode, cols, cols])
-      expect(line.endsWith("m1 · auto")).toBe(true)
-      for (const row of live().split("\n")) expect(row.length).toBeLessThanOrEqual(cols)
-      expect(line).toBe(`${" ".repeat(cols - 9)}m1 · auto`)
-      expect(
+      const status = () =>
         live()
           .split("\n")
-          .find((r) => r.startsWith("╰")),
-      ).toBe(`╰${"─".repeat(cols - 2)}╯`)
+          .find((r) => r.startsWith("╰")) ?? ""
+      await waitFor(() => status().includes("auto"), `${mode} ${cols}: the status`)
+      const line = status()
+      expect([mode, cols, line.length]).toEqual([mode, cols, cols])
+      for (const row of live().split("\n")) expect(row.length).toBeLessThanOrEqual(cols)
+      // Too narrow for both, the mode outlasts the model name.
+      expect(line).toBe(
+        cols >= 16 ? `╰${"─".repeat(cols - 14)} m1 · auto ─╯` : `╰${"─".repeat(cols - 9)} auto ─╯`,
+      )
       const header = {
         100: `  ⎇ feat/x*  /work/proj${" ".repeat(53)}$0.042  ·  109K / 128K`,
         44: "  ⎇ feat/x*  …/proj $0.042  ·  109K / 128K",
@@ -668,7 +676,7 @@ test(
   SPAWN_TEST_TIMEOUT_MS,
 )
 
-test("full screen, the input box stays put while the list under it gets shorter", async () => {
+test("full screen, the input box stays put while the list above it gets shorter, and after it closes", async () => {
   const { terminal, live, screen, exited } = await setup([], {
     commands: testCommands([]),
     settings: { mode: "fullscreen" },
@@ -680,10 +688,12 @@ test("full screen, the input box stays put while the list under it gets shorter"
   terminal.send("mo")
   await waitFor(() => live().includes("› /model") && !live().includes("/status"), "narrowed")
   expect(boxTop()).toBe(top)
-  // Closed, the rows it kept go too.
+  // The narrowed list stays against the box: the rows it kept are blank above it.
+  expect(screen.lines[top - 1]).toContain("› /model")
+  // Closed, the box still stays: the list's key hint gives its row back to the composer's.
   terminal.send("\x1b[27u")
   await waitFor(() => !live().includes("Switch the model"), "closed")
-  expect(boxTop()).toBeGreaterThan(top)
+  expect(boxTop()).toBe(top)
   terminal.send("\x03")
   terminal.send("\x03")
   await exited
@@ -772,9 +782,9 @@ for (const mode of ["fullscreen"] as const) {
     expect(text.indexOf("Let me check.")).toBeLessThan(text.indexOf("web_search"))
     expect(text.indexOf("web_search")).toBeLessThan(text.indexOf("v24 is the LTS."))
     expect(text.indexOf("v24 is the LTS.")).toBeLessThan(text.indexOf("Sources:"))
-    expect(text).toMatch(/^└ web_search node lts {2}✓ Web search: "node lts"$/m)
+    expect(text).toMatch(/^└─web_search node lts {2}✓ Web search: "node lts"$/m)
     // The row is shown once, not once per state.
-    expect(text.split("└ web_search").length).toBe(2)
+    expect(text.split("└─web_search").length).toBe(2)
     terminal.send("\x03")
     await exited
   })

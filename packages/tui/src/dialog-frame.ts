@@ -1,9 +1,13 @@
 import { closeStyles, type RenderContext, type StyleFn, truncateToWidth, visibleWidth } from "@amira/tui-kit"
 import { glyphs, viewEllipsis } from "./glyphs.ts"
 
+/** Draws a dialog's bottom edge in place of the plain one: exactly `width` cells, in `border`. */
+export type DialogBottomEdge = (width: number, ctx: RenderContext, border: StyleFn) => string
+
 /**
  * Shared dialog frame: an intact perimeter, the title set off by rules ("╭─ Title ─╮") and one
- * padding cell inside each side; body rows carry their own cursor/marker column.
+ * padding cell inside each side; body rows carry their own cursor/marker column. `bottom`, when
+ * given, draws the bottom edge (the host puts the status there).
  */
 export function dialogFrame(
   title: string,
@@ -12,6 +16,7 @@ export function dialogFrame(
   ctx: RenderContext,
   border: StyleFn = ctx.theme.accent,
   maxRows = Number.POSITIVE_INFINITY,
+  bottom?: DialogBottomEdge,
 ): string[] {
   // Below four rows there is not room for title, choice, hint AND both edges.
   // Use the compact bare fallback rather than drawing a broken partial perimeter.
@@ -33,6 +38,7 @@ export function dialogFrame(
       const fit = closeStyles(truncateToWidth(line, inner, viewEllipsis()))
       return `${border(side)} ${fit}${" ".repeat(Math.max(0, inner - visibleWidth(fit)))} ${border(side)}`
     }),
-    border(`${glyphs.boxBottomLeft}${glyphs.rule.repeat(width - 2)}${glyphs.boxBottomRight}`),
+    bottom?.(width, ctx, border) ??
+      border(`${glyphs.boxBottomLeft}${glyphs.rule.repeat(width - 2)}${glyphs.boxBottomRight}`),
   ]
 }

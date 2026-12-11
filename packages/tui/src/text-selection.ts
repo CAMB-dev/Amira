@@ -168,11 +168,29 @@ const marks = () => [
   glyphs.error,
   glyphs.interrupted,
 ]
+/**
+ * The lead of a chrome row: marks, each followed by its gap. A one-cell mark needs a space after
+ * it, except a tree arm, whose rule (`├─`) may join it to its label. The rail (`│`) continues
+ * the lead only when exactly its own gap follows (`│ ├ ✓ done`); with more space after it, what
+ * follows is the tool's output (`│   ✓ greets a visitor`), and a mark there is the program's own.
+ */
 const leadPattern = () => {
-  const prefixes = [...new Set(marks())].map(
-    (mark) => `${escapeRe(mark)}${visibleWidth(mark) >= MARKER_WIDTH ? " *" : " +"}`,
+  const rule = escapeRe(glyphs.rule)
+  const gap = (mark: string) => (visibleWidth(mark) >= MARKER_WIDTH ? " *" : " +")
+  const prefixes = [...new Set(marks())]
+    .filter((mark) => mark !== glyphs.treePipe)
+    .map((mark) => {
+      const arm = mark === glyphs.treeBranch || mark === glyphs.treeLast
+      const tail = arm && visibleWidth(mark) < MARKER_WIDTH ? `(?:(?:${rule})+ *| +)` : gap(mark)
+      return `${escapeRe(mark)}${tail}`
+    })
+  const rail = escapeRe(glyphs.treePipe)
+  const railGap = " ".repeat(Math.max(0, MARKER_WIDTH - visibleWidth(glyphs.treePipe)))
+  const marksOnly = prefixes.join("|")
+  return new RegExp(
+    `^ *(?:${marksOnly}|${rail}${railGap}(?! ))*(?:${marksOnly}|${rail}${gap(glyphs.treePipe)})`,
+    "u",
   )
-  return new RegExp(`^ *(?:${prefixes.join("|")})+`, "u")
 }
 
 /**

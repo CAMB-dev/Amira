@@ -1,4 +1,4 @@
-import { visibleWidth } from "@amira/tui-kit"
+import { type StyleFn, visibleWidth } from "@amira/tui-kit"
 import type { Block, BlockEnv } from "../blocks.ts"
 import { timestampIn, userBandPaddingIn } from "../format.ts"
 import { type CopyRow, ESCAPE, sliceCells } from "../text-selection.ts"
@@ -47,9 +47,11 @@ export class PaneFind {
     const found = this.matchIndex.get(block)?.get(row)
     if (!found) return line
     const current = this.matches[this.current]
+    const theme = this.view.env()?.theme
     return highlight(
       line,
       found.map((m) => ({ col: m.col, len: m.len, current: current?.includes(m) ?? false })),
+      { match: theme?.findMatch, current: theme?.findCurrent },
     )
   }
 
@@ -242,49 +244,85 @@ function endsWide(text: string): boolean {
   return last !== undefined && visibleWidth(last) === 2
 }
 
-const MARK_ON = "\x1b[7m"
-const MARK_OFF = "\x1b[27m"
-const CURRENT_ON = "\x1b[7;4m"
-const CURRENT_OFF = "\x1b[27;24m"
+interface Mark {
+  on: string
+  off: string
+  /** Whether `off` closes the line's own colours or weight, which are then opened again. */
+  restores: boolean
+}
+
+/** A theme's find styles (`findMatch`, `findCurrent`); inverse video without them. */
+export interface FindMarks {
+  match?: StyleFn
+  current?: StyleFn
+}
+
+const MARK: Mark = { on: "\x1b[7m", off: "\x1b[27m", restores: false }
+const CURRENT: Mark = { on: "\x1b[7;4m", off: "\x1b[27;24m", restores: false }
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching SGR sequences
+const SGR = /^\x1b\[([0-9;:]*)m$/
+
+function markOf(style: StyleFn | undefined, fallback: Mark): Mark {
+  const [on = "", off = ""] = style?.("\0").split("\0") ?? []
+  if (!on || !off) return fallback
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: matching SGR sequences
+  const closes = [...off.matchAll(/\x1b\[([0-9;:]*)m/g)].flatMap((m) => m[1]!.split(/[;:]/))
+  return { on, off, restores: closes.some((p) => p === "22" || p === "39" || p === "49") }
+}
 
 /**
- * `line` with the given ranges of its plain text in inverse video (the current match also
- * underlined). Escape sequences are kept; one inside a range (a color change, a reset) is
- * followed by the mark again, so the range stays marked to its end. Non-current matches close
- * only inverse (`27m`), preserving any surrounding link/heading underline.
+ * `line` with the given ranges of its plain text marked: by the theme's `findMatch` and
+ * `findCurrent` styles (a background, keeping the text's colour), or in inverse video (the
+ * current match also underlined). Escape sequences are kept; one inside a range (a color
+ * change, a reset) is followed by the mark again, so the range stays marked to its end. A
+ * mark that closes colours or bold reopens the line's own SGR state after it, so a band or
+ * diff background and coloured text resume; inverse marks close only inverse (`27m`),
+ * preserving any surrounding link/heading underline.
  */
-export function highlight(line: string, ranges: { col: number; len: number; current: boolean }[]): string {
+export function highlight(
+  line: string,
+  ranges: { col: number; len: number; current: boolean }[],
+  marks: FindMarks = {},
+): string {
+  const match = markOf(marks.match, MARK)
+  const current = markOf(marks.current, CURRENT)
   let out = ""
   let plain = 0
-  let open: { end: number; on: string; off: string } | undefined
+  // The line's SGR sequences since its last reset: replaying them restores its own styling.
+  let state = ""
+  let open: { end: number; mark: Mark } | undefined
   const sorted = [...ranges].sort((a, b) => a.col - b.col)
   let next = 0
   for (let i = 0; i < line.length; ) {
     if (open && plain >= open.end) {
-      out += open.off
+      out += open.mark.off
+      if (open.mark.restores) out += state
       open = undefined
     }
     ESCAPE.lastIndex = i
     const esc = ESCAPE.exec(line)
     if (esc) {
       out += esc[0]
-      if (open) out += open.on
+      const sgr = SGR.exec(esc[0])
+      if (sgr) {
+        const first = sgr[1]!.split(/[;:]/)[0]
+        state = first === "" || first === "0" ? (/^0?$/.test(sgr[1]!) ? "" : esc[0]) : state + esc[0]
+      }
+      if (open) out += open.mark.on
       i += esc[0].length
       continue
     }
     while (!open && next < sorted.length && sorted[next]!.col + sorted[next]!.len <= plain) next++
     const r = sorted[next]
     if (!open && r && r.col <= plain) {
-      open = r.current
-        ? { end: r.col + r.len, on: CURRENT_ON, off: CURRENT_OFF }
-        : { end: r.col + r.len, on: MARK_ON, off: MARK_OFF }
-      out += open.on
+      open = { end: r.col + r.len, mark: r.current ? current : match }
+      out += open.mark.on
       next++
     }
     out += line[i]
     plain++
     i++
   }
-  if (open) out += open.off
+  if (open) out += open.mark.off + (open.mark.restores ? state : "")
   return out
 }

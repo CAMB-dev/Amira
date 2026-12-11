@@ -901,6 +901,18 @@ export const annotations: Record<string, Annotation> = {
     zh: "标题栏上方和按键提示行下方的空行数（整数 0–2）。终端不足 24 行时自动取消。",
     ja: "ヘッダーの上とキー操作のヒント行の下に設ける空行数（整数 0–2）です。24 行未満の端末では空行を省きます。",
   },
+  "tui.panelLayout": {
+    default: documentedDefault("tui.panelLayout"),
+    en: 'Where live panels (background tasks, todo, swarm, workflow) sit: `"float"` puts a card at the bottom right just above the input on wide terminals (`>=120` columns), only over blank transcript rows, and docks the panels otherwise; `"dock"` stacks them in one hairline card above the input; `"tabbed"` shows one panel at a time in a height-capped card with a tab per panel (`alt+t` shows the next); `"sidebar"` gives them a full-height right column on wide terminals when they have at least 6 rows, and docks them otherwise; `"auto"` uses `"float"` on wide terminals and `"tabbed"` when narrow.',
+    zh: '实时面板（后台任务、TODO、Swarm、Workflow）的位置：`"float"` 在宽终端（`>=120` 列）把卡片放在输入框右上方，只在对话记录的空白行上显示，否则改为 dock；`"dock"` 在输入框上方用一个细框卡片堆叠显示；`"tabbed"` 在限高卡片中一次显示一个面板，每个面板一个标签（`alt+t` 切到下一个）；`"sidebar"` 在宽终端且面板至少有 6 行时占用右侧全高的一列，否则改为 dock；`"auto"` 在宽终端用 `"float"`，窄终端用 `"tabbed"`。',
+    ja: 'ライブパネル（バックグラウンドタスク、TODO、Swarm、Workflow）の配置です。`"float"` は広い端末（`>=120` 列）で入力欄の右上にカードを置き、会話記録の空白行の上にだけ表示します。重なる場合は `"dock"` になります。`"dock"` は入力欄の上に 1 つの細枠カードで積み上げます。`"tabbed"` は高さ上限付きのカードにパネルを 1 つずつ表示し、パネルごとにタブを付けます（`alt+t` で次へ）。`"sidebar"` は広い端末でパネルが 6 行以上あるとき右側に全高の列を設け、それ以外は `"dock"` になります。`"auto"` は広い端末で `"float"`、狭い端末で `"tabbed"` を使います。',
+  },
+  "tui.panelStyle": {
+    default: documentedDefault("tui.panelStyle"),
+    en: 'How live panels show: `"frame"` draws them in full in a hairline frame; `"collapsed"` folds them to one summary line (`▸ Todo 2/5 · Tasks ⠋1`) until the fold key (`panels.toggle`, `ctrl+t` by default) unfolds them, in the same place.',
+    zh: '实时面板的显示方式：`"frame"` 用细框完整显示；`"collapsed"` 折叠为一行摘要（`▸ Todo 2/5 · Tasks ⠋1`），按折叠键（`panels.toggle`，默认 `ctrl+t`）在原位置展开。',
+    ja: 'ライブパネルの表示方法です。`"frame"` は細枠で全体を表示し、`"collapsed"` は 1 行の要約（`▸ Todo 2/5 · Tasks ⠋1`）に折りたたみ、折りたたみキー（`panels.toggle`、既定は `ctrl+t`）で同じ位置に展開します。',
+  },
   "tui.theme": {
     default: documentedDefault("tui.theme"),
     en: 'A theme name, or `"auto"` for Amira following the terminal background (dark if unknown). `"dark"` and `"light"` select Amira explicitly; `"terminal"` uses the terminal\'s own ANSI colors. `/theme` previews and saves a named theme.',

@@ -478,7 +478,7 @@ test("a background result during a turn shows as a notice where it joins, not as
       live()
         .split("\n")
         .includes(
-          `  shift+tab mode  ·  esc stop  ·  ctrl+o detail  ·  ? keys  ·  enter steer  ·  ${QUEUE_HINT.toLowerCase()} queue`,
+          `  enter steer  ·  ${QUEUE_HINT.toLowerCase()} queue  ·  shift+tab mode  ·  ctrl+o detail  ·  ? keys`,
         ),
     "working",
   )

@@ -2,9 +2,11 @@
 import path from "node:path"
 import { parseArgs } from "node:util"
 import { list, positiveInteger, request, type StartOptions, start } from "./session.ts"
+import { terminalAppearance } from "./terminal-colors.ts"
 
 const usage = `Usage: bun scripts/ui-walk/walk.ts <command>
-  start <name> [--cols 100 --rows 32] [--theme name] [--scenario file]
+  start <name> [--cols 100 --rows 32] [--theme name] [--terminal light|dark]
+               [--scenario file]
                [--extension local-dir ...] [--idle-timeout ms]
                [-- ...amira args]
   --extension loads trusted local test code only, copied into the temporary home.
@@ -54,6 +56,7 @@ export async function main(argv: string[]): Promise<void> {
         cols: { type: "string" },
         rows: { type: "string" },
         theme: { type: "string" },
+        terminal: { type: "string" },
         scenario: { type: "string" },
         extension: { type: "string", multiple: true },
         "idle-timeout": { type: "string" },
@@ -63,6 +66,7 @@ export async function main(argv: string[]): Promise<void> {
       cols: positiveInteger(parsed.cols ?? 100, "cols", 500),
       rows: positiveInteger(parsed.rows ?? 32, "rows", 200),
       theme: parsed.theme,
+      terminal: terminalAppearance(parsed.terminal, parsed.theme),
       scenario: parsed.scenario ? path.resolve(parsed.scenario) : undefined,
       extensions: parsed.extension?.map((directory) => path.resolve(directory)),
       idleTimeout: positiveInteger(parsed["idle-timeout"] ?? 600_000, "idle-timeout"),

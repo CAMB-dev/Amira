@@ -1130,7 +1130,7 @@ test("/agents view shows a running sub-agent live; main-session output returns a
     "› task for the explorer",
     "",
     "",
-    "└ read a.ts  ✓ contents of a.ts (+2 lines)",
+    "└─read a.ts  ✓ contents of a.ts (+2 lines)",
     "",
     "  Now waiting.",
     "",
@@ -1157,7 +1157,7 @@ test("/agents view shows a running sub-agent live; main-session output returns a
   s.terminal.send(ESC)
   await waitForMain(s)
   // Fullscreen keeps the delegate block at its original position as it completes in the background.
-  const orderedOutput = ["› go", "└ delegate", "✓ child final answer", "› /agents view", "all done"]
+  const orderedOutput = ["› go", "└─delegate", "✓ child final answer", "› /agents view", "all done"]
   const expectOutput = (text: string) => {
     const order = orderedOutput.map((t) => text.indexOf(t))
     expect(order.every((i) => i >= 0)).toBe(true)
@@ -1220,14 +1220,14 @@ test("x in the viewer stops the running sub-agent after y confirms; another key 
   const child = s.control.subagents()[0]!
   const question = `  Stop Check explorer (explorer ${child.id})? y stops it · any other key keeps it running`
   s.terminal.send("x")
-  await waitFor(() => s.screen.lines.at(-6) === question, "the question")
-  expect(s.screen.lines.slice(-6, -4)).toEqual([question, `╭${"─".repeat(88)}╮`])
+  await waitFor(() => s.screen.lines.at(-5) === question, "the question")
+  expect(s.screen.lines.slice(-5, -3)).toEqual([question, `╭${"─".repeat(88)}╮`])
   s.terminal.send("n")
   await waitFor(() => s.screen.lines.at(-1)!.includes("x stop"), "kept")
   expect(s.control.subagents()[0]?.status).toBe("running")
   s.terminal.send("x")
-  await waitFor(() => s.screen.lines.at(-6) === question, "asked again")
-  expect(s.screen.lines.slice(-6, -4)).toEqual([question, `╭${"─".repeat(88)}╮`])
+  await waitFor(() => s.screen.lines.at(-5) === question, "asked again")
+  expect(s.screen.lines.slice(-5, -3)).toEqual([question, `╭${"─".repeat(88)}╮`])
   s.terminal.send("y")
   s.release()
   await waitFor(() => s.view().includes("‖ stopped by the user"), "stopped")
@@ -1287,7 +1287,7 @@ test("the viewer scrolls, follows the tail again at the end, and redraws on resi
   await s.idle()
   s.terminal.send("/agents view 1\r")
   await waitFor(() => s.view().includes("── done ──"), "the viewer")
-  expect(s.screen.lines.at(-6)).toBe("── done ──")
+  expect(s.screen.lines.at(-5)).toBe("── done ──")
   expect(s.screen.lines.at(-1)).toContain("following")
   s.terminal.send("\x1b[5~") // PgUp
   await waitFor(() => !s.screen.lines.at(-1)!.includes("following"), "scrolled up")
@@ -1295,7 +1295,7 @@ test("the viewer scrolls, follows the tail again at the end, and redraws on resi
   expect(s.view()).not.toContain("── done ──")
   s.terminal.send("\x1b[H") // Home
   await waitFor(() => s.screen.lines[3] === "" && s.screen.lines[4] === "› task for the explorer", "the top")
-  expect(s.screen.lines.at(-1)).toMatch(/^ {2}1–12 of 46 · /)
+  expect(s.screen.lines.at(-1)).toMatch(/^ {2}1–13 of 46 · /)
   s.terminal.send("\x1b[B") // ↓
   await waitFor(
     () => s.screen.lines[3] === "› task for the explorer" && s.screen.lines[4] === "",
@@ -1307,9 +1307,9 @@ test("the viewer scrolls, follows the tail again at the end, and redraws on resi
   await waitFor(() => s.screen.lines.at(-1)!.includes("following") && s.screen.lines.length === 12, "resized")
   await Bun.sleep(60)
   expect(s.screen.lines[0]).toMatch(/^✓ done Check explorer/)
-  expect(s.screen.lines.at(-6)).toBe("── done ──")
-  expect(s.screen.lines.at(-7)).toBe("")
-  expect(s.screen.lines.at(-8)).toBe("  answer line 40")
+  expect(s.screen.lines.at(-5)).toBe("── done ──")
+  expect(s.screen.lines.at(-6)).toBe("")
+  expect(s.screen.lines.at(-7)).toBe("  answer line 40")
   s.terminal.send("q")
   await waitForMain(s)
   s.terminal.send("\x03")
@@ -1562,8 +1562,8 @@ test("viewer streams partial tool output through the host's running renderer", a
   )
   await s.bus.flush()
   const rows = s.render().split("\n")
-  expect(rows).toContain("│ one")
-  expect(rows).toContain("│ two")
+  expect(rows).toContain("│   one")
+  expect(rows).toContain("│   two")
   expect(rows.some((row) => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] bash build/.test(row))).toBe(true)
   s.host.unload("builtin:agent")
 })

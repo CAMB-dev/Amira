@@ -66,13 +66,22 @@ test("↑↓ move the selection, wrapping; Tab completes the name with a space",
   expect(popup.handleKey(key("tab"))).toEqual({ type: "replace", text: "/compact " })
 })
 
-test("Enter runs the selected command, but a bare slash runs nothing until one is picked", async () => {
+test("Enter runs the selected command; a bare slash preselects the first one but Enter waits", async () => {
   expect((await popupFor("/mo")).popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/model" })
-  const { popup } = await popupFor("/")
+  // One letter typed is enough for Enter to run the marked row.
+  expect((await popupFor("/c")).popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/clear" })
+  const { popup, lines } = await popupFor("/")
+  // The first row is marked, but nothing is typed or picked yet: Enter does nothing.
+  expect(popup.canAccept).toBe(false)
+  expect(lines()[0]).toStartWith("› /clear")
   expect(popup.handleKey(key("enter"))).toEqual({ type: "handled" })
-  // The first ↓ marks the first row.
+  expect(popup.open).toBe(true)
+  // Tab still completes the marked row.
+  expect(popup.handleKey(key("tab"))).toEqual({ type: "replace", text: "/clear " })
+  // ↓ moves on from the preselected first row, and a picked row runs.
   popup.handleKey(key("down"))
-  expect(popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/clear" })
+  expect(popup.canAccept).toBe(true)
+  expect(popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/compact" })
 })
 
 test("argument candidates: Tab fills them in; Enter keeps typed text unless it is part of one", async () => {
@@ -187,7 +196,7 @@ test("long lists scroll with the selection and show where it is", async () => {
   const { popup, lines } = await popupFor("/", many)
   expect(lines()).toHaveLength(9)
   expect(lines().at(-1)).toBe("  1/20")
-  for (let i = 0; i < 11; i++) popup.handleKey(key("down"))
+  for (let i = 0; i < 10; i++) popup.handleKey(key("down"))
   expect(lines()).toContain("› /c10")
   expect(lines()).not.toContain("  /c0")
   expect(lines().at(-1)).toBe("  11/20")
@@ -216,16 +225,15 @@ function hostSource(): CompletionSource {
 
 test("a command row shows its aliases; typing an alias finds it and Tab completes the name", async () => {
   const all = await popupFor("/", hostSource())
-  // A bare "/" marks no row: Enter does nothing until one is picked. The name column is as wide
-  // as the longest name, at most 40% of the width; a longer name is cut.
+  // A bare "/" preselects the first row. The name column is as wide as the longest name, at
+  // most 40% of the width; a longer name is cut.
   expect(all.lines()).toEqual([
-    "  /ds → /model deepseek/…  Switch the model",
+    "› /ds → /model deepseek/…  Switch the model",
     "  /model [ref]             Switch the model",
     "  /quit (exit, q)          Leave Amira",
   ])
-  expect(all.popup.handleKey(key("enter"))).toEqual({ type: "handled" })
   all.popup.handleKey(key("down"))
-  expect(all.lines()[0]).toStartWith("› /ds")
+  expect(all.lines()[1]).toStartWith("› /model")
   const { popup, lines } = await popupFor("/ex", hostSource())
   expect(lines()).toEqual(["› /quit (exit, q)  Leave Amira"])
   expect(popup.handleKey(key("tab"))).toEqual({ type: "replace", text: "/quit " })

@@ -233,7 +233,7 @@ test("reads in a row become one Explored row, which unfolds to the calls", async
   terminal.send("go\r")
   await shows("Both read.")
   await idle()
-  expect(withoutClocks(view())).toContain("└ Read 2 files  ▸\n\n  Both read.")
+  expect(withoutClocks(view())).toContain("└─Read 2 files  ▸\n\n  Both read.")
   expect(view()).not.toContain("Read a.ts")
   // Selected, Enter replaces the folded row with each original call.
   terminal.send(CTRL_UP)
@@ -241,12 +241,12 @@ test("reads in a row become one Explored row, which unfolds to the calls", async
   await waitFor(() => /tool call \d+ of|Explored \d+ of/.test(view()), "the row selected")
   terminal.clearWrites()
   terminal.send("\r")
-  await waitFor(() => view().includes("├ Read a.ts"), "unfolded")
+  await waitFor(() => view().includes("├─Read a.ts"), "unfolded")
   // A: occupied root-marker cells are selected in inverse video; blank gutters get ▌.
   for (const marker of ["├", "│", "└"]) expect(terminal.output).toContain(`\x1b[7m${marker}`)
   expect(view()).toMatch(
     new RegExp(
-      `├ Read a\\.ts +${blockClock("tool")}\\n│ ✓ contents of a\\.ts …\\n└ Read b\\.ts\\n▌ ✓ contents of b\\.ts …`,
+      `├─Read a\\.ts +${blockClock("tool")}\\n│ ✓ contents of a\\.ts …\\n└─Read b\\.ts\\n▌ ✓ contents of b\\.ts …`,
     ),
   )
   terminal.send(ESC)
@@ -303,7 +303,7 @@ test("the conversation is drawn on the alternate screen and printed to the norma
     "› what is in a.ts?",
     "",
     "",
-    "└ read a.ts",
+    "└─read a.ts",
     "  ✓ contents of a.ts (+2 lines)",
     "",
     "  The file has three lines.",
@@ -330,12 +330,11 @@ test("the conversation is drawn on the alternate screen and printed to the norma
   expect(clockRows[0]).toBe(
     `${userHead}${" ".repeat(58 - visibleWidth(userHead) - visibleWidth(userClock))}${userClock}`,
   )
-  const toolHead = "└ read a.ts"
+  const toolHead = "└─read a.ts"
   expect(clockRows[1]).toBe(`${toolHead}${" ".repeat(58 - visibleWidth(toolHead) - clockCells)}${clock}`)
   expect(screen.lines[0]).toMatch(/^ {2}\/work\/proj +0 \/ 128K$/)
   expect(screen.lines[1]).toBe("")
-  expect(screen.lines.at(-3)).toBe(`╰${"─".repeat(58)}╯`)
-  expect(screen.lines.at(-2)).toBe(`${" ".repeat(51)}m1 · auto`)
+  expect(screen.lines.at(-2)).toBe(`╰${"─".repeat(46)} m1 · auto ─╯`)
   expect(screen.lines.at(-1)).toBe("  shift+tab mode  ·  ctrl+o detail  ·  ? keys")
   terminal.send("\x03")
   expect(await exited).toBe(0)
@@ -469,13 +468,13 @@ test("parallel tool calls keep their places in call order and finish in place", 
   await waitFor(
     () =>
       new RegExp(
-        `[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow a\\.ts +\\d+(?:\\.\\d+)?s {2}${blockClock("tool")}\\n└ fast b\\.ts {2}✓ fast result`,
+        `[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] slow a\\.ts +\\d+(?:\\.\\d+)?s {2}${blockClock("tool")}\\n└─fast b\\.ts {2}✓ fast result`,
       ).test(view()),
     "fast done in place",
   )
   // The activity line stays while tools run: its spinner, the tool still running and the time.
   await waitFor(
-    () => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 1 tool running… \d+(?:\.\d+)?s +[^\n]*esc stop$/m.test(view()),
+    () => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 1 tool running… +\d+(?:\.\d+)?s +[^\n]*esc stop$/m.test(view()),
     "activity",
   )
   expect(view()).toContain("esc stop")
@@ -485,7 +484,7 @@ test("parallel tool calls keep their places in call order and finish in place", 
   await idle()
   expect(view()).toMatch(
     new RegExp(
-      `├ slow a\\.ts {2}✓ slow result +${blockClock("tool")}\\n└ fast b\\.ts {2}✓ fast result\\n\\n {2}done`,
+      `├─slow a\\.ts {2}✓ slow result +${blockClock("tool")}\\n└─fast b\\.ts {2}✓ fast result\\n\\n {2}done`,
     ),
   )
   terminal.send("\x03")
@@ -542,7 +541,7 @@ test("sub-agents stay under their call, also running in the background after the
   await waitFor(
     () =>
       new RegExp(
-        `└ launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \\d+s · 0 tok\\n {4}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs/app\\.log`,
+        `└─launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \\d+s · 0 tok\\n {4}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs/app\\.log`,
       ).test(view()),
     "rows under the call",
   )
@@ -556,7 +555,7 @@ test("sub-agents stay under their call, also running in the background after the
   await waitFor(
     () =>
       new RegExp(
-        `└ launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ ✓ done    Scan the logs · explorer · \\d+\\.\\ds · 0 tok`,
+        `└─launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─✓ done    Scan the logs · explorer · \\d+\\.\\ds · 0 tok`,
       ).test(view()),
     "end line under the call",
   )
@@ -616,14 +615,14 @@ test("a compact spawn group is one line under its call, with its owner's status,
   await waitFor(
     () =>
       new RegExp(
-        `└ flow {2}✓ Started in the background +${blockClock("tool")}\\n {2}└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \\S+ tok · Explore · 0/3 agents`,
+        `└─flow {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \\S+ tok · Explore · 0/3 agents`,
       ).test(view()),
     "one line for the group under its call",
   )
   expect(view()).not.toContain("Scan api")
   group!.setStatus("Verify · 2/3 agents")
   await waitFor(
-    () => /└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Verify · 2\/3 agents/.test(view()),
+    () => /└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Verify · 2\/3 agents/.test(view()),
     "the new status",
   )
   release()
@@ -633,7 +632,7 @@ test("a compact spawn group is one line under its call, with its owner's status,
   await waitFor(
     () =>
       !/Scan (api|core|tui)/.test(view()) &&
-      /^ {2}└ ✓ done {4}workflow demo · 3\/3 done · \S+ tok · Verify · 2\/3 agents$/m.test(view()),
+      /^ {2}└─✓ done {4}workflow demo · 3\/3 done · \S+ tok · Verify · 2\/3 agents$/m.test(view()),
     "ended",
   )
   terminal.send("\x03")
@@ -671,12 +670,12 @@ test("the members of a group a command started share one block: a compact group 
     group.spawn({ role: "explorer", title, prompt: `step ${title}` }),
   )
   await waitFor(
-    () => /└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Answer · 0\/3 agents/.test(view()),
+    () => /└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \S+ tok · Answer · 0\/3 agents/.test(view()),
     "the compact group",
   )
   await bus.flush()
   await Bun.sleep(50)
-  expect(view().match(/└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] in the background/g)).toHaveLength(1)
+  expect(view().match(/└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] in the background/g)).toHaveLength(1)
   expect(view().match(/workflow demo/g)).toHaveLength(1)
   expect(view()).not.toContain("Scan api")
   // Selected, it is named as its head says, not as a tool call.
@@ -717,7 +716,7 @@ test("blocks fold and unfold: a tool call's output, a reply's details; Ctrl+O ap
   terminal.send("\r")
   await waitFor(() => view().includes("line 3"), "unfolded")
   // A: selecting output replaces its blank marker cell without moving content from column 2.
-  expect(view()).toMatch(/▌ line 2\n▌ line 3/)
+  expect(view()).toMatch(/▌ {3}line 2\n▌ {3}line 3/)
   terminal.send(" ")
   await waitFor(() => !view().includes("line 3"), "folded again")
   // Esc stops selecting; Ctrl+O then shows every call in full, folded ones keeping theirs.
@@ -799,7 +798,7 @@ test("a click selects no block: a draft keeps Enter, typing types; right-click s
   terminal.send("go\r")
   await shows("first answer")
   await idle()
-  const row = screen.lines.findIndex((l) => l.includes("└ read a.ts"))
+  const row = screen.lines.findIndex((l) => l.includes("└─read a.ts"))
   expect(row).toBeGreaterThanOrEqual(0)
   terminal.send("next question")
   await shows("│ › next question")
@@ -810,7 +809,7 @@ test("a click selects no block: a draft keeps Enter, typing types; right-click s
   expect(view()).not.toMatch(SELECT_BAR)
   expect(agent.messages.filter((m) => m.role === "user")).toHaveLength(2)
   // With the input empty a click selects no block either (that is Ctrl+↑): typing still types.
-  const again = screen.lines.findIndex((l) => l.includes("└ read a.ts"))
+  const again = screen.lines.findIndex((l) => l.includes("└─read a.ts"))
   terminal.send(click(again))
   terminal.send(click(again - 1))
   terminal.send("x")
@@ -1073,8 +1072,10 @@ test("Ctrl+F finds text in the transcript, highlights matches and moves between 
   expect(view()).not.toContain("newer")
   expect(view()).not.toContain("shift+tab mode")
   expect(view()).toContain("needle 30")
-  // The current match is marked (inverse and underlined), the other one inverse.
-  expect(terminal.output).toContain("\x1b[7;4mneedle\x1b[27;24m")
+  // The current match has the bold find background, not inverse video.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: matching SGR sequences
+  expect(terminal.output).toMatch(/\x1b\[1m\x1b\[48;[\d;]+m(?:\x1b\[38;[\d;]+m)?needle/)
+  expect(terminal.output).not.toContain("\x1b[7;4mneedle")
   terminal.send("\r")
   await shows("1/2")
   expect(view()).toContain("needle 5")
@@ -1208,7 +1209,7 @@ test("a selected call opens the sub-agent viewer on its sub-agent", async () => 
   )
   terminal.send("go\r")
   await waitFor(
-    () => /└ (?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working|✓ done {3}) Scan the logs · explorer/.test(view()),
+    () => /└─(?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working|✓ done {3}) Scan the logs · explorer/.test(view()),
     "the child row",
   )
   finish()
@@ -1235,7 +1236,7 @@ test("a selected row of background sub-agents opens the viewer on them with →"
   const group = tree!.createGroup(agent, { name: "workflow demo", compact: true })
   const kid = group.spawn({ role: "explorer", title: "Scan api", prompt: "scan" })
   await waitFor(
-    () => /└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✓] (?:working |done {4})workflow demo ·/.test(view()),
+    () => /└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✓] (?:working |done {4})workflow demo ·/.test(view()),
     "the compact group",
   )
   await bus.flush()
@@ -1262,7 +1263,7 @@ test("opening a child without the agent extension prints that its live view is u
   const group = tree!.createGroup(agent, { name: "workflow demo", compact: true })
   const kid = group.spawn({ role: "explorer", title: "Scan api", prompt: "scan" })
   await waitFor(
-    () => /└ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✓] (?:working |done {4})workflow demo ·/.test(view()),
+    () => /└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✓] (?:working |done {4})workflow demo ·/.test(view()),
     "the compact group",
   )
   await bus.flush()
@@ -1341,13 +1342,13 @@ test("dialogs answer in the bottom area; forms and the viewer take the screen wi
   terminal.send("\x1b[B\r")
   await shows("thanks")
   await idle()
-  expect(view()).toContain("└ ask  ✓ true")
+  expect(view()).toContain("└─ask  ✓ true")
   // A form draws over the transcript on the same alternate screen.
   const form = host.ui.api("x").form(webhookForm)
   await shows("Where to send build results")
   terminal.send("https://ci.example\x13")
   expect(await form).toEqual({ url: "https://ci.example" })
-  await shows("└ ask  ✓ true")
+  await shows("└─ask  ✓ true")
   // So does the sub-agent viewer.
   terminal.send("/agents view\r")
   await shows("No sub-agents")
@@ -1381,7 +1382,7 @@ test("a resumed session shows its history as blocks, and the printout keeps it",
   await shows("── resumed")
   // A: resumed history uses the same root-marker/content grid as the live transcript.
   const shown =
-    /── resumed s_[^\n]*─\n\n\n› earlier question\n\n\n {2}Earlier answer\.\n\n└ read old\.ts {2}✓ old contents/
+    /── resumed s_[^\n]*─\n\n\n› earlier question\n\n\n {2}Earlier answer\.\n\n└─read old\.ts {2}✓ old contents/
   expect(view()).toMatch(shown)
   terminal.send("\x03")
   await exited
@@ -1407,8 +1408,8 @@ test("a resumed session shows a call rejected at its approval prompt as it was l
     } as Message,
   ]
   const { terminal, view, shows, exited } = await setup([], { history })
-  await shows("└ read old.ts")
-  expect(view()).toContain("└ read old.ts  ⊘ interrupted")
+  await shows("└─read old.ts")
+  expect(view()).toContain("└─read old.ts  ⊘ interrupted")
   expect(view()).not.toContain("✗ read old.ts")
   terminal.send("\x03")
   await exited
@@ -1706,30 +1707,21 @@ test("a resize fits the image again: fewer rows on a lower screen", async () => 
   await shows("bottom")
   await idle()
   await waitFor(() => imageRows(screen).length === 6, "the image")
-  // The separate status row clips one more of the four fitted image rows.
+  // With the status in the composer's border, two of the four fitted image rows show.
   resize(60, 12)
   await waitFor(() => screen.images.at(-1)!.cols === 3, "the resized image")
-  expect(screen.images.at(-1)).toMatchObject({ rows: 1, cols: 3, screenRow: PANE_TOP + 1 })
+  expect(screen.images.at(-1)).toMatchObject({ rows: 2, cols: 3, screenRow: PANE_TOP + 1 })
   expect(imageRows(screen)).toEqual(expectedImageRows(screen, 4))
   // Constant-height scrolling reveals one image row per step below the compact overlay.
   terminal.send(SHIFT_UP)
-  await waitFor(() => screen.images.at(-1)!.rows === 2, "the image at 2 rows")
-  expect(screen.images.at(-1)).toMatchObject({ rows: 2, cols: 3, screenRow: PANE_TOP + 1 })
-  // Both text neighbors are clipped now, so assert the uncovered image cells directly.
-  expect(imageRows(screen)).toEqual(Array.from({ length: 2 }, (_, row) => PANE_TOP + 1 + row))
-  terminal.send(SHIFT_UP)
   await waitFor(() => screen.images.at(-1)!.rows === 3, "the image at 3 rows")
   expect(screen.images.at(-1)).toMatchObject({ rows: 3, cols: 3, screenRow: PANE_TOP + 1 })
-  // Both text neighbors are clipped in this compact frame; assert the uncovered cells directly.
+  // Both text neighbors are clipped now, so assert the uncovered image cells directly.
   expect(imageRows(screen)).toEqual(Array.from({ length: 3 }, (_, row) => PANE_TOP + 1 + row))
   terminal.send(SHIFT_UP)
-  await shows("3 rows below")
-  await Bun.sleep(30)
-  // The fitted image still has four rows, but only three fit below the compact overlay
-  // and above the scroll note now that the composer status consumes its own row.
-  expect(screen.images.at(-1)).toMatchObject({ rows: 3, cols: 3, screenRow: PANE_TOP + 1 })
-  expect(imageRows(screen)).toHaveLength(3)
-  expect(imageRows(screen)).toEqual(Array.from({ length: 3 }, (_, row) => PANE_TOP + 1 + row))
+  await waitFor(() => screen.images.at(-1)!.rows === 4, "the image at 4 rows")
+  expect(screen.images.at(-1)).toMatchObject({ rows: 4, cols: 3, screenRow: PANE_TOP + 1 })
+  expect(imageRows(screen)).toEqual(Array.from({ length: 4 }, (_, row) => PANE_TOP + 1 + row))
   // Back to the first size: the size drawn before is still there, drawn again at once.
   const drawn = screen.images.length
   resize(60, 24)

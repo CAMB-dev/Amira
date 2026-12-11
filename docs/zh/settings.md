@@ -330,6 +330,8 @@ Amira 没有内置 provider：每个条目都需要 `dialect` 和 `baseUrl`，�
 | `tui.submitWhileWorking` | `"steer" \| "queue"` | `"steer"` | 轮次进行中按 Enter 的行为：`"steer"` 把消息发进正在进行的轮次（引导），`"queue"` 让消息排队到轮次结束后发送。排队键执行另一种行为。 |  |
 | `tui.images` | `"auto" \| "on" \| "off"` | `"auto"` | 在回复中显示图片（需安装 `images` 扩展）：`"auto"` 在终端支持时显示，`"on"` 总是显示，`"off"` 从不显示。 |  |
 | `tui.shellOutputLines` | `number` | `3` | 成功的 shell 命令在结果下方显示的最后几行输出；`0` 表示不显示。 |  |
+| `tui.panelLayout` | `"auto" \| "float" \| "dock" \| "tabbed" \| "sidebar"` | `"auto"` | 实时面板（后台任务、TODO、Swarm、Workflow）的位置：`"float"` 在宽终端（`>=120` 列）把卡片放在输入框右上方，只在对话记录的空白行上显示，否则改为 dock；`"dock"` 在输入框上方用一个细框卡片堆叠显示；`"tabbed"` 在限高卡片中一次显示一个面板，每个面板一个标签（`alt+t` 切到下一个）；`"sidebar"` 在宽终端且面板至少有 6 行时占用右侧全高的一列，否则改为 dock；`"auto"` 在宽终端用 `"float"`，窄终端用 `"tabbed"`。 |  |
+| `tui.panelStyle` | `"frame" \| "collapsed"` | `"frame"` | 实时面板的显示方式：`"frame"` 用细框完整显示；`"collapsed"` 折叠为一行摘要（`▸ Todo 2/5 · Tasks ⠋1`），按折叠键（`panels.toggle`，默认 `ctrl+t`）在原位置展开。 |  |
 
 ## 子 agent
 

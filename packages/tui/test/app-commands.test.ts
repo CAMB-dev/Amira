@@ -6,7 +6,7 @@ import type { Agent } from "@amira/core"
 import { defaultKeys, Keybindings } from "../src/keybindings.ts"
 import { closeImageApp, setup, skillSetup, testCommands, testSkill, waitFor } from "./app-harness.ts"
 
-test("typing a slash opens the command list below the editor; Tab and Enter complete and run", async () => {
+test("typing a slash opens the command list above the editor; Tab and Enter complete and run", async () => {
   const log: string[] = []
   const { terminal, live, shows, exited } = await setup([], { commands: testCommands(log) })
   terminal.send("/")
@@ -16,9 +16,17 @@ test("typing a slash opens the command list below the editor; Tab and Enter comp
   // A: the prompt sits inside the intact frame, with content at cell four.
   const editorRow = rows.findIndex((l) => /^│ › \/ *│$/.test(l.trimEnd()))
   expect(editorRow).toBeGreaterThan(-1)
-  expect(popupRow).toBeGreaterThan(editorRow)
-  // The list follows the separate status row, replaces the hint, and ends with its own hint.
+  // The list sits against the box's top border, its first command preselected.
+  expect(popupRow).toBeLessThan(editorRow)
+  expect(rows[popupRow]).toStartWith("  › /clear")
+  expect(rows[editorRow - 2]).toMatch(/^ {4}\/\S+/)
+  // Under the box, the list's own hint replaces the key hint. Nothing is typed after the "/"
+  // yet, so Enter does not run the marked row and the hint does not offer it.
   expect(rows.filter((l) => l.trim()).at(-1)).toContain("↑↓ select · tab complete · esc close")
+  terminal.send("\r")
+  await Bun.sleep(40)
+  expect(log).toEqual([])
+  expect(live()).toContain("› /clear")
   expect(rows.slice(editorRow).join("\n")).not.toContain("mock/m1")
   expect(live()).not.toContain("shift+tab mode")
   // Prefix first: "/he" puts help on top; Tab completes it, Enter runs it.
@@ -47,21 +55,19 @@ test("typing a command: fullscreen reserves room for its list and each key draws
   const boxTop = (lines: string[]) => lines.findIndex((l) => l.startsWith("╭"))
   const top = boxTop(frames.at(-1)!)
   expect(top).toBeGreaterThan(-1)
-  /** The rows between the separate status row and the popup's hint. */
-  const list = (lines: string[]) => {
+  /** The `rows` rows right above the box, where the list opens, and the status in its bottom border. */
+  const list = (lines: string[], rows: number) => {
     const bottom = lines.findIndex((l) => l.startsWith("╰"))
-    expect(lines[bottom]).toBe(`╰${"─".repeat(58)}╯`)
-    expect(lines[bottom + 1]).toBe(`${" ".repeat(51)}m1 · auto`)
-    const start = bottom + 2
-    const end = lines.findIndex((l) => l.startsWith("  ↑↓ select") || l.startsWith("  tab complete"))
-    return end === -1 ? [] : lines.slice(start, end).map((l) => l.trimEnd())
+    expect(lines[bottom]).toBe(`╰${"─".repeat(46)} m1 · auto ─╯`)
+    const top = boxTop(lines)
+    return lines.slice(top - rows, top).map((l) => l.trimEnd())
   }
   const steps: [string, string[]][] = [
     [
       "/",
       [
-        // Nothing marked on a bare "/"; names show the arguments they take.
-        "    /clear                  Start a new session",
+        // The first command is preselected; names show the arguments they take.
+        "  › /clear                  Start a new session",
         "    /help                   List the slash commands",
         "    /model [provider/mode…  Switch the model",
         "    /quit                   Leave Amira",
@@ -84,8 +90,9 @@ test("typing a command: fullscreen reserves room for its list and each key draws
     await Bun.sleep(60)
     const drawn = frames.slice(before)
     expect({ key: k, frames: drawn.length }).toEqual({ key: k, frames: 1 })
-    expect(boxTop(drawn[0]!)).toBe(top - listRows)
-    expect(list(drawn[0]!)).toEqual([...expected, ...Array(listRows - expected.length).fill("")])
+    // The box stays put; the list keeps the rows it had, blank above it, so it stays against the box.
+    expect(boxTop(drawn[0]!)).toBe(top)
+    expect(list(drawn[0]!, listRows)).toEqual([...Array(listRows - expected.length).fill(""), ...expected])
   }
   terminal.send("\x03")
   terminal.send("\x03")
@@ -154,8 +161,8 @@ for (const mode of ["fullscreen"] as const) {
       await s.idle()
       expect(s.all().match(/\/swarm goal/g)).toHaveLength(1)
       expect(s.all()).not.toContain(longPrompt)
-      // The note of what it loaded renders inside the command's card.
-      expect(s.all()).toMatch(/╭─ \/swarm goal ─+╮\n│ Coordinating workers +│/)
+      // The note of what it loaded is one quiet line beside the command.
+      expect(s.all()).toContain("  /swarm goal · Coordinating workers\n")
       expect(s.agent.messages[0]).toEqual(
         userMessage(longPrompt, { text: "/swarm goal", note: "Coordinating workers" }),
       )
@@ -346,8 +353,28 @@ test("Esc closes the popup without leaving the text; Enter then runs what was ty
   expect(live()).toContain("│ › /sta")
   terminal.send("tus\r")
   await shows("STATUS OK")
-  expect(all()).toContain("/status")
-  expect(all()).toContain("╭─")
+  expect(all()).toContain("/status · STATUS OK")
+  terminal.send("\x03")
+  await exited
+})
+
+test("Esc on a lone trigger closes the list and clears it, so the next command is not //status", async () => {
+  const { terminal, live, all, shows, exited } = await setup([], {
+    commands: testCommands([]),
+    files: ["README.md"],
+  })
+  terminal.send("/")
+  await waitFor(() => live().includes("› /clear"), "popup")
+  terminal.send("\x1b[27u")
+  await waitFor(() => live().includes("│ › Message Amira"), "cleared")
+  expect(live()).not.toContain("/clear")
+  terminal.send("/status\r")
+  await shows("STATUS OK")
+  expect(all()).not.toContain("//status")
+  terminal.send("@")
+  await waitFor(() => live().includes("› README.md"), "file list")
+  terminal.send("\x1b[27u")
+  await waitFor(() => live().includes("│ › Message Amira") && !live().includes("README.md"), "cleared @")
   terminal.send("\x03")
   await exited
 })
@@ -392,7 +419,7 @@ test("a command that sends a long prompt shows as typed, with its note, while th
   await s.idle()
   const text = s.all()
   expect(text.match(/\/review-pr 123/g)).toHaveLength(1)
-  expect(text).toMatch(/╭─ \/review-pr 123 ─+╮\n│ Loaded skill review-pr \(40 lines\) +│/)
+  expect(text).toContain("  /review-pr 123 · Loaded skill review-pr (40 lines)\n")
   expect(text).not.toContain("instruction line")
   const sent = s.mock.requests[0]!.messages[0]!
   expect(sent).toEqual({ role: "user", content: [{ type: "text", text: long }] })
@@ -468,7 +495,7 @@ test("a line an input handler claims runs at once, also during a turn, and never
   await shows("→ writer: message sent")
   expect(got).toEqual(["@writer keep it short"])
   await idle()
-  expect(all()).toContain("╭─ @writer keep it short ")
+  expect(all()).toContain("  @writer keep it short · → writer: message sent")
   // Not steered into the turn: the model only ever saw the first message.
   expect(mock.requests).toHaveLength(1)
   expect(JSON.stringify(agent.messages)).not.toContain("keep it short")

@@ -8,7 +8,7 @@ import {
   toolResultText,
 } from "@amira/api"
 import { stripAnsi, truncateToWidth, visibleWidth } from "@amira/tui-kit"
-import { agentCountsMark, agentCountsText, timestampIn } from "../format.ts"
+import { agentCountsMark, agentCountsText, timestampIn, treeArm } from "../format.ts"
 import { glyphs, viewEllipsis } from "../glyphs.ts"
 import { markerPrefix } from "../grid.ts"
 import { childrenOf, isActive, type SubagentNode, subagentCounts, subtree, treeRows } from "../subagents.ts"
@@ -187,7 +187,7 @@ export class ToolBlock extends Block {
       const text = `${members} ${glyphs.separator} ${agentCountsText(counts)}`
       rows = [
         truncateToWidth(
-          `${markerPrefix(theme.muted(glyphs.treeLast))}${agentCountsMark(counts, theme, env.spinner)} ${theme.muted(text)}`,
+          `${markerPrefix(theme.muted(treeArm(true)))}${agentCountsMark(counts, theme, env.spinner)} ${theme.muted(text)}`,
           treeWidth,
           viewEllipsis(),
         ),

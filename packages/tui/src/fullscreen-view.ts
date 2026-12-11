@@ -6,12 +6,14 @@ import {
   FullScreenRenderer,
   formCardWidth,
   isColorEnabled,
+  type MouseInput,
   modes,
   ProcessTerminal,
   presentEmoji,
   stripAnsi,
   stripColors,
   truncateToWidth,
+  visibleWidth,
   wrapText,
 } from "@amira/tui-kit"
 import { pauseFullScreen } from "../../tui-kit/src/renderer-controls.ts"
@@ -32,7 +34,7 @@ import {
   ToolBlock,
   userBlock,
 } from "./blocks.ts"
-import { messageTimestamp } from "./format.ts"
+import { clockCells, messageTimestamp } from "./format.ts"
 import { createFindSelect } from "./fullscreen/find-select.ts"
 import { historyBlocks } from "./fullscreen/history-blocks.ts"
 import { createMouse } from "./fullscreen/mouse.ts"
@@ -43,6 +45,7 @@ import { CONTENT_INSET, contentRoom } from "./grid.ts"
 import { sessionBoundary } from "./history.ts"
 import { contentGeometry, insetLines, marginView } from "./margins.ts"
 import { stickyPromptOverlay } from "./pane/sticky-prompt.ts"
+import { blankFrom, FLOAT_MIN_ROWS } from "./panel-layout.ts"
 import { cellsOf } from "./text-selection.ts"
 import { OUTPUT_LINES } from "./tool-view.ts"
 import { type NoticeLevel, noticeLines } from "./transcript.ts"
@@ -51,6 +54,8 @@ import { activationBoundary, type TranscriptView, View, type ViewHost } from "./
 
 /** The renderer's shortest time between frames. */
 const FRAME_MS = 16
+/** How long the docked card's rows stay blank, the view at the end, before the card floats again. */
+const FLOAT_RETRY_MS = 1000
 /** Rows the transcript keeps when a dialog wants the screen. */
 const MIN_TRANSCRIPT_ROWS = 3
 
@@ -125,6 +130,38 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
   /** Rows of the transcript in the last frame, for mouse clicks. */
   let paneRows = 0
   let paneTop = 0
+  /** The transcript's width this frame: narrower while a sidebar takes the right columns. */
+  let activeLeftWidth: number | undefined
+  /** The float card's rows (top inclusive, bottom exclusive) and first column, content-relative. */
+  let floatRect: { top: number; bottom: number; left: number } | undefined
+  /** The sidebar's first column; it runs the full height. */
+  let sidebarLeft = Number.POSITIVE_INFINITY
+  /**
+   * The float card fell back to the dock. It stays docked, laid out once a frame, so streaming
+   * text and scrolling do not flip the layout back and forth; the float is tried again after a
+   * resize, a change of panels, or once the card's rows have stayed blank for FLOAT_RETRY_MS
+   * while the transcript follows the end.
+   */
+  let floatDocked = false
+  /** What the dock was decided for: the screen size, the card's width and its panels. */
+  let dockedFor = ""
+  /** Rows the card had when it docked: the rows that must be blank before it floats again. */
+  let dockedCardRows = FLOAT_MIN_ROWS
+  /** Since when the docked card's rows have been blank, while following. */
+  let blankSince: number | undefined
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  const stopRetry = () => {
+    blankSince = undefined
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+  const retryFloat = () => {
+    stopRetry()
+    floatDocked = false
+    renderer.requestRender()
+  }
+  /** A press inside the float card or sidebar: its drags stay there. */
+  let pressOnSide = false
   let pinned: LinesBlock | undefined
   let pinnedRows = 0
 
@@ -165,7 +202,7 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
 
   const findSelect = createFindSelect({
     editorEmpty: () => host.editorEmpty(),
-    contentWidth: () => geometry().width,
+    contentWidth: () => activeLeftWidth ?? geometry().width,
     env,
     keys,
     openSubagent: host.openSubagent ? (id) => host.openSubagent?.(id) : undefined,
@@ -180,7 +217,7 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
 
   /** Makes the exploring calls in a row around `block` one "Explored" row. */
   function regroup(block: Block): void {
-    const run = exploredRun(pane.blocks, block, env(geometry().width))
+    const run = exploredRun(pane.blocks, block, env(activeLeftWidth ?? geometry().width))
     if (!run) return
     pane.insertAfter(run.replaces.at(-1)!, run.group)
     const selected = pane.selected
@@ -192,55 +229,151 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
   const content = new View((width, ctx) => {
     // Covered by an overlay, the transcript is not rendered and its images are not placed.
     if (overlay) return host.overlay.render(width, ctx)
-    const header = host.header?.(width, ctx) ?? []
+    // Live panels at the right edge: a sidebar takes its columns from everything else, a float
+    // card only covers blank transcript rows (else they dock above the input this frame).
+    let side = host.sidePanels?.(width, ctx)
+    const floatFor =
+      side?.kind === "float" ? `${width}x${ctx.rows}:${side.width}:${side.signature ?? ""}` : ""
+    if (floatFor !== dockedFor) {
+      floatDocked = false
+      stopRetry()
+    }
+    // Docked before: the dock again, without trying the float first.
+    const docked = floatDocked && side?.kind === "float" ? side : undefined
+    if (docked) {
+      host.dockSidePanels?.()
+      side = undefined
+    }
+    const sidebar = side?.kind === "sidebar" ? side : undefined
+    const leftWidth = sidebar ? Math.max(40, width - sidebar.width) : width
+    activeLeftWidth = leftWidth
+    floatRect = undefined
+    sidebarLeft = sidebar ? leftWidth : Number.POSITIVE_INFINITY
+    const header = host.header?.(leftWidth, ctx) ?? []
     // The header gap stays fixed; sticky bands overlay the constant-height transcript.
     if (header.length) header.push("")
-    if (activeBoundary) header.push(...activationBoundary(activeBoundary, width, theme))
+    if (activeBoundary) header.push(...activationBoundary(activeBoundary, leftWidth, theme))
     paneTop = header.length
     const barRows = findSelect.finding || pane.selected ? 1 : 0
     // One editor row, two edges, status and footer take precedence on short screens.
     // Still leave at least one transcript row and its scroll note.
     const bottomRoom = Math.max(1, ctx.rows - paneTop - barRows - 2)
     const budget = Math.min(bottomRoom, Math.max(5, ctx.rows - MIN_TRANSCRIPT_ROWS - 1 - barRows - paneTop))
-    const bottom = host.bottom(width, ctx, budget)
-    const available = Math.max(1, ctx.rows - bottom.length - barRows - 1 - paneTop)
-    const frameEnv = env(width)
-    pinned = undefined
-    pinnedRows = 0
-    const rows = pane.render(frameEnv, available, (layout) => {
-      const sticky = header.length ? stickyPromptOverlay(pane.blocks, layout, frameEnv, available) : undefined
-      pinned = sticky?.block
-      pinnedRows = sticky?.lines.length ?? 0
-      return sticky?.lines ?? []
-    })
+    const frameEnv = env(leftWidth)
+    const layout = () => {
+      const bottom = host.bottom(leftWidth, ctx, budget)
+      const available = Math.max(1, ctx.rows - bottom.length - barRows - 1 - paneTop)
+      pinned = undefined
+      pinnedRows = 0
+      const rows = pane.render(frameEnv, available, (layout) => {
+        const sticky = header.length
+          ? stickyPromptOverlay(pane.blocks, layout, frameEnv, available)
+          : undefined
+        pinned = sticky?.block
+        pinnedRows = sticky?.lines.length ?? 0
+        return sticky?.lines ?? []
+      })
+      return { bottom, rows }
+    }
+    // The float is tried at the taller height without the dock; rendering moves the scroll
+    // position (a scrolled view too short for that height follows the end), so a fallback to
+    // the dock lays out again from where the view was.
+    const viewBefore = side?.kind === "float" ? pane.viewState() : undefined
+    let { bottom, rows } = layout()
+    const belowRow = () => {
+      // The row under the transcript says how much is below.
+      if (pane.following) return ""
+      const { rows: n, exact } = pane.rowsBelowSummary()
+      const rowsBelow = `${n}${exact ? "" : "+"} row${n === 1 && exact ? "" : "s"} below`
+      return truncateToWidth(
+        pane.unseen
+          ? (ctx.color
+              ? bold(theme.accent(`  ${glyphs.arrowDown} new output`))
+              : theme.accent(`  ${glyphs.arrowDown} new output`)) +
+              theme.dim(` ${glyphs.separator} `) +
+              theme.fg2(rowsBelow) +
+              theme.muted(endHint())
+          : theme.accent(`  ${glyphs.arrowDown} `) + theme.fg2(rowsBelow) + theme.muted(endHint()),
+        leftWidth,
+        viewEllipsis(),
+      )
+    }
+    let below = belowRow()
+    /** Whether a card of `height` rows at `cardLeft` would cover nothing in the bottom of `region`. */
+    const blankUnder = (region: string[], height: number, cardLeft: number) => {
+      const top = region.length - height
+      if (height < FLOAT_MIN_ROWS || top < 0) return false
+      const covered = (p: { row: number; from: number; to: number }) =>
+        p.row < region.length && p.row + Math.max(1, p.to - p.from) > top
+      return (
+        // A message's right-aligned clock may go under the card; its text may not.
+        region.slice(top).every((row, i) => {
+          const r = pane.rowAt(top + i)
+          const clock = r && r.line >= 0 ? clockCells(pane.lines(r.block, frameEnv), r.line, row) : undefined
+          return blankFrom(row, Math.max(0, cardLeft - 1), clock)
+        }) && !pane.placements.some(covered)
+      )
+    }
+    if (docked) {
+      // The card's rows at the end of the transcript: blank long enough, the float is tried again.
+      if (!pane.following || !blankUnder([...rows, below], dockedCardRows, width - docked.width)) stopRetry()
+      else {
+        const now = Date.now()
+        blankSince ??= now
+        if (now - blankSince >= FLOAT_RETRY_MS) retryFloat()
+        else retryTimer ??= setTimeout(retryFloat, FLOAT_RETRY_MS - (now - blankSince))
+      }
+    }
+    let card: string[] = []
+    if (side?.kind === "float") {
+      // Bottom-anchored on the transcript's last rows and the row under them, never on the
+      // input, status rows or a dialog; it shows only where those rows are blank.
+      const region = [...rows, below]
+      card = side.render(region.length)
+      const cardLeft = width - side.width
+      const top = region.length - card.length
+      const fits = blankUnder(region, card.length, cardLeft)
+      if (fits) floatRect = { top: paneTop + top, bottom: paneTop + region.length, left: cardLeft }
+      else {
+        floatDocked = true
+        dockedFor = floatFor
+        dockedCardRows = Math.max(FLOAT_MIN_ROWS, card.length)
+        stopRetry()
+        host.dockSidePanels?.()
+        side = undefined
+        card = []
+        if (viewBefore) pane.restoreView(viewBefore)
+        ;({ bottom, rows } = layout())
+        below = belowRow()
+      }
+    }
     paneRows = rows.length
     // Rendering refreshes matches as text streams in; the bar uses this frame's counts.
     const bar = findSelect.finding
-      ? [findSelect.findBar(width)]
+      ? [findSelect.findBar(leftWidth)]
       : pane.selected
-        ? [findSelect.selectBar(width)]
+        ? [findSelect.selectBar(leftWidth)]
         : []
     // Image coordinates are transcript-relative; the fixed header stays above them.
     for (const p of pane.placements) ctx.place?.({ ...p, row: p.row + paneTop })
-    // The row under the transcript says how much is below.
-    const { rows: n, exact } = pane.rowsBelowSummary()
-    const rowsBelow = `${n}${exact ? "" : "+"} row${n === 1 && exact ? "" : "s"} below`
-    const below = pane.following
-      ? ""
-      : truncateToWidth(
-          pane.unseen
-            ? (ctx.color
-                ? bold(theme.accent(`  ${glyphs.arrowDown} new output`))
-                : theme.accent(`  ${glyphs.arrowDown} new output`)) +
-                theme.dim(` ${glyphs.separator} `) +
-                theme.fg2(rowsBelow) +
-                theme.muted(endHint())
-            : theme.accent(`  ${glyphs.arrowDown} `) + theme.fg2(rowsBelow) + theme.muted(endHint()),
-          width,
-          viewEllipsis(),
-        )
-    return [...header, ...rows, below, ...bar, ...bottom]
+    const body = [...rows, below, ...bar, ...bottom]
+    if (card.length && side) {
+      const cardLeft = width - side.width
+      const first = rows.length + 1 - card.length
+      card.forEach((line, i) => {
+        const left = truncateToWidth(body[first + i] ?? "", cardLeft, "")
+        body[first + i] = `${left}${" ".repeat(Math.max(0, cardLeft - visibleWidth(left)))}${line}`
+      })
+    }
+    if (!sidebar) return [...header, ...body]
+    // The sidebar runs the full height, header rows included.
+    const column = sidebar.render(ctx.rows)
+    return [...header, ...body].map((left, i) => {
+      const fit = visibleWidth(left) > leftWidth ? truncateToWidth(left, leftWidth, "") : left
+      return `${fit}${" ".repeat(Math.max(0, leftWidth - visibleWidth(fit)))}${column[i] ?? ""}`
+    })
   })
+
   const margined = marginView(content, host.settings)
   // Cache the terminal frame after transcript margins; only cards bypass those margins.
   // Streaming and overlay redraws cannot move the frozen backdrop; a resize draws it again at
@@ -302,13 +435,41 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     paneRows: () => paneRows,
     paneTop: () => paneTop + geometry().rows,
     paneLeft: () => geometry().left,
-    paneWidth: () => geometry().width,
+    paneWidth: () => activeLeftWidth ?? geometry().width,
     stickyPrompt: () => pinned,
     stickyRows: () => pinnedRows,
     requestRender: () => renderer.requestRender(),
     showNote: (text) => host.showNote(text),
     terminal,
   })
+
+  /**
+   * The float card and the sidebar own the pointer over them: the wheel scrolls them (or the
+   * transcript when they have nothing to scroll); presses on them and drags from those presses
+   * never reach the transcript rows they cover, so nothing hidden is clicked. A drag that began
+   * in the transcript goes on there, held at their left edge. Releases go on, to end a drag.
+   */
+  function sidePanelMouse(e: MouseInput): boolean {
+    const x = e.x - geometry().left
+    const y = e.y - geometry().rows
+    const over = floatRect
+      ? y >= floatRect.top && y < floatRect.bottom && x >= floatRect.left
+      : x >= sidebarLeft && y >= 0
+    if (e.action === "press") pressOnSide = over
+    if (e.action === "release") {
+      pressOnSide = false
+      return false
+    }
+    if (e.action === "drag" && !pressOnSide) {
+      // A drag that began in the transcript goes on there, held at the panel's left edge.
+      if (!over) return false
+      const edge = (floatRect ? floatRect.left : sidebarLeft) - 1
+      return mouseHandlers.mouse({ ...e, x: geometry().left + Math.max(0, edge) })
+    }
+    if (!over) return false
+    if (e.action === "wheel") return host.scrollSidePanels?.(e.button === "up" ? -3 : 3) ?? false
+    return true
+  }
 
   const endHint = () => {
     const end = keys.label("scroll.bottom")
@@ -457,6 +618,7 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     renderOverlay: () => renderer.render(),
     stop() {
       subagents.stop()
+      stopRetry()
       mouseHandlers.stopEdgeScroll()
       offEmergency?.()
       if (!started) return
@@ -645,7 +807,7 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     },
     handleInput(e) {
       if (overlay) return false
-      if (e.type === "mouse") return mouseHandlers.mouse(e)
+      if (e.type === "mouse") return sidePanelMouse(e) || mouseHandlers.mouse(e)
       if (e.type === "focus") return false
       if (findSelect.finding) return findSelect.findKey(e)
       if (pane.selected && findSelect.selectKey(e)) return true

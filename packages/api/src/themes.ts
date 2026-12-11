@@ -53,14 +53,27 @@ export const THEME_PALETTE_TOKENS = [
   "number",
   "shimmer",
   "shimmerEnd",
+  "findMatchBg",
+  "findCurrentBg",
+  "findCurrentFg",
 ] as const
 
 export type ThemePaletteToken = (typeof THEME_PALETTE_TOKENS)[number]
 
-/** Shimmer stops are independent overrides, not derived from the accent. */
-export type ThemePalette = Record<Exclude<ThemePaletteToken, "shimmer" | "shimmerEnd">, ThemeHex> & {
+/**
+ * Shimmer stops are independent overrides, not derived from the accent. Find tokens color the
+ * Ctrl+F marks: a background behind each match and a bolder one behind the current match; the
+ * text keeps its own color unless findCurrentFg forces one on the current match.
+ */
+export type ThemePalette = Record<
+  Exclude<ThemePaletteToken, "shimmer" | "shimmerEnd" | "findMatchBg" | "findCurrentBg" | "findCurrentFg">,
+  ThemeHex
+> & {
   shimmer?: ThemeHex
   shimmerEnd?: ThemeHex
+  findMatchBg?: ThemeHex
+  findCurrentBg?: ThemeHex
+  findCurrentFg?: ThemeHex
 }
 
 /** The display vocabulary shared by agent trees, pickers and extension views. */

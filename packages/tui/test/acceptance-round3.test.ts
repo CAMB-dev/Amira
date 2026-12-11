@@ -61,7 +61,7 @@ for (const mode of ["fullscreen"] as const) {
         })
       }
 
-      test(`file completion windows selected files below the composer: ${mode} ${cols}/${margin}`, async () => {
+      test(`file completion windows selected files above the composer: ${mode} ${cols}/${margin}`, async () => {
         const files = Array.from({ length: 12 }, (_, i) => `file${String(i).padStart(2, "0")}.ts`)
         const app = await setup([], { cols, rows: 12, files, settings: { mode, margin, marginRows: 0 } })
         try {
@@ -80,10 +80,9 @@ for (const mode of ["fullscreen"] as const) {
             const left = rows[composer]!.indexOf("│")
             expect(rows[composer]!.indexOf("@")).toBe(left + 4)
             expect(rows[composer - 1]).toMatch(/╭─+╮/)
-            expect(rows[composer + 1]).toMatch(/╰─+╯/)
-            expect(rows[composer + 2]).toContain("m1 · auto")
+            expect(rows[composer + 1]).toMatch(/╰─+ m1 · auto ─╯/)
             const option = rows.findIndex((row) => row.includes(`› ${file}`))
-            expect(option).toBeGreaterThan(composer + 2)
+            expect(option).toBeLessThan(composer - 1)
             expect(rows[option]!.indexOf(file)).toBe(left + 4)
             expect(app.live()).toContain("insert")
             expect(app.live()).toContain("esc close")
@@ -102,9 +101,8 @@ for (const mode of ["fullscreen"] as const) {
         const app = await setup([], { cols, rows: 12, commands, settings: { mode, margin, marginRows: 0 } })
         try {
           app.terminal.send("/")
-          await waitFor(() => app.live().includes("↑↓ select"), "command popup")
-          app.terminal.send("\x1b[B")
-          await Bun.sleep(30)
+          // The first command is marked, but Enter waits for a letter or a pick: the hint offers ↑↓.
+          await waitFor(() => app.live().includes("select · tab complete"), "command popup")
           for (let i = 0; i < 12; i++) {
             if (i) {
               app.terminal.send("\x1b[B")
@@ -118,13 +116,13 @@ for (const mode of ["fullscreen"] as const) {
             const left = rows[composer]!.indexOf("│")
             expect(rows[composer]!.indexOf("/")).toBe(left + 4)
             expect(rows[composer - 1]).toMatch(/╭─+╮/)
-            expect(rows[composer + 1]).toMatch(/╰─+╯/)
-            expect(rows[composer + 2]).toContain("m1 · auto")
+            expect(rows[composer + 1]).toMatch(/╰─+ m1 · auto ─╯/)
             const option = rows.findIndex((row) => row.includes(selected))
-            expect(option).toBeGreaterThan(composer + 2)
+            expect(option).toBeLessThan(composer - 1)
             expect(rows[option]!.indexOf(selected.slice(2))).toBe(left + 4)
             expect(rows.at(-1)).toContain("tab complete")
-            expect(rows.at(-1)).toContain("enter run")
+            // Once ↓ picked a row, Enter runs it.
+            expect(rows.at(-1)).toContain(i ? "enter run" : "select")
             expect(rows.at(-1)).toContain("esc close")
             expect(app.screen.y).toBe(composer)
             expect(app.screen.x).toBe(left + 4 + "/".length)

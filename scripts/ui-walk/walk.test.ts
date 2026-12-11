@@ -46,6 +46,12 @@ test("rejects the removed inline argument before starting a session", async () =
   )
 })
 
+test("rejects an unknown terminal appearance before starting a session", async () => {
+  await expect(main(["start", "bad-terminal", "--terminal", "sepia"])).rejects.toThrow(
+    "terminal must be light or dark, not sepia",
+  )
+})
+
 test.skipIf(ptyUnavailable())(
   "real TUI sessions stream offline replies independently and clean up",
   async () => {

@@ -97,7 +97,7 @@ test("a two-row diff preview retains both ends and an inline omission count", ()
   expect(rows[6]).toBe(`╰${"─".repeat(58)}╯`)
 })
 
-test("composer keeps both sides and its caret/content column, status reaches the shared edge", () => {
+test("composer keeps both sides and its caret/content column, status rides its bottom edge", () => {
   const editor = new Editor({ prompt: "› " })
   editor.setText("hello")
   const box = new InputBox(editor, () => [
@@ -107,8 +107,8 @@ test("composer keeps both sides and its caret/content column, status reaches the
     const rows = box.render(width, ctx).map(stripAnsi)
     expect(rows[1]).toBe(`│ › hello${" ".repeat(width - 10)}│`)
     expect(rows[1]!.indexOf("hello")).toBe(4)
-    expect(rows.at(-2)).toBe(`╰${"─".repeat(width - 2)}╯`)
-    expect(rows.at(-1)).toBe(`${" ".repeat(width - 5)}ready`)
+    expect(rows).toHaveLength(3)
+    expect(rows.at(-1)).toBe(`╰${"─".repeat(width - 10)} ready ─╯`)
     expect(rows.every((row) => visibleWidth(row) === width)).toBe(true)
   }
 })

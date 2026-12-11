@@ -30,7 +30,7 @@ import {
   wrapText,
 } from "@amira/tui-kit"
 import { renderToolLines, type ToolLayoutLine, terminalText, type ViewMarkers } from "./diff-view.ts"
-import { formatDuration, formatElapsed, stampRows, summarizeArgs, timestampRoom } from "./format.ts"
+import { formatDuration, formatElapsed, stampRows, summarizeArgs, timestampRoom, treeArm } from "./format.ts"
 import { asciiGlyphs, chromeText, glyphs, viewEllipsis, viewSeparator } from "./glyphs.ts"
 import { CONTENT_INSET, MARKER_WIDTH, markerPrefix } from "./grid.ts"
 import { badgeSymbol, spinnerFrameAt } from "./status-badge.ts"
@@ -114,12 +114,21 @@ export function runningOutputLimit(index: number, count: number): number {
 /** Output lines a successful shell command shows by default (the shellOutputLines default, kept equal to RUNNING_LINES by a test). */
 export const OUTPUT_LINES = DEFAULT_SHELL_OUTPUT_LINES
 
+/** A tool tree's arm (`├─` / `└─`), shared with sub-agent rows. */
+export { treeArm }
+
 /** The tree rail continues beside results, wrapped diffs and live output until the last tool. */
 function treeHead(theme: Theme, last = false, style: StyleFn = theme.muted): string {
-  const arm = last ? glyphs.treeLast : glyphs.treeBranch
-  const cells = Math.max(visibleWidth(glyphs.treeBranch), visibleWidth(glyphs.treeLast))
-  return style(arm + " ".repeat(cells - visibleWidth(arm)))
+  return style(treeArm(last))
 }
+
+/**
+ * Tool output (a command's lines, a file's content) sits two cells further in than the head's
+ * label and recedes, so it never reads as the assistant's prose under it.
+ */
+const OUTPUT_INDENT = "  "
+
+const DIFF_KINDS = new Set<ToolLine["kind"]>(["diff-add", "diff-remove", "diff-context", "diff-hunk"])
 
 /** Internal rail prefix for a tool's sub-agent rows as well as its own output. */
 export function treeContinuation(theme: Theme, last = false): string {
@@ -450,17 +459,24 @@ function withoutMark(result: string, mark: string): string {
 
 const DIFF_COUNTS = /(^|\s)(\+\d+)\s+(?:\/\s*)?([-−]\d+)(?=\s|$)/
 
-/** Diff counts carry their own meaning instead of inheriting the successful call's green. */
-function diffResult(result: string, theme: Theme): string {
+/**
+ * A successful result: only its mark is green, the words after it recede, and diff counts
+ * carry their own meaning (+ green, - red).
+ */
+function doneResult(result: string, mark: string, theme: Theme): string {
+  const marked = hasMark(result, mark)
+  const lead = marked ? theme.success(mark) : ""
+  const rest = marked ? result.slice(mark.length) : result
   const stats = new RegExp(DIFF_COUNTS, "g")
   let at = 0
   let shown = ""
-  for (const match of result.matchAll(stats)) {
-    shown += theme.success(result.slice(at, match.index) + match[1])
+  for (const match of rest.matchAll(stats)) {
+    shown += theme.muted(rest.slice(at, match.index) + match[1])
     shown += theme.success(match[2]!) + theme.muted(" / ") + theme.error(match[3]!)
     at = match.index + match[0].length
   }
-  return at ? shown + theme.success(result.slice(at)) : theme.success(result)
+  const tail = rest.slice(at)
+  return `${lead}${shown}${tail ? theme.muted(tail) : ""}`
 }
 
 /**
@@ -594,7 +610,7 @@ export function finishedToolLines(
     : hasMark(result, mark)
       ? result
       : `${mark}${result ? ` ${result}` : ""}`
-  const resultText = `${shown === "done" ? diffResult(marked, theme) : style(marked)}${theme.muted(time)}`
+  const resultText = `${shown === "done" ? doneResult(marked, mark, theme) : style(marked)}${theme.muted(time)}`
   // A compact result may share the head even when output follows. Diff/output rows and
   // multiline/expanded results retain their rails below; callers insert child rows at 1.
   if (
@@ -629,14 +645,18 @@ export function finishedToolLines(
   const onRow =
     opts.onRow &&
     ((row: number, from: number) => opts.onRow!(bodyOffset + row, visibleWidth(continuation) + from))
+  // A diff stays under the head's label, on its surfaces, and so do answered choices (the
+  // user's words, not the tool's); any other body is output.
+  const output = !body.some((line) => DIFF_KINDS.has(line.kind) || line.marker !== undefined)
   const bodyRows = renderToolLines(
     cutBody(body, detail, failed, cutMarker(opts)),
     theme,
     Math.max(0, width - visibleWidth(continuation)),
-    "",
+    output ? OUTPUT_INDENT : "",
     onWrap,
     onRow,
     opts.markers,
+    output,
   )
   const cut = opts.markers?.ellipsis ?? viewEllipsis()
   for (const line of bodyRows) out.push(truncateToWidth(`${continuation}${line}`, width, cut))
@@ -683,7 +703,8 @@ export function runningToolLines(
           fallbackPresenter.running(call.args, call.partial),
         ).slice(-limit)
       : []
-  const prefix = markerPrefix(theme.muted(glyphs.treePipe))
+  // Live output starts where it stays once the call finishes, below the head's label.
+  const prefix = `${markerPrefix(theme.muted(glyphs.treePipe))}${OUTPUT_INDENT}`
   opts.onRow?.(0, visibleWidth(`${spinner} `))
   live.forEach((_, i) => {
     opts.onRow?.(i + 1, visibleWidth(prefix))
@@ -781,7 +802,7 @@ const EXPLORATION_LABELS: Record<string, [string, string, string?]> = {
   fetch: ["Fetched", "page"],
 }
 
-/** One muted, count-only row in first-action order; counts are calls, not unique targets. */
+/** One count-only row in first-action order (verbs bold); counts are calls, not unique targets. */
 export function exploredLine(
   theme: Theme,
   explored: ToolExploration[],
@@ -800,7 +821,8 @@ export function exploredLine(
     const [label, noun, many] = Object.hasOwn(EXPLORATION_LABELS, verb)
       ? EXPLORATION_LABELS[verb]!
       : [verb, "target"]
-    return theme.muted(`${label} ${plural(count, noun, many)}`)
+    // The verb is bold, as a single call's ("Edited", "Ran"); the count is secondary.
+    return `${bold(theme.text(label))} ${(themeToken(theme, "fg2") ?? theme.muted)(plural(count, noun, many))}`
   })
   const room = Math.max(0, width - visibleWidth(tail))
   const more = cutMarker(opts)

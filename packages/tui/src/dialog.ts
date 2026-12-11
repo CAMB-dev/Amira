@@ -17,6 +17,7 @@ import {
   wrapText,
 } from "@amira/tui-kit"
 import { alwaysLabel, CONFIRM_LABELS } from "./dialog-echo.ts"
+import type { DialogBottomEdge } from "./dialog-frame.ts"
 import {
   buildDialogPages,
   cutEnd,
@@ -31,6 +32,7 @@ import { styledExtensionLabel } from "./extension-status.ts"
 import { chromeText, glyphs, viewEllipsis } from "./glyphs.ts"
 import type { HintItem } from "./hint.ts"
 import { type Action, defaultKeybindings, type Keybindings, keyLabel } from "./keybindings.ts"
+import { selectedText } from "./picker.ts"
 import { styledStatusBadge } from "./status-badge.ts"
 
 export { CONFIRM_LABELS, dialogEchoLines } from "./dialog-echo.ts"
@@ -126,6 +128,8 @@ export class Dialog implements Component {
   #previewRange: [number, number] | undefined
   /** Other dialogs queued behind this one, set by the host bottom area. */
   queueRemaining = 0
+  /** Draws the frame's bottom edge (the host's status in the dialog's own border colour). */
+  bottomEdge: DialogBottomEdge | undefined
 
   constructor(
     request: DialogRequest,
@@ -405,7 +409,7 @@ export class Dialog implements Component {
             placeholder: this.request.placeholder,
           })
         : this.#renderList(inner, ctx)
-    const { rows, kept } = this.#mouse.frame(title, body, width, ctx, border, this.maxRows)
+    const { rows, kept } = this.#mouse.frame(title, body, width, ctx, border, this.maxRows, this.bottomEdge)
     if (kept.some((row) => this.#animatedRows.has(row))) this.#refreshIntervalMs = Spinner.INTERVAL_MS
     return rows
   }
@@ -539,7 +543,7 @@ export class Dialog implements Component {
     const items = choices.slice(start, start + shown).map((c, j) => {
       const i = start + j
       const selected = i === page.selected && focused
-      const marker = selected ? theme.accent(glyphs.choice) : " "
+      const marker = selected ? selectedText(theme)(glyphs.choice) : " "
       const digit = digits ? `${theme.muted(String(i + 1))}  ` : ""
       const box = page.multi ? `${page.checked.has(i) ? glyphs.checked : glyphs.unchecked} ` : ""
       const status =

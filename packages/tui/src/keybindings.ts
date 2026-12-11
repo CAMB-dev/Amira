@@ -85,7 +85,11 @@ export const ACTIONS = {
   },
   "panels.toggle": {
     scope: "input",
-    description: "Fold or unfold the live panels above the activity line (e.g. a todo list)",
+    description: "Fold the live panels (e.g. a todo list) to one summary line, or unfold them",
+  },
+  "panels.next-tab": {
+    scope: "input",
+    description: "Show the next live panel in the tabbed panel dock",
   },
   "permissions.mode": {
     scope: "input",
@@ -222,6 +226,7 @@ export function defaultKeys(env: Pick<TerminalEnv, "vscode">, platform = process
     "history.search": ["ctrl+r"],
     "tool-output": ["ctrl+o"],
     "panels.toggle": ["ctrl+t"],
+    "panels.next-tab": ["alt+t"],
     "permissions.mode": ["shift+tab"],
     help: ["?"],
     "edit.kill-to-start": ["ctrl+u"],

@@ -99,6 +99,24 @@ test("the symbols in front of tool rows are chrome; rows under them keep their o
   expect(from).toEqual([4, 4, 4, 9])
 })
 
+test("a sub-agent row's arm joined to its badge is chrome, the badge too", () => {
+  expect(
+    chromeRows([
+      "├─Ran agent",
+      "│ ├─✓ done    Scan · explorer · 6.0s · 4.1k tok",
+      "│ └─✗ failed  Fix · explorer · 2.0s · 1k tok",
+    ]).map((r) => r.from),
+  ).toEqual([2, 6, 6])
+  setGlyphs({ treeBranch: "|", treeLast: "`", treePipe: "|", rule: "-" })
+  try {
+    expect(
+      chromeRows(["`-✓ done    Scan · explorer", "  `-✓ done    Fix · explorer"]).map((r) => r.from),
+    ).toEqual([4, 6])
+  } finally {
+    setGlyphs()
+  }
+})
+
 /** A pane with a user message, a reply with a code block and a tool call, drawn 20 rows high. */
 function conversation(width = 40) {
   const pane = new TranscriptPane()
@@ -384,6 +402,24 @@ test("a message on its band copies as its text without the fill or inter-block g
   pane.startDrag(first, 0)
   pane.dragTo(first + 1, 100)
   expect(pane.selectedText()).toBe("first line\nsecond line")
+})
+
+test("a tree arm joined to its label by the rule is chrome, and rows under it lose its indent", () => {
+  expect(chromeRows(["├─Ran bun test  ✓ 5 lines", "└─Ran tsc", "    Done", "├─Read x", "└─Read x"])).toEqual([
+    { from: 2 },
+    { from: 2 },
+    { from: 2 },
+    { from: 2 },
+    { from: 2 },
+  ])
+  // The plain arm still works, with or without nesting under a rail.
+  expect(chromeRows(["└ read a.ts", "│ └─read b.ts", "│ ├ ✓ done"]).map((r) => r.from)).toEqual([2, 4, 6])
+})
+
+test("a result mark in a tool's output, past the rail's own gap, is the program's text", () => {
+  expect(
+    chromeRows(["│   ✓ greets a visitor", "│   bun test", "│ ✓ 5 lines", "│"]).map((r) => r.from),
+  ).toEqual([4, 4, 4, 0])
 })
 
 test("two-cell ASCII tree marker consumes the grid gap without entering copied content", () => {
