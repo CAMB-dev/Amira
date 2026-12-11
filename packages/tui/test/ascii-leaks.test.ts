@@ -117,7 +117,7 @@ test("a compact group row shows the shared badge and leaves out what its counts 
     status: "workflow demo · wf_1 · Inspect · 0/1 agent · 1 queued",
   }
   const row = stripAnsi(spawnGroupRow(group, 0, 120, plain.theme, true, ""))
-  expect(row).toBe("└ · queued  workflow demo · 1 queued · 0 tok · wf_1 · Inspect · 0/1 agent")
+  expect(row).toBe("└─· queued  workflow demo · 1 queued · 0 tok · wf_1 · Inspect · 0/1 agent")
 })
 
 test("a select row cut to the width keeps one free cell before the right border", () => {

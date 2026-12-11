@@ -30,7 +30,7 @@ import {
   wrapText,
 } from "@amira/tui-kit"
 import { renderToolLines, type ToolLayoutLine, terminalText, type ViewMarkers } from "./diff-view.ts"
-import { formatDuration, formatElapsed, stampRows, summarizeArgs, timestampRoom } from "./format.ts"
+import { formatDuration, formatElapsed, stampRows, summarizeArgs, timestampRoom, treeArm } from "./format.ts"
 import { asciiGlyphs, chromeText, glyphs, viewEllipsis, viewSeparator } from "./glyphs.ts"
 import { CONTENT_INSET, MARKER_WIDTH, markerPrefix } from "./grid.ts"
 import { badgeSymbol, spinnerFrameAt } from "./status-badge.ts"
@@ -114,17 +114,8 @@ export function runningOutputLimit(index: number, count: number): number {
 /** Output lines a successful shell command shows by default (the shellOutputLines default, kept equal to RUNNING_LINES by a test). */
 export const OUTPUT_LINES = DEFAULT_SHELL_OUTPUT_LINES
 
-/**
- * A tool tree's arm: `├─` / `└─`, its horizontal line reaching the label in the marker's
- * second cell. A two-cell theme glyph (ASCII `|-`) already does; a one-cell one is extended
- * with the rule glyph, and a theme whose rule is not one cell keeps the plain glyph.
- */
-export function treeArm(last = false): string {
-  const glyph = last ? glyphs.treeLast : glyphs.treeBranch
-  const width = visibleWidth(glyph)
-  if (width >= MARKER_WIDTH || visibleWidth(glyphs.rule) !== 1) return glyph
-  return glyph + glyphs.rule.repeat(MARKER_WIDTH - width)
-}
+/** A tool tree's arm (`├─` / `└─`), shared with sub-agent rows. */
+export { treeArm }
 
 /** The tree rail continues beside results, wrapped diffs and live output until the last tool. */
 function treeHead(theme: Theme, last = false, style: StyleFn = theme.muted): string {

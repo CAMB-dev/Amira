@@ -187,5 +187,5 @@ test("/agents does not batch over running calls, replies or associated children 
   expect(child).toBeGreaterThan(rows.findIndex((line) => line.kind === "text" && line.text === "started"))
   expect(child).toBeLessThan(rows.findIndex((line) => line.kind === "text" && line.text === "third"))
   const fallback = s.definition.render!(s.data, { width: 100, now: 1000 })
-  expect(fallback.some((line) => line.kind === "text" && line.text === "├ read a.ts  ✓ first")).toBe(true)
+  expect(fallback.some((line) => line.kind === "text" && line.text === "├─read a.ts  ✓ first")).toBe(true)
 })

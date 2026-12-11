@@ -331,9 +331,9 @@ test("a sub-agent's compact end line keeps status and stats, not its result text
         defaultTheme,
       ),
     )
-  expect(line("done")).toBe("└ ✓ done    US market trend · explorer · 41.0s · 12k tok")
-  expect(line("error", "model failed")).toBe("└ ✗ failed  US market trend · explorer · 41.0s · 12k tok")
-  expect(line("aborted")).toBe("└ ‖ stopped US market trend · explorer · 41.0s · 12k tok")
+  expect(line("done")).toBe("└─✓ done    US market trend · explorer · 41.0s · 12k tok")
+  expect(line("error", "model failed")).toBe("└─✗ failed  US market trend · explorer · 41.0s · 12k tok")
+  expect(line("aborted")).toBe("└─‖ stopped US market trend · explorer · 41.0s · 12k tok")
 })
 
 test("transcript badge labels align to seven cells while names survive narrow widths", () => {
@@ -395,7 +395,7 @@ test("a stopped sub-agent's compact end line omits its result note", () => {
       defaultTheme,
     ),
   )
-  expect(line).toBe("└ ‖ stopped Scan · explorer · 3.0s · 0 tok")
+  expect(line).toBe("└─‖ stopped Scan · explorer · 3.0s · 0 tok")
 })
 
 test("a background sub-agent's notice marks how it ended and wraps under its marker", () => {
@@ -426,31 +426,31 @@ test("a sub-agent's live rows: title, role, time and tokens, then its current to
     subagentRows(sub, 13_500, width, defaultTheme).map(stripAnsi)
   const base = { title: "US market trend", role: "explorer", depth: 1, tokens: 4_100 }
   // Queued: no time yet, and no tool.
-  expect(rows(base)).toEqual(["└ · queued  US market trend · explorer"])
+  expect(rows(base)).toEqual(["└─· queued  US market trend · explorer"])
   expect(rows({ ...base, startedAt: 1_000 })).toEqual([
-    "└ ⠋ working US market trend · explorer · 12s · 4.1k tok",
+    "└─⠋ working US market trend · explorer · 12s · 4.1k tok",
   ])
   const busy = { ...base, startedAt: 1_000, activity: { name: "grep", summary: '"LiveRenderer"' } }
   expect(rows(busy)).toEqual([
-    "└ ⠋ working US market trend · explorer · 12s · 4.1k tok",
-    '  └ ⠋ grep "LiveRenderer"',
+    "└─⠋ working US market trend · explorer · 12s · 4.1k tok",
+    '  └─⠋ grep "LiveRenderer"',
   ])
   // With a row of the same tree after it: "├", and "│" carries the tree past its tool row.
   expect(subagentRows(busy, 13_500, 80, defaultTheme, false).map(stripAnsi)).toEqual([
-    "├ ⠋ working US market trend · explorer · 12s · 4.1k tok",
-    '│ └ ⠋ grep "LiveRenderer"',
+    "├─⠋ working US market trend · explorer · 12s · 4.1k tok",
+    '│ └─⠋ grep "LiveRenderer"',
   ])
   // One level deeper per nesting; a long summary is cut to 40 characters.
   const deep = { ...busy, depth: 2, activity: { name: "read", summary: "x".repeat(60) } }
   expect(rows(deep)).toEqual([
-    "  └ ⠋ working US market trend · explorer · 12s · 4.1k tok",
-    `    └ ⠋ read ${"x".repeat(39)}…`,
+    "  └─⠋ working US market trend · explorer · 12s · 4.1k tok",
+    `    └─⠋ read ${"x".repeat(39)}…`,
   ])
   // Narrow: cut to the width.
   for (const r of rows(deep, 30)) expect(Bun.stringWidth(r)).toBeLessThanOrEqual(30)
   // A persistent one between turns says so, without a clock or a tool.
-  expect(rows({ ...busy, idle: true })).toEqual(["└ ○ idle    US market trend · explorer · 4.1k tok"])
-  expect(rows({ ...busy, paused: true })).toEqual(["└ ‖ paused  US market trend · explorer · 12s · 4.1k tok"])
+  expect(rows({ ...busy, idle: true })).toEqual(["└─○ idle    US market trend · explorer · 4.1k tok"])
+  expect(rows({ ...busy, paused: true })).toEqual(["└─‖ paused  US market trend · explorer · 12s · 4.1k tok"])
 })
 
 test("subagent.state: an idle persistent sub-agent is not active, and working again is", () => {
@@ -475,7 +475,7 @@ test("subagent.state: an idle persistent sub-agent is not active, and working ag
   expect(isActive(node)).toBe(false)
   expect(node.activity).toBeUndefined()
   stateNode(node, state("queued", 1))
-  expect(subagentRows(node, 10, 80, defaultTheme).map(stripAnsi)[0]).toBe("└ · queued  writer · agent")
+  expect(subagentRows(node, 10, 80, defaultTheme).map(stripAnsi)[0]).toBe("└─· queued  writer · agent")
   stateNode(node, state("working", 2))
   expect(isActive(node)).toBe(true)
   stateNode(node, state("paused", 2))

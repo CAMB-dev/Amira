@@ -67,7 +67,7 @@ function setup(_mode: "fullscreen") {
 function guides(ascii: boolean) {
   return ascii
     ? { branch: "|-", last: "`-", gap: "", first: "| ", final: "  ", activity: "    " }
-    : { branch: "├", last: "└", gap: " ", first: "│ ", final: "  ", activity: "    " }
+    : { branch: "├─", last: "└─", gap: "", first: "│ ", final: "  ", activity: "    " }
 }
 
 for (const ascii of [false, true]) {
@@ -171,7 +171,7 @@ for (const mode of ["fullscreen"] as const) {
         })
       view.render()
       expect(text()).toMatch(
-        /^└ ⠋ in the background\n {2}└ ⠋ working workflow demo · 2 working · 0 tok · Explore · 0\/2 agents$/m,
+        /^└─⠋ in the background\n {2}└─⠋ working workflow demo · 2 working · 0 tok · Explore · 0\/2 agents$/m,
       )
       expect(text().match(/workflow demo/g)).toHaveLength(1)
       group.agents = { total: 2, working: 0, queued: 0, idle: 2, ended: 0 }
@@ -180,7 +180,7 @@ for (const mode of ["fullscreen"] as const) {
       for (const childSessionId of ["one", "two"])
         event("subagent.state", { childSessionId, state: "idle", turns: 1 })
       view.render()
-      expect(text()).toContain("└ ○ in the background")
+      expect(text()).toContain("└─○ in the background")
       expect(text()).toContain("2 idle")
     } finally {
       view.stop()
@@ -220,7 +220,7 @@ test("fullscreen: compact failed and idle-only groups never acquire successful r
     const idle = { ...group, agents: { ...group.agents, working: 0, idle: 1 } }
     event("group.update", { group: idle })
     view.render()
-    expect(text()).toMatch(/^└ ○ in the background\n {2}└ ○ idle {4}workflow · 1 idle · 0 tok$/m)
+    expect(text()).toMatch(/^└─○ in the background\n {2}└─○ idle {4}workflow · 1 idle · 0 tok$/m)
     event("subagent.end", {
       childSessionId: "member",
       status: "error",
@@ -237,7 +237,7 @@ test("fullscreen: compact failed and idle-only groups never acquire successful r
       },
     })
     view.render()
-    expect(text()).toMatch(/^└ ✗ in the background\n {2}└ ✗ failed {2}workflow · 1 failed · 0 tok$/m)
+    expect(text()).toMatch(/^└─✗ in the background\n {2}└─✗ failed {2}workflow · 1 failed · 0 tok$/m)
     expect(text()).not.toContain("1/1 done")
   } finally {
     view.stop()
@@ -259,11 +259,11 @@ test("fullscreen: adding a sibling invalidates a finished group's cached arm and
     view.render()
     start("Last task")
     view.render()
-    expect(text()).toContain("├ ✓ started by a command · in the background\n│ └ ✓ done    First task")
+    expect(text()).toContain("├─✓ started by a command · in the background\n│ └─✓ done    First task")
     view.replyDelta("A reply ends the tree.")
     view.replyEnd([])
     view.render()
-    expect(text()).toContain("  └ ⠋ working Last task")
+    expect(text()).toContain("  └─⠋ working Last task")
   } finally {
     view.stop()
     clock.mockRestore()
@@ -321,12 +321,12 @@ test("group rails use gray and reserve their full width before clipping children
   const block = new SubagentGroupBlock("one")
   block.last = false
   const rows = block.lines(env)
-  expect(rows[0]).toContain(defaultTheme.muted("├"))
-  expect(rows[1]).toStartWith(`${defaultTheme.muted("│")} ${defaultTheme.muted("└")}`)
+  expect(rows[0]).toContain(defaultTheme.muted("├─"))
+  expect(rows[1]).toStartWith(`${defaultTheme.muted("│")} ${defaultTheme.muted("└─")}`)
   expect(rows.every((row) => visibleWidth(row) <= env.width)).toBe(true)
-  expect(stripAnsi(rows[1]!)).toStartWith("│ └ ⠋ ")
+  expect(stripAnsi(rows[1]!)).toStartWith("│ └─⠋ ")
   block.last = true
   const lastRows = block.lines(env)
-  expect(lastRows[1]).toStartWith(`  ${defaultTheme.muted("└")}`)
-  expect(stripAnsi(lastRows[1]!)).toStartWith("  └ ⠋ ")
+  expect(lastRows[1]).toStartWith(`  ${defaultTheme.muted("└─")}`)
+  expect(stripAnsi(lastRows[1]!)).toStartWith("  └─⠋ ")
 })

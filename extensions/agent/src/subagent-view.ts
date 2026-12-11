@@ -83,6 +83,9 @@ function summarizeArgs(args: Record<string, unknown>, opts: ViewRenderOptions): 
   return clip(parts.join(` ${glyphs.separator} `), 80, glyphs.more)
 }
 
+/** A tool row's tree arm without the host's renderer, drawn like the host's: `├─` / `└─`. */
+const arm = (last: boolean) => `${last ? symbols.treeLast : symbols.treeBranch}${symbols.rule}`
+
 function toolLines(name: string, call: ToolCallView, opts: ViewRenderOptions, last: boolean): ViewLine[] {
   if (opts.renderTool) return opts.renderTool(name, call, opts.toolDetail ?? "summary", { last })
   const summary = summarizeArgs(call.args, opts)
@@ -93,7 +96,7 @@ function toolLines(name: string, call: ToolCallView, opts: ViewRenderOptions, la
       ? symbols.toolFailed
       : symbols.toolDone
   const result = `${mark} ${rows[0] || "no output"}${rows.length > 1 ? ` (+${plural(rows.length - 1, "line")})` : ""}`
-  const head = `${last ? symbols.treeLast : symbols.treeBranch} ${name}${summary ? ` ${summary}` : ""}`
+  const head = `${arm(last)}${name}${summary ? ` ${summary}` : ""}`
   if (textCells(head) + 2 + textCells(result) <= opts.width)
     return [{ kind: "text", text: `${head}  ${result}` }]
   return [
@@ -215,7 +218,7 @@ function transcriptLines(
             ...(opts.renderRunningTool?.(block.name, { args: block.input, ...execution }, { last }) ?? [
               {
                 kind: "text",
-                text: `${last ? symbols.treeLast : symbols.treeBranch} ${block.name}  running`,
+                text: `${arm(last)}${block.name}  running`,
               },
             ]),
           )
@@ -248,7 +251,7 @@ function transcriptLines(
             ...(opts.renderRunningTool?.(block.name, { args: block.args, ...execution }, { last }) ?? [
               {
                 kind: "text",
-                text: `${last ? symbols.treeLast : symbols.treeBranch} ${block.name}${summarizeArgs(block.args, opts) ? ` ${summarizeArgs(block.args, opts)}` : ""}  running`,
+                text: `${arm(last)}${block.name}${summarizeArgs(block.args, opts) ? ` ${summarizeArgs(block.args, opts)}` : ""}  running`,
               },
             ]),
           )

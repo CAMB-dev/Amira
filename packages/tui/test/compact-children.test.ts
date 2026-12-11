@@ -192,9 +192,9 @@ test("compact group roots and counts retain outcomes after finished background n
   block.last = true
   const rows = block.lines(current).map(stripAnsi)
   expect(rows).toHaveLength(2)
-  expect(rows[0]).toBe("└ ○ in the background")
+  expect(rows[0]).toBe("└─○ in the background")
   // A failure among them is what its badge says, never success.
-  expect(rows[1]).toBe("  └ ✗ failed  workflow · 3/4 done · 1 failed · 0 tok")
+  expect(rows[1]).toBe("  └─✗ failed  workflow · 3/4 done · 1 failed · 0 tok")
   const owningTool = new ToolBlock("call", "agent", {}, "main")
   owningTool.end = { result: textResult("done") }
   owningTool.folding = "collapsed"
@@ -210,15 +210,15 @@ test("compact group roots and counts retain outcomes after finished background n
     expect(narrow.every((row) => visibleWidth(row) <= width)).toBe(true)
   }
   group.outcomes = { done: 0, failed: 4, stopped: 0 }
-  expect(block.lines(current).map(stripAnsi)[0]).toBe("└ ✗ in the background")
+  expect(block.lines(current).map(stripAnsi)[0]).toBe("└─✗ in the background")
   group.outcomes = { done: 0, failed: 0, stopped: 4 }
-  expect(block.lines(current).map(stripAnsi)[0]).toBe("└ ‖ in the background")
+  expect(block.lines(current).map(stripAnsi)[0]).toBe("└─‖ in the background")
   expect(block.lines({ ...current, theme: defaultTheme })[0]).toContain(defaultTheme.warning("‖"))
   delete survivor.end
   survivor.idle = true
   group.agents = { total: 1, ended: 0, working: 0, queued: 0, idle: 1 }
   group.outcomes = { done: 0, failed: 0, stopped: 0 }
-  expect(block.lines(current).map(stripAnsi)[0]).toBe("└ ○ in the background")
+  expect(block.lines(current).map(stripAnsi)[0]).toBe("└─○ in the background")
   group.agents = { total: 1, ended: 0, working: 0, queued: 1, idle: 0 }
   expect(block.lines({ ...current, theme: defaultTheme })[0]).toContain(defaultTheme.dim("·"))
 })
@@ -256,9 +256,9 @@ test("only and last children close their own level, including the legacy open-to
   const nodes = [child("first"), child("nested", "first", 2), child("last")]
   expect(treeLayout(nodes, false).map(({ last }) => last)).toEqual([false, true, true])
   const rows = treeRows(nodes, 6000, 100, monoTheme, undefined, false).map(stripAnsi)
-  expect(rows[0]).toStartWith("├ ✓ done    first")
-  expect(rows[1]).toStartWith("│ └ ✓ done    nested")
-  expect(rows[2]).toStartWith("└ ✓ done    last")
+  expect(rows[0]).toStartWith("├─✓ done    first")
+  expect(rows[1]).toStartWith("│ └─✓ done    nested")
+  expect(rows[2]).toStartWith("└─✓ done    last")
 })
 
 test("tool children use closing arms with compact heads and expanded continuation results", () => {
@@ -268,7 +268,7 @@ test("tool children use closing arms with compact heads and expanded continuatio
   for (const detail of ["collapsed", "summary", "full"] as const) {
     const current = { ...env, detail, nodes: new Map([[only.id, only]]) }
     const rows = block.lines(current).map(stripAnsi)
-    expect(rows[1]).toStartWith("│ └ ✓ done    only")
+    expect(rows[1]).toStartWith("│ └─✓ done    only")
     expect(rows.join("\n")).not.toContain("export function")
     expect(rows.join("\n")).not.toContain("```")
     expect(rows.join("\n")).not.toContain("RESULT TEXT")
@@ -277,7 +277,7 @@ test("tool children use closing arms with compact heads and expanded continuatio
   }
   block.folding = "collapsed"
   expect(block.lines({ ...env, nodes: new Map([[only.id, only]]) }).map(stripAnsi)[1]).toBe(
-    "│ └ ✓ 1 sub-agent · 1 done",
+    "│ └─✓ 1 sub-agent · 1 done",
   )
 })
 
@@ -287,7 +287,7 @@ test("compact finished rows omit all result text without discarding the node's d
     node.end = { status, error: "ERROR DETAILS", note: "STOP DETAILS", durationMs: 6000, tokens: 4100 }
     const mark = status === "error" ? "✗ failed" : "‖ stopped"
     const rows = nodeRows(node, 6000, 100, monoTheme).map(stripAnsi)
-    expect(rows).toEqual([`└ ${mark.padEnd(9)} Scan · explorer · 6.0s · 4.1k tok`])
+    expect(rows).toEqual([`└─${mark.padEnd(9)} Scan · explorer · 6.0s · 4.1k tok`])
     expect(node.lastText).toBe("```ts\nexport function result() {}\n```\n**RESULT TEXT MUST NOT APPEAR**")
     expect(node.end.error).toBe("ERROR DETAILS")
     expect(node.end.note).toBe("STOP DETAILS")

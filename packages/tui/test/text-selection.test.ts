@@ -99,6 +99,24 @@ test("the symbols in front of tool rows are chrome; rows under them keep their o
   expect(from).toEqual([4, 4, 4, 9])
 })
 
+test("a sub-agent row's arm joined to its badge is chrome, the badge too", () => {
+  expect(
+    chromeRows([
+      "├─Ran agent",
+      "│ ├─✓ done    Scan · explorer · 6.0s · 4.1k tok",
+      "│ └─✗ failed  Fix · explorer · 2.0s · 1k tok",
+    ]).map((r) => r.from),
+  ).toEqual([2, 6, 6])
+  setGlyphs({ treeBranch: "|", treeLast: "`", treePipe: "|", rule: "-" })
+  try {
+    expect(
+      chromeRows(["`-✓ done    Scan · explorer", "  `-✓ done    Fix · explorer"]).map((r) => r.from),
+    ).toEqual([4, 6])
+  } finally {
+    setGlyphs()
+  }
+})
+
 /** A pane with a user message, a reply with a code block and a tool call, drawn 20 rows high. */
 function conversation(width = 40) {
   const pane = new TranscriptPane()

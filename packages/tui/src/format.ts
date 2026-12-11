@@ -402,13 +402,25 @@ export function compactionNotice(replaced: number, info: CompactionInfo | undefi
 }
 
 /**
+ * A tree's arm, for tool and sub-agent rows alike: `├─` / `└─`, its horizontal line reaching
+ * the label in the marker's second cell. A two-cell theme glyph (ASCII `|-`) already does; a
+ * one-cell one is extended with the rule glyph, and a theme whose rule is not one cell keeps the
+ * plain glyph (and a gap after it).
+ */
+export function treeArm(last = false): string {
+  const glyph = last ? glyphs.treeLast : glyphs.treeBranch
+  const width = visibleWidth(glyph)
+  if (width >= MARKER_WIDTH || visibleWidth(glyphs.rule) !== 1) return glyph
+  return glyph + glyphs.rule.repeat(MARKER_WIDTH - width)
+}
+
+/**
  * The tree in front of a sub-agent's rows: under its call, then for each level above its own a
  * "│" where that ancestor has more rows after it at its level (else blanks), so nested trees
  * keep their lines. Without `open`, blanks only.
  */
-const treeArm = (last: boolean) =>
-  truncateToWidth(last ? glyphs.treeLast : glyphs.treeBranch, MARKER_WIDTH, "")
-const treeGap = (last: boolean) => " ".repeat(Math.max(0, MARKER_WIDTH - visibleWidth(treeArm(last))))
+const subagentArm = (last: boolean) => truncateToWidth(treeArm(last), MARKER_WIDTH, "")
+const treeGap = (last: boolean) => " ".repeat(Math.max(0, MARKER_WIDTH - visibleWidth(subagentArm(last))))
 const treeRail = (open: boolean) => markerPrefix(open ? glyphs.treePipe : "")
 
 export function treeIndent(depth: number, open: readonly boolean[] = []): string {
@@ -473,14 +485,14 @@ export function subagentRows(
         ? ` ${s} ${compactTokens(sub.tokens)} tok`
         : ` ${s} ${formatElapsed(now - (sub.startedAt ?? now))} ${s} ${compactTokens(sub.tokens)} tok`
   const mark = styledStatusBadge(state, theme, spinner, { pad })
-  const lead = `${indent}${treeArm(last)}${treeGap(last)}${mark} `
+  const lead = `${indent}${subagentArm(last)}${treeGap(last)}${mark} `
   const rest = ` ${s} ${sub.role}${stats}`
   const title = fitTitle(oneLine(sub.title), rest, width - visibleWidth(lead))
-  const head = `${theme.muted(`${indent}${treeArm(last)}`)}${treeGap(last)}${mark} ${title}${theme.muted(rest)}`
+  const head = `${theme.muted(`${indent}${subagentArm(last)}`)}${treeGap(last)}${mark} ${title}${theme.muted(rest)}`
   const rows = [truncateToWidth(head, width, viewEllipsis())]
   if (state === "working" && sub.activity) {
     const summary = clip(oneLine(sub.activity.summary), ACTIVITY_CHARS)
-    const tree = `${indent}${treeRail(!last)}${treeArm(true)}`
+    const tree = `${indent}${treeRail(!last)}${subagentArm(true)}`
     const tool = `${theme.muted(tree)}${treeGap(true)}${theme.accent(asciiGlyphs() ? Spinner.ascii(spinner) : spinner)} ${theme.fg2(sub.activity.name)}${summary ? ` ${theme.muted(summary)}` : ""}`
     rows.push(truncateToWidth(tool, width, viewEllipsis()))
   }
@@ -510,9 +522,9 @@ export function subagentEndLine(
   const mark = styledStatusBadge(agentStatusState(end), theme, undefined, { pad })
   const s = glyphs.separator
   const stats = `${sub.role} ${s} ${formatDuration(end.durationMs)} ${s} ${compactTokens(end.tokens)} tok`
-  const lead = `${indent}${treeArm(last)}${treeGap(last)}${mark} `
+  const lead = `${indent}${subagentArm(last)}${treeGap(last)}${mark} `
   const title = fitTitle(oneLine(sub.title), ` ${s} ${stats}`, width - visibleWidth(lead))
-  const line = `${theme.muted(`${indent}${treeArm(last)}`)}${treeGap(last)}${mark} ${title} ${theme.muted(`${s} ${stats}`)}`
+  const line = `${theme.muted(`${indent}${subagentArm(last)}`)}${treeGap(last)}${mark} ${title} ${theme.muted(`${s} ${stats}`)}`
   return truncateToWidth(line, width, viewEllipsis())
 }
 
@@ -622,7 +634,7 @@ export function spawnGroupRow(
   const about = status ? `${counts} ${s} ${status}` : counts
   // The members' shared badge, symbol and label, for the state most of them are in now.
   const badge = styledStatusBadge(groupState(tally), theme, spinner, { pad: true })
-  const line = `${theme.muted(`${indent}${treeArm(last)}`)}${treeGap(last)}${badge} ${name} ${theme.muted(`${s} ${about}`)}`
+  const line = `${theme.muted(`${indent}${subagentArm(last)}`)}${treeGap(last)}${badge} ${name} ${theme.muted(`${s} ${about}`)}`
   return truncateToWidth(line, width, viewEllipsis())
 }
 
