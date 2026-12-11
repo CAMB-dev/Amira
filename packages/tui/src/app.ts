@@ -52,6 +52,7 @@ import {
 } from "./app/startup.ts"
 import { createSubmission } from "./app/submission.ts"
 import { createTerminalStatus, interactiveBanner, withFullscreenTerminal } from "./app/terminal.ts"
+import { keyReaches } from "./app/reaches.ts"
 import { RuntimeThemes } from "./app/themes.ts"
 import { createViewInput } from "./app/view-input.ts"
 import { copyLastReply } from "./clipboard.ts"
@@ -61,7 +62,7 @@ import { compactionNotice } from "./format.ts"
 import { createFullscreenView } from "./fullscreen-view.ts"
 import { glyphs } from "./glyphs.ts"
 import { headerContextTokens, headerLimit, headerLine } from "./header.ts"
-import { defaultKeys, Keybindings, type KeySpec, keyLabel } from "./keybindings.ts"
+import { defaultKeys, Keybindings, keyLabel } from "./keybindings.ts"
 import { ReplyRenderers } from "./markdown-nodes.ts"
 import { PromptHistory } from "./prompt-history.ts"
 import { replyCitations } from "./server-tools.ts"
@@ -178,14 +179,7 @@ async function runFullscreen(
       else commandRunner.run(line)
     },
   })
-  // Shift+Enter is no use where the terminal sends it as plain Enter.
-  const reaches = (s: KeySpec) => {
-    if (capabilities.shiftEnter) return true
-    if (s.shift && s.name === "enter") return false
-    if (s.ctrl && s.shift) return false
-    if (s.ctrl && s.name === "tab") return false
-    return true
-  }
+  const reaches = keyReaches(capabilities)
   let workspace: EventMap["workspace.changed"] | undefined
   const header: NonNullable<ViewHost["header"]> = (width, ctx) => [
     headerLine(
