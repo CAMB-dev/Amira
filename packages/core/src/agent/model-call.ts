@@ -141,6 +141,7 @@ export async function modelCall(options: ModelCallOptions): Promise<ModelCallRes
         backoff &&
         ev.type !== "retry" &&
         ev.type !== "fast.fallback" &&
+        ev.type !== "rate.wait" &&
         !(ev.type === "error" && ev.error.code === "aborted")
       )
         backoff = false
@@ -210,6 +211,13 @@ export async function modelCall(options: ModelCallOptions): Promise<ModelCallRes
           options.emit("status.changed", {
             status: "working",
             reason: `retrying (${ev.attempt}/${ev.maxRetries})`,
+          })
+          break
+        case "rate.wait":
+          retrying = true
+          options.emit("status.changed", {
+            status: "working",
+            reason: `waiting for ${ev.provider || "provider"} rate limit (${ev.queued} queued)`,
           })
           break
         case "text.delta":

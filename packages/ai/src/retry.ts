@@ -1,4 +1,5 @@
-import { IDLE_TIMEOUT_HINT } from "./errors.ts"
+import { IDLE_TIMEOUT_HINT, modelErrorKind } from "./errors.ts"
+import type { RateLimiter, RateSlot } from "./rate-limiter.ts"
 import {
   DEFAULT_FIRST_CONTENT_TIMEOUT_MS,
   DEFAULT_IDLE_TIMEOUT_MS,
@@ -49,12 +50,17 @@ const ACTIVITY = new Set<StreamEvent["type"]>([...CONTENT, "content.start", "thi
  * it ends with a timeout error that keeps the partial text). A reasoning start alone switches
  * to the idle timer but streams nothing, so a later failure is still retried. Keep-alives never
  * reach this layer, so they reset neither timer.
+ *
+ * With a limiter, every attempt first takes a concurrency slot (announced by a rate.wait event
+ * when it has to queue; the timers start only after that) and gives it back when the attempt
+ * ends, before any backoff. A 429 tells the limiter to slow down; a finished reply to speed up.
  */
 export async function* withRetry(
   open: (signal: AbortSignal) => AsyncIterable<StreamEvent>,
   signal: AbortSignal,
   opts: RetryOptions = {},
   model?: ModelRef,
+  limiter?: RateLimiter,
 ): AsyncGenerator<StreamEvent> {
   const retries = opts.retries ?? DEFAULT_RETRY_ATTEMPTS
   const base = opts.baseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS
@@ -66,6 +72,18 @@ export async function* withRetry(
     if (signal.aborted) {
       yield aborted(undefined)
       return
+    }
+    let slot: RateSlot | undefined
+    if (limiter) {
+      if (limiter.wouldWait()) {
+        yield { type: "rate.wait", provider: model?.provider ?? "", queued: limiter.queued + 1 }
+      }
+      slot = await limiter.acquire(signal)
+      if (!slot || signal.aborted) {
+        slot?.release()
+        yield aborted(undefined)
+        return
+      }
     }
     let content = false
     let active = false
@@ -159,6 +177,12 @@ export async function* withRetry(
           continue
         }
         attemptObserved = true
+        if (slot) {
+          if (ev.type === "done") slot.succeeded()
+          else if (ev.type === "error" && (ev.error.kind ?? modelErrorKind(ev.error)) === "rate") {
+            slot.rateLimited(ev.retryAfterMs)
+          }
+        }
         if (ev.type === "error" && ev.retryable && !content && attempt < retries && !signal.aborted) {
           failed = ev
           break
@@ -187,6 +211,7 @@ export async function* withRetry(
         yield ev.type === "error" && attempt > 0 && ev.error.code !== "aborted" ? retried(ev, attempt) : ev
       }
     } finally {
+      slot?.release()
       clearTimeout(timer)
       if (!signal.aborted) attemptController.abort()
       if (failed) void Promise.resolve(iterator.return?.()).catch(() => {})
