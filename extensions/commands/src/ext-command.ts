@@ -262,6 +262,17 @@ export function extensionCommand(api: ExtensionAPI): { command: CommandDefinitio
       }
       const admin = ctx.session.extensionAdmin
       if (!admin) throw new Error("Extension management is unavailable on this host.")
+      // The terminal UI has a manager of its own; print and RPC keep the picker below.
+      if (!parsed.sub && ctx.openExtensionManager) {
+        running = true
+        try {
+          if (!(await ctx.openExtensionManager()))
+            throw new Error("Close the current dialog or view before opening the extension manager.")
+        } finally {
+          running = false
+        }
+        return
+      }
       running = true
       sessionId = ctx.session.info().id
       progress.clear()
