@@ -23,6 +23,7 @@ import {
   treeContinuation,
 } from "../tool-view.ts"
 import { Block, type BlockEnv } from "./base.ts"
+import { cardCopyRows, cardSearchRows } from "./card.ts"
 
 /** How much a folded block shows next, from what it shows now: summary, then all, then least. */
 const NEXT_DETAIL: Record<ToolDetailLevel, ToolDetailLevel> = {
@@ -218,6 +219,9 @@ export class ToolBlock extends Block {
   }
 
   override copyRows(plain: readonly string[], lines: readonly string[] = plain): CopyRow[] {
+    // An answered question's card: the text inside its frame.
+    const card = cardCopyRows(plain, lines)
+    if (card) return card
     const rows = chromeRows(plain)
     const stamp = timestampIn(lines)
     if (stamp) rows[stamp.line]!.to = stamp.to
@@ -226,7 +230,7 @@ export class ToolBlock extends Block {
   }
 
   override searchRows(plain: readonly string[], lines: readonly string[]): CopyRow[] {
-    return contentRows(plain, lines)
+    return cardSearchRows(plain, lines) ?? contentRows(plain, lines)
   }
 
   copyText(env?: BlockEnv): string {

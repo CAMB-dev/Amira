@@ -150,8 +150,9 @@ async function setup(steps: MockStep[], o: Options) {
     // The bottom edge carries the status (model · mode) the composer had.
     const end = lines.findLastIndex((line) => /^╰─.*─╯$/.test(line.trimStart()))
     if (end === -1) return []
-    const start = lines.findLastIndex((line, i) => i < end && /^╭(?: |─ )/.test(line.trimStart()))
-    if (start === -1) return []
+    // The top edge of that same frame: a card above the composer is not a dialog.
+    const start = lines.findLastIndex((line, i) => i < end && line.trimStart().startsWith("╭"))
+    if (start === -1 || !/^╭(?: |─ )/.test(lines[start]!.trimStart())) return []
     const left = lines[start]!.indexOf("╭")
     // The footer is an interior row; normalize only the intact frame and marker gutter.
     expect(lines[end]!.slice(left)).toMatch(/^╰─+(?: m1 · \w+ ─)?╯$/)
@@ -231,8 +232,9 @@ for (const mode of MODES) {
       )
       // No echo of the dialog: the tool call's result shows the answers.
       expect(s.all()).not.toContain("  Which approach do you prefer? ›")
-      // Each question's label, with the answer whole under it.
-      expect(s.all()).toMatch(/Approach\n +Patch\n/)
+      // A card: each question's label and text, its answers under it.
+      expect(s.all()).toMatch(/│ Approach {2}Which approach do you prefer\? +│\n│ {3}✓ Patch +│\n/)
+      expect(s.all()).toMatch(/│ Extras {4}What else should I do\? +│\n│ {3}✓ Tests {2}✓ Changelog +│\n/)
       expect(s.dialog()).toEqual([])
       s.terminal.send("\x03")
       await s.exited
@@ -306,7 +308,7 @@ for (const mode of MODES) {
       )
       expect(s.all()).toMatch(
         new RegExp(
-          `^└─Asked Which approach do you prefer\\? +${TIMESTAMP}\\n {2}✓ \\(own words\\) "both, 2 steps"$`,
+          `^╭─ Asked · 1 answer ─+ ${TIMESTAMP} ─╮\\n│ Approach {2}Which approach do you prefer\\? +│\\n│ {3}✓ "both, 2 steps" +│$`,
           "m",
         ),
       )
@@ -379,10 +381,10 @@ for (const mode of MODES) {
       s.terminal.send("2")
       await s.shows("b")
       await s.idle()
-      // The echo wraps like any line: the answer follows the question.
-      expect(s.all()).toMatch(new RegExp(`^└─Asked 你想… {2}${TIMESTAMP}\\n {2}✓ 修补$`, "m"))
+      // Narrow cards cut the question to fit and keep the answer whole; the clock gives way.
+      expect(s.all()).toMatch(/^╭─ Asked · 1 answer ─+╮\n│ 你想用哪种方法来实现这个功… *│\n│ {3}✓ 修补 +│$/m)
       expect(s.all()).toMatch(
-        new RegExp(`^└─Asked Whic… {2}${TIMESTAMP}\\n {2}✓ Rewrite \\(Recommended\\)$`, "m"),
+        /^╭─ Asked · 1 answer ─+╮\n│ Approach {2}Which approach do… *│\n│ {3}✓ Rewrite \(Recommended\) +│$/m,
       )
       s.terminal.send("\x03")
       await s.exited

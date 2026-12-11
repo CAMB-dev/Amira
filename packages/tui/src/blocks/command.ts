@@ -1,6 +1,4 @@
 import {
-  bold,
-  compose,
   type Glyphs,
   type StyleFn,
   type Theme,
@@ -10,11 +8,24 @@ import {
   wrapText,
 } from "@amira/tui-kit"
 import { commandEchoLines } from "../format.ts"
-import { asciiGlyphs, glyphs, viewEllipsis } from "../glyphs.ts"
+import { glyphs, viewEllipsis } from "../glyphs.ts"
 import { CONTENT_INSET, MARKER_WIDTH } from "../grid.ts"
-import { type CopyRow, chromeRows, gutterRows, sliceCells } from "../text-selection.ts"
+import { type CopyRow, chromeRows, gutterRows } from "../text-selection.ts"
 import { commandOutputLines } from "../transcript.ts"
 import { Block, type BlockEnv } from "./base.ts"
+import {
+  type CardRow,
+  cardCopyRows,
+  cardInnerWidth,
+  cardMetaOf,
+  cardSearchRows,
+  isStyled,
+  MIN_CARD_WIDTH,
+  maybeBold,
+  padCells,
+  renderCardFrame,
+  setCardMeta,
+} from "./card.ts"
 
 export type CommandOutputLevel = "info" | "warning" | "error"
 
@@ -23,24 +34,6 @@ export interface CommandOutputEntry {
   text: string
 }
 
-interface CardRow {
-  kind: "text" | "header-rule" | "total-rule" | "blank"
-  text: string
-  width: number
-}
-
-interface CardMeta {
-  framed: boolean
-  frameWidth: number
-  headerEnd: number
-  rows: readonly ("border" | "rule" | "content")[]
-  /** Unboxed results: where each row's copyable text starts (after `/cmd · ` on the first). */
-  copy?: readonly CopyRow[]
-}
-
-const cardMeta = new WeakMap<readonly string[], CardMeta>()
-
-const MIN_CARD_WIDTH = 20
 const MAX_PROMOTED_TITLE = 48
 /** Results of at most this many lines are one quiet line under the transcript, not a card. */
 const MAX_UNBOXED_LINES = 2
@@ -49,20 +42,6 @@ const COLUMN_GAP = "  "
 const INLINE_HEADING = /^([A-Z][A-Za-z ]{1,30}): +(\S.*)$/
 /** A wrapped last column or value hangs this far in when it cannot stay beside its key. */
 const STACK_INDENT = "    "
-
-function isStyled(theme: Theme): boolean {
-  return theme.accent("x") !== "x"
-}
-
-function maybeBold(theme: Theme, style: StyleFn): StyleFn {
-  return isStyled(theme) ? compose(bold, style) : style
-}
-
-function padCells(styled: string, target: number): string {
-  const w = visibleWidth(styled)
-  if (w >= target) return truncateToWidth(styled, target, viewEllipsis())
-  return styled + " ".repeat(target - w)
-}
 
 function padLeft(styled: string, target: number): string {
   const w = visibleWidth(styled)
@@ -693,7 +672,7 @@ function renderUnboxed(
     if (head.length > 1) pushRest(head.slice(1).join(" "))
   }
   for (const line of lines.slice(1)) pushRest(line)
-  cardMeta.set(rows, { framed: false, frameWidth: width, headerEnd: 0, rows: [], copy })
+  setCardMeta(rows, { framed: false, frameWidth: width, headerEnd: 0, rows: [], copy })
   return rows
 }
 
@@ -721,15 +700,6 @@ export function renderCommandCard(
     ]
   }
 
-  const g = customGlyphs ?? glyphs
-  const tl = g.boxTopLeft ?? glyphs.boxTopLeft
-  const tr = g.boxTopRight ?? glyphs.boxTopRight
-  const bl = g.boxBottomLeft ?? glyphs.boxBottomLeft
-  const br = g.boxBottomRight ?? glyphs.boxBottomRight
-  const hRule = glyphs.rule
-  const ascii = asciiGlyphs()
-  const vBar = ascii ? "|" : "│"
-  const dashRule = ascii ? "-" : "┄"
   const sep = glyphs.separator
   const ellipsis = viewEllipsis()
 
@@ -746,7 +716,7 @@ export function renderCommandCard(
 
   const promoted = extractPromotedTitle(outputs.map((o) => ({ ...o, text: normalizeText(o.text) })))
   // Every card spans the whole content width, so its right edge lines up with the composer's.
-  const innerWidth = Math.max(1, width - 4) // "│ " + inner + " │"
+  const innerWidth = cardInnerWidth(width)
 
   const bodyRows: CardRow[] = []
   const mixedLevels = new Set(promoted.outputs.map((o) => o.level)).size > 1
@@ -790,44 +760,14 @@ export function renderCommandCard(
     }
   }
 
-  const frameWidth = innerWidth + 4
-  const topFill = Math.max(1, frameWidth - 5 - headerW) // tl + hRule + " " + header + " " + fill + tr
-
-  const lines: string[] = []
-  const rowKinds: ("border" | "rule" | "content")[] = []
-
-  lines.push(
-    `${borderStyle(`${tl}${hRule}`)} ${headerStyled} ${borderStyle(`${hRule.repeat(topFill)}${tr}`)}`,
-  )
-  rowKinds.push("border")
-
-  for (const row of bodyRows) {
-    if (row.kind === "header-rule") {
-      lines.push(`${borderStyle(vBar)} ${borderStyle(hRule.repeat(innerWidth))} ${borderStyle(vBar)}`)
-      rowKinds.push("rule")
-    } else if (row.kind === "total-rule") {
-      lines.push(`${borderStyle(vBar)} ${borderStyle(dashRule.repeat(innerWidth))} ${borderStyle(vBar)}`)
-      rowKinds.push("rule")
-    } else if (row.kind === "blank") {
-      lines.push(`${borderStyle(vBar)}${" ".repeat(innerWidth + 2)}${borderStyle(vBar)}`)
-      rowKinds.push("content")
-    } else {
-      const padded = padCells(row.text, innerWidth)
-      lines.push(`${borderStyle(vBar)} ${padded} ${borderStyle(vBar)}`)
-      rowKinds.push("content")
-    }
-  }
-
-  lines.push(borderStyle(`${bl}${hRule.repeat(frameWidth - 2)}${br}`))
-  rowKinds.push("border")
-
-  cardMeta.set(lines, {
-    framed: true,
-    frameWidth,
-    headerEnd: 3 + headerW,
-    rows: rowKinds,
+  return renderCardFrame({
+    header: headerStyled,
+    headerWidth: headerW,
+    rows: bodyRows,
+    borderStyle,
+    width,
+    ...(customGlyphs ? { glyphs: customGlyphs } : {}),
   })
-  return lines
 }
 
 /**
@@ -866,31 +806,15 @@ export class CommandBlock extends Block {
 
   override copyRows(plain: readonly string[], lines: readonly string[] = this.lastLines): CopyRow[] {
     if (!this.outputs.length) return gutterRows(plain, MARKER_WIDTH)
-    const meta = cardMeta.get(lines)
+    const meta = cardMetaOf(lines)
     if (meta?.copy) return plain.map((_, i) => meta.copy![i] ?? { from: MARKER_WIDTH })
-    if (!meta?.framed) return chromeRows(plain)
-    return plain.map((row, i) => {
-      const kind = meta.rows[i]
-      if (kind !== "content") return { from: 0, skip: true }
-      const innerRight = Math.max(2, meta.frameWidth - 2)
-      const inner = sliceCells(row, 2, innerRight).trimEnd()
-      return { from: 2, to: 2 + visibleWidth(inner) }
-    })
+    return cardCopyRows(plain, lines) ?? chromeRows(plain)
   }
 
   override searchRows(plain: readonly string[], lines: readonly string[] = this.lastLines): CopyRow[] {
     if (!this.outputs.length) return gutterRows(plain, MARKER_WIDTH)
-    const meta = cardMeta.get(lines)
     // An unboxed result is searched from the command on, so `/settings` itself can be found.
-    if (meta?.copy) return gutterRows(plain, MARKER_WIDTH)
-    if (!meta?.framed) return chromeRows(plain)
-    return plain.map((row, i) => {
-      const kind = meta.rows[i]
-      if (i === 0) return { from: 3, to: meta.headerEnd }
-      if (kind !== "content") return { from: 0, skip: true }
-      const innerRight = Math.max(2, meta.frameWidth - 2)
-      const inner = sliceCells(row, 2, innerRight).trimEnd()
-      return { from: 2, to: 2 + visibleWidth(inner) }
-    })
+    if (cardMetaOf(lines)?.copy) return gutterRows(plain, MARKER_WIDTH)
+    return cardSearchRows(plain, lines) ?? chromeRows(plain)
   }
 }
