@@ -55,6 +55,7 @@ import { createTerminalStatus, interactiveBanner, withFullscreenTerminal } from 
 import { RuntimeThemes } from "./app/themes.ts"
 import { copyLastReply } from "./clipboard.ts"
 import { displayHistory, displayOutput } from "./display-history.ts"
+import { openExtensionManager } from "./ext-manager/open.ts"
 import { compactionNotice } from "./format.ts"
 import { createFullscreenView } from "./fullscreen-view.ts"
 import { glyphs } from "./glyphs.ts"
@@ -416,6 +417,8 @@ async function runFullscreen(
     quit: () => quit(),
     openView: focus.openView,
     openRewind: () => rewind.openRewind(),
+    openExtensionManager: (ctx) =>
+      openExtensionManager(ctx, { overlays, requestRender: () => view.requestRender() }),
     focusConversation: focus.focus,
     unfocusConversation: focus.unfocus,
     guardCommand: (line) => focus.guardCommand(line),

@@ -1,5 +1,12 @@
 // Owns slash-command execution, cancellation, key help and command echo correlation.
-import type { FrontendView, KeyHelp, OwnedConversation, SendOptions, UserMessage } from "@amira/api"
+import type {
+  CommandContext,
+  FrontendView,
+  KeyHelp,
+  OwnedConversation,
+  SendOptions,
+  UserMessage,
+} from "@amira/api"
 import type { CommandHost, CommandRunOptions } from "@amira/host"
 import { type RenderContext, Spinner } from "@amira/tui-kit"
 import { userText } from "../format.ts"
@@ -59,6 +66,7 @@ export interface CommandRunnerOptions {
   quit: () => void
   openView: (view: FrontendView) => boolean
   openRewind: () => boolean
+  openExtensionManager?: (ctx: CommandContext) => Promise<boolean>
   focusConversation?: (conversation: OwnedConversation) => boolean
   unfocusConversation?: () => boolean
   guardCommand?: (line: string) => boolean
@@ -143,6 +151,7 @@ export function createCommandRunner(options: CommandRunnerOptions): CommandRunne
         quit: options.quit,
         openView: options.openView,
         openRewind: options.openRewind,
+        ...(options.openExtensionManager ? { openExtensionManager: options.openExtensionManager } : {}),
         focusConversation: options.focusConversation,
         unfocusConversation: options.unfocusConversation,
         keys: keyHelp,
