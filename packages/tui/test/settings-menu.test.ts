@@ -107,9 +107,9 @@ describe("SettingsView rendering", () => {
     view.handleInput(key("down"))
     const rows = view.render(118, ctx)
     const plain = rows.map(stripAnsi)
-    expect(plain.find((r) => r.includes("Side margin  "))).toMatch(/ {3}Side margin {6}‹ 1 › {3}118 cols/)
+    expect(plain.find((r) => r.includes("Side margin  "))).toMatch(/ {3}Side margin {7}‹ 1 › {3}118 cols/)
     expect(plain.find((r) => r.includes("Live panels"))).toMatch(
-      /› Live panels {6}‹ auto › {3}float on wide terminals, tabs under 120 cols/,
+      /› Live panels {7}‹ auto › {3}float on wide terminals, tabs under 120 cols/,
     )
     expect(plain.join("\n")).not.toContain("float · dock")
     // Focused row: pointer and label and value accent bold; unfocused rows plain.
@@ -126,7 +126,7 @@ describe("SettingsView rendering", () => {
     view.handleInput(key("down"))
     view.handleInput(key("down"))
     const text = view.render(118, ctx).map(stripAnsi).join("\n")
-    expect(text).toContain("Token speed       ‹ on ›")
+    expect(text).toContain("Token speed        ‹ on ›")
     expect(text).toContain("(Default: on)")
     expect(text).not.toContain("(Default: true)")
   })

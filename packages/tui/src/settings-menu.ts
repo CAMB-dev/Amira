@@ -543,7 +543,7 @@ export class SettingsView implements LocalOverlay {
     })
     const title =
       kind === "layout"
-        ? `Layout Preview ${glyphs.separator} ${geom.width}×${geom.height} (margin ${this.#draft.margin}, rows ${this.#draft.marginRows})`
+        ? `Layout Preview ${glyphs.separator} conversation ${geom.width}×${geom.height}`
         : `Theme Preview ${glyphs.separator} ${this.#draft.theme} (${this.#draft.themeVariant})`
 
     const rendered = renderFloatingPreviewCard<MouseAction>({

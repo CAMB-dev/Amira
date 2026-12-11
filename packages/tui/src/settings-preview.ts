@@ -409,7 +409,8 @@ export function renderSettingsFieldRows(opts: {
   const { fields, draft, fieldFocus, optionsOf, inner, vp, ctx, ascii, startY, addTarget } = opts
   const { theme } = ctx
   const lines: string[] = []
-  const labelCol = Math.min(20, Math.max(12, ...fields.map((f) => visibleWidth(f.label) + 4)))
+  // Room for the pointer, the label, a modified `*` and two spaces before the value.
+  const labelCol = Math.min(21, Math.max(12, ...fields.map((f) => visibleWidth(f.label) + 5)))
   const prevGlyph = ascii ? "<" : "‹"
   const nextGlyph = ascii ? ">" : "›"
 
