@@ -11,7 +11,7 @@ import {
 } from "@amira/tui-kit"
 import { commandEchoLines } from "../format.ts"
 import { asciiGlyphs, glyphs, viewEllipsis } from "../glyphs.ts"
-import { MARKER_WIDTH } from "../grid.ts"
+import { CONTENT_INSET, MARKER_WIDTH } from "../grid.ts"
 import { type CopyRow, chromeRows, gutterRows, sliceCells } from "../text-selection.ts"
 import { commandOutputLines } from "../transcript.ts"
 import { Block, type BlockEnv } from "./base.ts"
@@ -34,14 +34,21 @@ interface CardMeta {
   frameWidth: number
   headerEnd: number
   rows: readonly ("border" | "rule" | "content")[]
+  /** Unboxed results: where each row's copyable text starts (after `/cmd · ` on the first). */
+  copyFrom?: readonly number[]
 }
 
 const cardMeta = new WeakMap<readonly string[], CardMeta>()
 
 const MIN_CARD_WIDTH = 20
-const MIN_INNER_WIDTH = 36
 const MAX_PROMOTED_TITLE = 48
+/** Results of at most this many lines are one quiet line under the transcript, not a card. */
+const MAX_UNBOXED_LINES = 2
 const COLUMN_GAP = "  "
+/** "Skills: none found …": a short capitalised label leading a paragraph. */
+const INLINE_HEADING = /^([A-Z][A-Za-z ]{1,30}): +(\S.*)$/
+/** A wrapped last column or value hangs this far in when it cannot stay beside its key. */
+const STACK_INDENT = "    "
 
 function isStyled(theme: Theme): boolean {
   return theme.accent("x") !== "x"
@@ -63,6 +70,14 @@ function padLeft(styled: string, target: number): string {
   return " ".repeat(target - w) + styled
 }
 
+function normalizeText(text: string): string {
+  return text.replace(/\r\n?/g, "\n")
+}
+
+function leadingSpaces(line: string): number {
+  return /^ */.exec(line)![0].length
+}
+
 function isSectionHeading(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed.endsWith(":") || trimmed.length < 2) return false
@@ -76,6 +91,30 @@ function isColumnLine(line: string): boolean {
 
 function splitColumns(line: string): string[] {
   return line.trim().split(/ {2,}/)
+}
+
+/** The cells where a line's columns after the first start (past each run of two or more spaces). */
+function columnStarts(line: string): number[] {
+  const starts: number[] = []
+  const re = /(\S) {2,}(?=\S)/g
+  for (let m = re.exec(line); m; m = re.exec(line))
+    starts.push(visibleWidth(line.slice(0, m.index + m[0].length)))
+  return starts
+}
+
+/**
+ * Whether consecutive two-space lines really are a table: at least two of them with about the
+ * same number of columns (a `total` row may lose an empty cell), whose columns start at the
+ * same cells (each start is shared with another row). A lone line such as
+ * `Error:  could not open x` is prose; so are rows whose gaps do not line up. A single command
+ * row right under a heading (an extension's one command in /help) still is a table.
+ */
+function isTableRun(run: readonly string[], afterHeading: boolean): boolean {
+  if (run.length === 1) return afterHeading && run[0]!.trim().startsWith("/")
+  const counts = run.map((l) => splitColumns(l).length)
+  if (Math.max(...counts) - Math.min(...counts) > 1) return false
+  const starts = run.map(columnStarts)
+  return starts.every((own, i) => own.every((s) => starts.some((other, j) => j !== i && other.includes(s))))
 }
 
 /**
@@ -108,6 +147,13 @@ function styleWithParen(text: string, primary: StyleFn, secondary: StyleFn): str
   const m = /^(.*?)(\s+\([^()]+\))$/.exec(text)
   if (!m?.[1]) return primary(text)
   return primary(m[1]) + secondary(m[2]!)
+}
+
+/** Prose with its slash-command tokens (`/help`, `/model`) in accent, the rest in `style`. */
+function styleCommandTokens(text: string, style: StyleFn, theme: Theme): string {
+  if (!isStyled(theme)) return style(text)
+  const parts = text.split(/((?:^|(?<=[\s("'`]))\/[a-z][\w-]*)/)
+  return parts.map((p, i) => (i % 2 === 1 ? theme.accent(p) : p ? style(p) : "")).join("")
 }
 
 /** Dim a `provider/model` prefix before the final slash while keeping paths (`/foo`, `C:\foo`, `~/foo`) intact. */
@@ -146,11 +192,21 @@ function stylePriceCell(text: string, theme: Theme, isTotal: boolean): string {
   return styleWithParen(text, primary, theme.muted)
 }
 
-function styleSlashCmdCell(text: string, theme: Theme): string {
+/**
+ * A /help command cell, `/name (/alias, …) <usage>`, split into the part that names the command
+ * and its usage syntax, which goes on its own muted row under the name.
+ */
+function splitCommandCell(text: string): { name: string; usage: string } {
+  const m = /^(\/\S+(?: \(\/[^()]*\))?)(?: +(.+))?$/.exec(text)
+  if (!m) return { name: text, usage: "" }
+  return { name: m[1]!, usage: m[2] ?? "" }
+}
+
+function styleCommandName(name: string, theme: Theme): string {
   const cmdStyle = themeToken(theme, "command") ?? theme.accent
-  const space = text.indexOf(" ")
-  if (space < 0) return cmdStyle(text)
-  return cmdStyle(text.slice(0, space)) + theme.muted(text.slice(space))
+  const space = name.indexOf(" ")
+  if (space < 0) return cmdStyle(name)
+  return cmdStyle(name.slice(0, space)) + theme.muted(name.slice(space))
 }
 
 function isCostTable(rows: readonly string[][]): boolean {
@@ -189,17 +245,30 @@ function looksLikeHeaderRow(rows: readonly string[][]): boolean {
   return headIsWords && bodyHasDigits
 }
 
+/** A first column of only `on`/`off` (as /tools prints): an on/off state, coloured by meaning. */
+function isStateColumn(rows: readonly string[][]): boolean {
+  return rows.length > 0 && rows.every((r) => r[0] === "on" || r[0] === "off")
+}
+
+interface TableOptions {
+  /** The rows are keys and what they do (the Keys section of /help): key names in bold. */
+  boldKeys?: boolean
+}
+
 function formatTableRun(
   rawLines: readonly string[],
   level: CommandOutputLevel,
   theme: Theme,
   innerMax: number,
+  options: TableOptions = {},
 ): CardRow[] {
+  // A table keeps the indent its lines share; the cells are laid out within what is left.
+  const indentW = Math.min(...rawLines.map(leadingSpaces))
+  const indent = " ".repeat(indentW)
+  innerMax = Math.max(1, innerMax - indentW)
   const parsed = rawLines.map(splitColumns)
   const dim = themeToken(theme, "dim") ?? theme.muted
   const fg2 = themeToken(theme, "fg2") ?? theme.text
-  const levelStyle: StyleFn | undefined =
-    level === "error" ? theme.error : level === "warning" ? theme.warning : undefined
 
   const cost = level === "info" && isCostTable(parsed)
   const rows = cost ? normalizeCostRows(parsed) : parsed
@@ -209,7 +278,12 @@ function formatTableRun(
   )
 
   const out: CardRow[] = []
-  const pushText = (text: string) => out.push({ kind: "text", text, width: visibleWidth(text) })
+  const pushText = (text: string) => {
+    const line = text ? indent + text : text
+    out.push({ kind: "text", text: line, width: visibleWidth(line) })
+  }
+  const pushRule = (kind: "header-rule" | "total-rule", width: number) =>
+    out.push({ kind, text: "", width: width + indentW })
 
   if (cost) {
     const headers = ["Model", "Calls", "Input", "Output", "Cost"]
@@ -231,11 +305,11 @@ function formatTableRun(
         .join(COLUMN_GAP)
         .trimEnd()
       pushText(headLine)
-      out.push({ kind: "header-rule", text: "", width: fitTotal })
+      pushRule("header-rule", fitTotal)
       for (let rIdx = 0; rIdx < paddedRows.length; rIdx++) {
         const r = paddedRows[rIdx]!
         const total = rIdx > 0 && isTotalRow(r)
-        if (total) out.push({ kind: "total-rule", text: "", width: fitTotal })
+        if (total) pushRule("total-rule", fitTotal)
         const modelRaw =
           visibleWidth(r[0]!) > widths[0]! ? truncateToWidth(r[0]!, widths[0]!, viewEllipsis()) : r[0]!
         const c0 = padCells(styleModelCell(modelRaw, theme, total), widths[0]!)
@@ -256,89 +330,141 @@ function formatTableRun(
 
   // 2-column table (/status, /help, /context, aliases)
   if (colCount === 2) {
-    const col0W = Math.max(...paddedRows.map((r) => visibleWidth(r[0]!)))
     const isCmdList = level === "info" && paddedRows.some((r) => r[0]!.startsWith("/"))
+    const cells = paddedRows.map(([k, v]) =>
+      isCmdList && k!.startsWith("/")
+        ? { ...splitCommandCell(k!), value: v! }
+        : { name: k!, usage: "", value: v! },
+    )
+    const col0W = Math.max(...cells.map((c) => visibleWidth(c.name)))
     const maxCol0 = Math.floor(innerMax * 0.55)
-    for (let rIdx = 0; rIdx < paddedRows.length; rIdx++) {
-      const [k, v] = paddedRows[rIdx]! as [string, string]
+    const rightRoom = innerMax - col0W - COLUMN_GAP.length
+    const sideBySide = col0W <= maxCol0 && rightRoom >= 12
+    for (let rIdx = 0; rIdx < cells.length; rIdx++) {
+      const { name: k, usage, value: v } = cells[rIdx]!
       const total = level === "info" && rIdx > 0 && isTotalRow([k, v])
-      if (total)
-        out.push({ kind: "total-rule", text: "", width: Math.min(innerMax, col0W + 2 + visibleWidth(v)) })
-      const kStyled = levelStyle
-        ? levelStyle(k)
-        : total
-          ? maybeBold(theme, theme.text)(k)
-          : isCmdList && k.startsWith("/")
-            ? styleSlashCmdCell(k, theme)
-            : theme.muted(k)
+      if (total) pushRule("total-rule", Math.min(innerMax, col0W + 2 + visibleWidth(v)))
+      const kStyle = (s: string) =>
+        total
+          ? maybeBold(theme, theme.text)(s)
+          : options.boldKeys
+            ? maybeBold(theme, fg2)(s)
+            : isCmdList && s.startsWith("/")
+              ? styleCommandName(s, theme)
+              : theme.muted(s)
       const vStyle = (s: string) =>
-        levelStyle
-          ? levelStyle(s)
-          : total
-            ? maybeBold(theme, theme.text)(s)
-            : isCmdList
-              ? fg2(s)
-              : styleWithParen(s, theme.text, theme.muted)
+        total
+          ? maybeBold(theme, theme.text)(s)
+          : isCmdList
+            ? fg2(s)
+            : styleWithParen(s, theme.text, theme.muted)
+      const usageIndent = "  "
 
-      const rightRoom = innerMax - col0W - COLUMN_GAP.length
-      if (col0W <= maxCol0 && rightRoom >= 12) {
-        const wrapped = wrapText(v, rightRoom)
-        const firstVal = wrapped[0] ?? ""
-        pushText(`${padCells(kStyled, col0W)}${COLUMN_GAP}${vStyle(firstVal)}`.trimEnd())
-        const indent = " ".repeat(col0W + COLUMN_GAP.length)
-        for (const extra of wrapped.slice(1)) pushText(`${indent}${vStyle(extra)}`)
+      if (sideBySide) {
+        const wrapped = v ? wrapText(v, rightRoom) : [""]
+        const valueIndent = " ".repeat(col0W + COLUMN_GAP.length)
+        pushText(`${padCells(kStyle(k), col0W)}${COLUMN_GAP}${vStyle(wrapped[0] ?? "")}`.trimEnd())
+        // The usage shares the second row with the description when it fits under the name.
+        const usageBeside = usage && wrapped.length > 1 && usageIndent.length + visibleWidth(usage) <= col0W
+        for (const [i, extra] of wrapped.slice(1).entries()) {
+          const lead =
+            i === 0 && usageBeside
+              ? `${padCells(`${usageIndent}${theme.muted(usage)}`, col0W)}${COLUMN_GAP}`
+              : valueIndent
+          pushText(`${lead}${vStyle(extra)}`)
+        }
+        if (usage && !usageBeside) {
+          for (const u of wrapText(usage, Math.max(1, innerMax - usageIndent.length))) {
+            pushText(`${usageIndent}${theme.muted(u)}`)
+          }
+        }
       } else {
-        for (const line of wrapText(k, innerMax)) pushText(levelStyle ? levelStyle(line) : kStyled)
-        const indent = "    "
-        for (const extra of wrapText(v, Math.max(10, innerMax - indent.length))) {
-          pushText(`${indent}${vStyle(extra)}`)
+        // Stacked: the key on its own rows, its usage under it, the value indented below.
+        for (const line of wrapText(k, innerMax)) pushText(kStyle(line))
+        if (usage) {
+          for (const u of wrapText(usage, Math.max(1, innerMax - usageIndent.length))) {
+            pushText(`${usageIndent}${theme.muted(u)}`)
+          }
+        }
+        for (const extra of wrapText(v, Math.max(10, innerMax - STACK_INDENT.length))) {
+          pushText(`${STACK_INDENT}${vStyle(extra)}`)
         }
       }
     }
     return out
   }
 
-  // General 3+ column table (e.g. /prune groups, /context breakdown)
+  // General 3+ column table (e.g. /prune groups, /context breakdown, /tools)
   const hasHeader = level === "info" && looksLikeHeaderRow(paddedRows)
+  const states = isStateColumn(paddedRows)
   const widths = Array.from({ length: colCount }, (_, i) =>
     Math.max(...paddedRows.map((r) => visibleWidth(r[i] ?? ""))),
   )
   const gapTotal = (colCount - 1) * COLUMN_GAP.length
   const totalW = widths.reduce((a, b) => a + b, 0) + gapTotal
-  if (totalW <= innerMax) {
+  const styleCell = (cell: string, i: number, rIdx: number, total: boolean) =>
+    hasHeader && rIdx === 0
+      ? dim(cell)
+      : total
+        ? maybeBold(theme, theme.text)(cell)
+        : i === 0 && states
+          ? cell === "on"
+            ? theme.success(cell)
+            : theme.muted(cell)
+          : i === 0
+            ? theme.muted(cell)
+            : states && i === colCount - 1
+              ? fg2(cell)
+              : states
+                ? i === 1
+                  ? theme.text(cell)
+                  : theme.muted(cell)
+                : styleWithParen(cell, theme.text, theme.muted)
+  const isNumeric = (cell: string, i: number) => i > 0 && /^[\d$<>~+-]/.test(cell)
+
+  // The columns before the last stay aligned; the last one wraps under itself (hanging indent).
+  const leadW = widths.slice(0, -1).reduce((a, b) => a + b, 0) + gapTotal
+  const lastNumeric = paddedRows.some((r) => isNumeric(r[colCount - 1]!, colCount - 1))
+  const hangs = totalW > innerMax && !lastNumeric && innerMax - leadW >= 16
+  if (totalW <= innerMax || hangs) {
+    const lastRoom = innerMax - leadW
     for (let rIdx = 0; rIdx < paddedRows.length; rIdx++) {
       const r = paddedRows[rIdx]!
       const total = level === "info" && rIdx > (hasHeader ? 1 : 0) && isTotalRow(r)
-      if (total) out.push({ kind: "total-rule", text: "", width: totalW })
-      const line = r
+      if (total) pushRule("total-rule", Math.min(innerMax, totalW))
+      const lead = r
+        .slice(0, -1)
         .map((cell, i) => {
-          const styled = levelStyle
-            ? levelStyle(cell)
-            : hasHeader && rIdx === 0
-              ? dim(cell)
-              : total
-                ? maybeBold(theme, theme.text)(cell)
-                : i === 0
-                  ? theme.muted(cell)
-                  : styleWithParen(cell, theme.text, theme.muted)
-          const numeric = i > 0 && /^[\d$<>~+-]/.test(cell)
-          return i === colCount - 1 && !numeric
-            ? styled
-            : numeric
-              ? padLeft(styled, widths[i]!)
-              : padCells(styled, widths[i]!)
+          const styled = styleCell(cell, i, rIdx, total)
+          return isNumeric(cell, i) ? padLeft(styled, widths[i]!) : padCells(styled, widths[i]!)
         })
         .join(COLUMN_GAP)
-        .trimEnd()
-      pushText(line)
-      if (hasHeader && rIdx === 0) out.push({ kind: "header-rule", text: "", width: totalW })
+      const last = r[colCount - 1]!
+      const lastRows = hangs && last ? wrapText(last, lastRoom) : [last]
+      const lastIsNumber = !hangs && isNumeric(last, colCount - 1)
+      const lastStyled = (s: string) => {
+        const styled = styleCell(s, colCount - 1, rIdx, total)
+        return lastIsNumber ? padLeft(styled, widths[colCount - 1]!) : styled
+      }
+      pushText(`${lead}${COLUMN_GAP}${lastStyled(lastRows[0] ?? "")}`.trimEnd())
+      for (const extra of lastRows.slice(1)) pushText(`${" ".repeat(leadW)}${lastStyled(extra)}`)
+      if (hasHeader && rIdx === 0) pushRule("header-rule", Math.min(innerMax, totalW))
     }
     return out
   }
 
-  for (const raw of rawLines) {
-    for (const wrapped of wrapText(raw.trim(), innerMax)) {
-      pushText((levelStyle ?? theme.text)(wrapped))
+  // Too narrow for aligned columns: the leading cells on a row, the last one indented below.
+  for (let rIdx = 0; rIdx < paddedRows.length; rIdx++) {
+    const r = paddedRows[rIdx]!
+    const head = r
+      .slice(0, -1)
+      .map((cell, i) => styleCell(cell, i, rIdx, false))
+      .join(" ")
+    for (const line of wrapText(head, innerMax)) pushText(line)
+    const last = r[colCount - 1]!
+    if (!last) continue
+    for (const extra of wrapText(last, Math.max(10, innerMax - STACK_INDENT.length))) {
+      pushText(`${STACK_INDENT}${styleCell(extra, colCount - 1, rIdx, false)}`)
     }
   }
   return out
@@ -350,21 +476,28 @@ function formatEntryRows(
   innerMax: number,
   markLevel = false,
 ): CardRow[] {
-  const lines = entry.text.split("\n")
-  const out: CardRow[] = []
-  const fg2 = themeToken(theme, "fg2") ?? theme.text
   const levelStyle: StyleFn | undefined =
     entry.level === "error" ? theme.error : entry.level === "warning" ? theme.warning : undefined
   const levelMark =
     markLevel && entry.level === "error"
-      ? `${glyphs.error} `
+      ? glyphs.error
       : markLevel && entry.level === "warning"
-        ? `${glyphs.warning} `
+        ? glyphs.warning
         : ""
-  let markPending = levelMark.length > 0
+  // A marked entry hangs under its mark, so the mark sits on its first row whatever that row is.
+  // The mark keeps a space after it even when it is two cells wide (the ⚠️ emoji).
+  const markW = levelMark ? Math.max(MARKER_WIDTH, visibleWidth(levelMark) + 1) : 0
+  const room = Math.max(1, innerMax - markW)
+  const lines = normalizeText(entry.text).split("\n")
+  const out: CardRow[] = []
+  const heading = maybeBold(theme, themeToken(theme, "heading") ?? theme.text)
+  const lastNonEmpty = lines.findLastIndex((l) => l.trim().length > 0)
+  const hasSections = entry.level === "info" && lines.filter(isSectionHeading).length >= 2
 
   let i = 0
-  let sawTable = false
+  let afterHeading = false
+  let afterTable = false
+  let section = ""
   while (i < lines.length) {
     const line = lines[i]!
     if (!line.trim()) {
@@ -376,39 +509,70 @@ function formatEntryRows(
     }
 
     if (isColumnLine(line)) {
-      const run: string[] = []
-      while (i < lines.length && isColumnLine(lines[i]!)) {
-        run.push(lines[i]!)
-        i++
+      let end = i
+      while (end < lines.length && isColumnLine(lines[end]!)) end++
+      const run = lines.slice(i, end)
+      if (isTableRun(run, afterHeading)) {
+        out.push(...formatTableRun(run, entry.level, theme, room, { boldKeys: /^keys\b/i.test(section) }))
+        i = end
+        afterHeading = false
+        afterTable = true
+        continue
       }
-      out.push(...formatTableRun(run, entry.level, theme, innerMax))
-      sawTable = true
+    }
+
+    // In output of several sections, a paragraph led by "Skills: …" is a section like "Keys:".
+    const inline = hasSections && (i === 0 || !lines[i - 1]!.trim()) ? INLINE_HEADING.exec(line) : null
+    if (inline) {
+      section = inline[1]!
+      for (const wrapped of wrapText(section, room)) {
+        out.push({ kind: "text", text: heading(wrapped), width: visibleWidth(wrapped) })
+      }
+      lines[i] = inline[2]!
+      afterHeading = true
+      afterTable = false
       continue
     }
 
     if (entry.level === "info" && isSectionHeading(line)) {
-      const titleStyle = maybeBold(theme, fg2)
-      for (const wrapped of wrapText(line.trim(), innerMax)) {
-        out.push({ kind: "text", text: titleStyle(wrapped), width: visibleWidth(wrapped) })
+      // Section titles read like the key reference's: heading colour, bold, no colon.
+      section = line.trim().slice(0, -1).trim()
+      for (const wrapped of wrapText(section, room)) {
+        out.push({ kind: "text", text: heading(wrapped), width: visibleWidth(wrapped) })
       }
       i++
+      afterHeading = true
+      afterTable = false
       continue
     }
 
     // Trailing note right after a table (e.g. "Models without known prices are not counted.")
-    const isFootnote = entry.level === "info" && sawTable && i === lines.length - 1
+    const isFootnote = entry.level === "info" && afterTable && i === lastNonEmpty
     if (isFootnote && out.length > 0 && out[out.length - 1]!.kind !== "blank") {
       out.push({ kind: "blank", text: "", width: 0 })
     }
-    const style = levelStyle ?? (isFootnote ? theme.muted : theme.text)
-    const text = markPending ? `${levelMark}${line}` : line
-    markPending = false
-    for (const wrapped of wrapText(text, innerMax)) {
-      out.push({ kind: "text", text: style(wrapped), width: visibleWidth(wrapped) })
+    const style = isFootnote ? theme.muted : theme.text
+    // Prose keeps its indent; its later rows hang under its first word.
+    const indentW = Math.min(leadingSpaces(line), Math.floor(room / 2))
+    const indent = " ".repeat(indentW)
+    for (const wrapped of wrapText(line.trim(), Math.max(1, room - indentW))) {
+      const text = indent + (levelStyle ? styleCommandTokens(wrapped, style, theme) : style(wrapped))
+      out.push({ kind: "text", text, width: visibleWidth(text) })
     }
     i++
+    afterHeading = false
+    afterTable = false
   }
-  return out
+  if (!levelMark || !levelStyle) return out
+  let marked = false
+  return out.map((row) => {
+    if (row.kind !== "text") return row
+    const lead = marked
+      ? " ".repeat(markW)
+      : `${levelStyle(levelMark)}${" ".repeat(markW - visibleWidth(levelMark))}`
+    marked = true
+    return { ...row, text: lead + row.text, width: row.width + markW }
+  })
 }
 
 function worstLevel(outputs: readonly CommandOutputEntry[]): CommandOutputLevel {
@@ -418,9 +582,82 @@ function worstLevel(outputs: readonly CommandOutputEntry[]): CommandOutputLevel 
 }
 
 /**
- * Renders a slash command and its output(s) as Variant C: a quiet rounded hairline card
- * with `/cmd · Title` embedded in the top border, structured columns, dashed `total` rules,
- * and muted footnotes.
+ * The lines of a short result (at most two, of one level, not a table), or undefined when the
+ * result needs a card.
+ */
+function unboxedLines(outputs: readonly CommandOutputEntry[]): string[] | undefined {
+  const level = outputs[0]!.level
+  if (outputs.some((o) => o.level !== level)) return undefined
+  const lines = outputs.flatMap((o) =>
+    normalizeText(o.text)
+      .split("\n")
+      .filter((l) => l.trim()),
+  )
+  if (lines.length === 0 || lines.length > MAX_UNBOXED_LINES) return undefined
+  if (lines.length > 1 && lines.every(isColumnLine) && isTableRun(lines, false)) return undefined
+  return lines.map((l) => l.trim())
+}
+
+/**
+ * A short result as one quiet line: `/settings · Settings saved` with the command in accent and
+ * the text muted. An error or warning puts its mark in the gutter and keeps its text in the
+ * normal foreground (`✗ /foo · Unknown command`), red only on the mark and the command.
+ */
+function renderUnboxed(
+  command: string,
+  level: CommandOutputLevel,
+  lines: readonly string[],
+  theme: Theme,
+  width: number,
+): string[] {
+  const dim = themeToken(theme, "dim") ?? theme.muted
+  const levelStyle = level === "error" ? theme.error : level === "warning" ? theme.warning : undefined
+  const mark = level === "error" ? glyphs.error : level === "warning" ? glyphs.warning : ""
+  // The mark keeps a space after it even when it is two cells wide (the ⚠️ emoji).
+  const gutterW = mark ? Math.max(MARKER_WIDTH, visibleWidth(mark) + 1) : MARKER_WIDTH
+  const gutter = levelStyle ? `${levelStyle(mark)}${" ".repeat(gutterW - visibleWidth(mark))}` : CONTENT_INSET
+  const room = Math.max(1, width - gutterW)
+  const sepPlain = ` ${glyphs.separator} `
+  const cmdLimit = Math.max(4, Math.floor(room / 2), Math.min(visibleWidth(command), room - 5))
+  const cmdPlain = truncateToWidth(command, cmdLimit, viewEllipsis())
+  const cmdStyle = maybeBold(theme, levelStyle ?? theme.accent)
+  const prefixW = visibleWidth(cmdPlain) + visibleWidth(sepPlain)
+  // Rows after the first hang under the text when the command is short, else a step in from it.
+  const hang = prefixW <= Math.floor(room / 3) ? prefixW : MARKER_WIDTH
+  const restRoom = Math.max(1, room - hang)
+  const bodyStyle = (s: string) => (levelStyle ? styleCommandTokens(s, theme.text, theme) : theme.muted(s))
+  const first = lines[0]!
+  // A first line that would break beside a long command but fits a row of its own takes one.
+  const ownRow = visibleWidth(first) > room - prefixW && visibleWidth(first) <= restRoom
+
+  const rows: string[] = []
+  const copyFrom: number[] = []
+  const pushRest = (text: string) => {
+    for (const r of wrapText(text, restRoom)) {
+      rows.push(`${" ".repeat(gutterW + hang)}${bodyStyle(r)}`)
+      copyFrom.push(gutterW + hang)
+    }
+  }
+  if (ownRow) {
+    rows.push(`${gutter}${cmdStyle(cmdPlain)}`)
+    copyFrom.push(gutterW + visibleWidth(cmdPlain))
+    pushRest(first)
+  } else {
+    const head = wrapText(first, Math.max(1, room - prefixW))
+    rows.push(`${gutter}${cmdStyle(cmdPlain)}${dim(sepPlain)}${bodyStyle(head[0] ?? "")}`)
+    copyFrom.push(gutterW + prefixW)
+    if (head.length > 1) pushRest(head.slice(1).join(" "))
+  }
+  for (const line of lines.slice(1)) pushRest(line)
+  cardMeta.set(rows, { framed: false, frameWidth: width, headerEnd: 0, rows: [], copyFrom })
+  return rows
+}
+
+/**
+ * Renders a slash command and its output(s). A short result (one or two lines) is one quiet
+ * line, `/cmd · text`; anything longer or structured is a rounded hairline card spanning the
+ * whole content width, with `/cmd · Title` embedded in the top border, structured columns,
+ * dashed `total` rules, and muted footnotes.
  */
 export function renderCommandCard(
   command: string,
@@ -430,10 +667,13 @@ export function renderCommandCard(
   customGlyphs?: Glyphs,
 ): string[] {
   if (outputs.length === 0) return commandEchoLines(theme, command, width)
+  const cmdText = command.replace(/\s+/g, " ").trim()
+  const short = unboxedLines(outputs)
+  if (short) return renderUnboxed(cmdText, outputs[0]!.level, short, theme, width)
   if (width < MIN_CARD_WIDTH) {
     return [
-      ...commandEchoLines(theme, command, width),
-      ...outputs.flatMap((o) => commandOutputLines(theme, o.level, o.text, width)),
+      ...commandEchoLines(theme, cmdText, width),
+      ...outputs.flatMap((o) => commandOutputLines(theme, o.level, normalizeText(o.text), width)),
     ]
   }
 
@@ -460,8 +700,9 @@ export function renderCommandCard(
         ? maybeBold(theme, theme.warning)
         : maybeBold(theme, theme.accent)
 
-  const promoted = extractPromotedTitle(outputs)
-  const innerMax = Math.max(1, width - 4) // "│ " + inner + " │"
+  const promoted = extractPromotedTitle(outputs.map((o) => ({ ...o, text: normalizeText(o.text) })))
+  // Every card spans the whole content width, so its right edge lines up with the composer's.
+  const innerWidth = Math.max(1, width - 4) // "│ " + inner + " │"
 
   const bodyRows: CardRow[] = []
   const mixedLevels = new Set(promoted.outputs.map((o) => o.level)).size > 1
@@ -469,12 +710,12 @@ export function renderCommandCard(
     if (i > 0 && bodyRows.length > 0 && bodyRows[bodyRows.length - 1]!.kind !== "blank") {
       bodyRows.push({ kind: "blank", text: "", width: 0 })
     }
-    bodyRows.push(...formatEntryRows(promoted.outputs[i]!, theme, innerMax, mixedLevels))
+    bodyRows.push(...formatEntryRows(promoted.outputs[i]!, theme, innerWidth, mixedLevels))
   }
 
   // Build top border header (`╭─ /cmd · Title ───╮`), fitting cleanly into width.
   const maxLabelW = Math.max(4, width - 6) // tl + hRule + " " + label + " " + hRule + tr
-  const cmdPlain = `${cmdLead}${command.trim()}`
+  const cmdPlain = `${cmdLead}${cmdText}`
   const titlePlain = promoted.title
   const sepPlain = ` ${sep} `
 
@@ -492,13 +733,19 @@ export function renderCommandCard(
     const clippedCmd = truncateToWidth(cmdPlain, maxLabelW, ellipsis)
     headerStyled = cmdStyle(clippedCmd)
     headerW = visibleWidth(clippedCmd)
+    // No room for the title in the border: it leads the body instead of vanishing.
+    if (titlePlain) {
+      const titleStyle = maybeBold(theme, themeToken(theme, "heading") ?? theme.text)
+      bodyRows.unshift(
+        ...wrapText(titlePlain, innerWidth).map((t) => ({
+          kind: "text" as const,
+          text: titleStyle(t),
+          width: visibleWidth(t),
+        })),
+      )
+    }
   }
 
-  const contentMax = bodyRows.reduce((m, r) => Math.max(m, r.width), 0)
-  const innerWidth = Math.min(
-    innerMax,
-    Math.max(contentMax, headerW + 2, Math.min(innerMax, MIN_INNER_WIDTH)),
-  )
   const frameWidth = innerWidth + 4
   const topFill = Math.max(1, frameWidth - 5 - headerW) // tl + hRule + " " + header + " " + fill + tr
 
@@ -541,8 +788,8 @@ export function renderCommandCard(
 
 /**
  * A slash command in the transcript: stays as a quiet muted echo (`› /dashboard`) when it has
- * no output, and upgrades in place into a titled hairline card (`╭─ /cost · … ─╮`) as soon as
- * command output arrives.
+ * no output, becomes one quiet `/cmd · text` line for a short result, and a titled hairline
+ * card (`╭─ /cost · … ─╮`) for a longer or structured one.
  */
 export class CommandBlock extends Block {
   readonly kind = "command" as const
@@ -570,12 +817,13 @@ export class CommandBlock extends Block {
 
   copyText(): string {
     if (!this.outputs.length) return this.line
-    return this.outputs.map((o) => o.text).join("\n\n")
+    return this.outputs.map((o) => normalizeText(o.text)).join("\n\n")
   }
 
   override copyRows(plain: readonly string[], lines: readonly string[] = this.lastLines): CopyRow[] {
     if (!this.outputs.length) return gutterRows(plain, MARKER_WIDTH)
     const meta = cardMeta.get(lines)
+    if (meta?.copyFrom) return plain.map((_, i) => ({ from: meta.copyFrom![i] ?? MARKER_WIDTH }))
     if (!meta?.framed) return chromeRows(plain)
     return plain.map((row, i) => {
       const kind = meta.rows[i]
@@ -589,6 +837,8 @@ export class CommandBlock extends Block {
   override searchRows(plain: readonly string[], lines: readonly string[] = this.lastLines): CopyRow[] {
     if (!this.outputs.length) return gutterRows(plain, MARKER_WIDTH)
     const meta = cardMeta.get(lines)
+    // An unboxed result is searched from the command on, so `/settings` itself can be found.
+    if (meta?.copyFrom) return gutterRows(plain, MARKER_WIDTH)
     if (!meta?.framed) return chromeRows(plain)
     return plain.map((row, i) => {
       const kind = meta.rows[i]
