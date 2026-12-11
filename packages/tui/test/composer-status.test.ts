@@ -8,6 +8,7 @@ import { COMMAND_COLUMN, CommandPopup, type CompletionSource } from "../src/comm
 import { Dialog } from "../src/dialog.ts"
 import { statusBorder } from "../src/status-bar.ts"
 import { closeImageApp, setup, testCommands, waitFor } from "./app-harness.ts"
+import { focusFixture } from "./conversation-focus-fixture.ts"
 
 for (const cols of [160, 100, 64]) {
   test(`at ${cols} columns model · mode end the composer's bottom border and no status row follows`, async () => {
@@ -114,3 +115,146 @@ test("an approval draws the status in its own amber bottom border", () => {
     expect(stripAnsi(bottom).replace(/<\/?[wa]>/g, "")).toBe(`╰${"─".repeat(width - 17)} main · edits ─╯`)
   }
 })
+
+const approval = (app: Awaited<ReturnType<typeof setup>>) =>
+  app.bus.emit(
+    "ui.request",
+    { requestId: "allow", kind: "select", title: "Allow bash?", options: ["Yes", "No"], source: "approval" },
+    { sessionId: app.agent.sessionId },
+  )
+
+for (const [cols, rows] of [
+  [160, 24],
+  [100, 24],
+  [64, 24],
+  [40, 24],
+  [40, 14],
+] as const) {
+  test(`at ${cols}x${rows} a real approval carries the status in its amber border, a row clear of the screen's last cell`, async () => {
+    const app = await setup([], { cols, rows, commands: testCommands([]) })
+    try {
+      await waitFor(() => app.live().includes("shift+tab mode"), "idle hint")
+      approval(app)
+      await waitFor(() => app.live().includes("Allow bash?"), "the approval")
+      const lines = app.screen.lines
+      const bottom = lines.findIndex((r) => r.startsWith("╰"))
+      expect(lines[bottom]).toBe(`╰${"─".repeat(cols - 14)} m1 · auto ─╯`)
+      // The corner is not the screen's last cell, which terminals leave undrawn.
+      expect(bottom).toBe(lines.length - 2)
+      expect(lines.at(-1)).toBe("")
+      expect(app.live()).not.toContain("shift+tab mode")
+      expect(app.terminal.output).toContain("\x1b[38;2;226;179;86m╰")
+    } finally {
+      await closeImageApp(app)
+    }
+  })
+}
+
+test("on a screen too short for a row under it, the approval keeps the last column free", async () => {
+  const app = await setup([], { cols: 40, rows: 8, commands: testCommands([]) })
+  try {
+    await waitFor(() => app.live().includes("shift+tab mode"), "idle hint")
+    approval(app)
+    await waitFor(() => app.live().includes("Allow bash?"), "the approval")
+    const lines = app.screen.lines
+    const bottom = lines.findIndex((r) => r.startsWith("╰"))
+    expect(bottom).toBe(lines.length - 1)
+    expect(lines[bottom]).toBe(`╰${"─".repeat(39 - 14)} m1 · auto ─╯`)
+    expect(visibleWidth(lines[bottom]!)).toBe(39)
+  } finally {
+    await closeImageApp(app)
+  }
+})
+
+test("with the conversation bar shown, the command list sits between the bar and the composer's top border", async () => {
+  const s = await focusFixture("fullscreen", [], "/work/design", { cols: 100, rows: 24 })
+  try {
+    s.terminal.send("/design\r")
+    await waitFor(() => s.live().includes("Design · fixture"), "owned focus")
+    s.terminal.send("\x1b[17~")
+    await waitFor(
+      () => s.live().includes("f6 switch") && s.live().includes("shift+tab mode"),
+      "main with the bar",
+    )
+    s.terminal.send("/")
+    await waitFor(() => s.live().includes("enter run"), "the list")
+    const lines = s.screen.lines
+    const top = lines.findIndex((r) => r.startsWith("╭"))
+    const bar = lines.findIndex((r) => r.includes("f6 switch"))
+    const first = lines.findIndex((r) => r.startsWith("  › /"))
+    // Bar, then the list, whose last item rests on the box's top border.
+    expect(bar).toBeGreaterThan(-1)
+    expect(bar).toBeLessThan(first)
+    expect(lines[top - 1]).toMatch(/^ {4}\/\S/)
+    expect(lines.slice(first, top).every((r) => r.startsWith("  "))).toBe(true)
+    // A click on a list row still lands on that row.
+    const second = lines[first + 1]!.trim()
+    s.terminal.send(`\x1b[<0;6;${first + 2}M\x1b[<0;6;${first + 2}m`)
+    await waitFor(() => s.screen.lines.some((r) => r.startsWith(`  › ${second}`)), "the clicked row selected")
+  } finally {
+    s.terminal.send("\x1b[27u")
+    s.context()?.unfocusConversation?.()
+    await s.conversation.release()
+    await closeImageApp(s)
+  }
+})
+
+for (const [cols, rows] of [
+  [100, 24],
+  [34, 24],
+  [24, 24],
+  [100, 6],
+] as const) {
+  test(`at ${cols}x${rows} the interrupt key shows exactly once while a turn streams`, async () => {
+    const app = await setup([{ text: "x".repeat(400), delayMs: 20 }], {
+      cols,
+      rows,
+      panels: [
+        {
+          id: "todo",
+          render: () => [
+            { kind: "muted", text: "Todos 0/3" },
+            { kind: "text", text: "• one" },
+            { kind: "text", text: "• two" },
+            { kind: "text", text: "• three" },
+          ],
+        },
+      ],
+    })
+    try {
+      app.terminal.send("go\r")
+      await waitFor(() => app.agent.status === "working" && app.live().includes("steer"), "streaming")
+      await Bun.sleep(150)
+      expect(app.live().match(/esc stop/g)).toHaveLength(1)
+    } finally {
+      app.agent.abort()
+      await app.idle()
+      await closeImageApp(app)
+    }
+  })
+}
+
+for (const margin of [0, 3]) {
+  test(`with margin ${margin}, clicking mode or model in the composer's border cycles the mode or opens the model picker`, async () => {
+    const app = await setup([], { cols: 100, rows: 24, commands: testCommands([]), settings: { margin } })
+    try {
+      await waitFor(() => app.live().includes("shift+tab mode"), "idle hint")
+      const click = (text: string) => {
+        const lines = app.screen.lines
+        const y = lines.findIndex((r) => r.trimStart().startsWith("╰"))
+        const x = lines[y]!.lastIndexOf(text)
+        expect(x).toBeGreaterThan(0)
+        app.terminal.send(`\x1b[<0;${x + 2};${y + 1}M\x1b[<0;${x + 2};${y + 1}m`)
+      }
+      click("auto")
+      await waitFor(() => app.live().includes("m1 · edits"), "the mode cycled")
+      expect(app.agent.permissions.mode).toBe("edits")
+      click("m1")
+      await waitFor(() => app.live().includes("deepseek/deepseek-flash"), "the model picker")
+      app.terminal.send("\x1b[27u")
+      await waitFor(() => !app.live().includes("deepseek/deepseek-flash"), "the picker closed")
+    } finally {
+      await closeImageApp(app)
+    }
+  })
+}

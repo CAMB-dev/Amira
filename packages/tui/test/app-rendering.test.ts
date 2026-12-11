@@ -426,7 +426,9 @@ test("the status moves into the dialog's bottom border when it takes the input b
     // No input box: the status rides in the dialog's own bottom border, and the composer hint is gone.
     const status = rows.findIndex((r) => /^╰─{46} m1 · auto ─╯$/.test(r))
     expect(status).toBe(rows.findIndex((r) => r.startsWith("╰")))
-    expect(status).toBe(rows.length - 1)
+    // A blank row stays under it, so the border's corner is not the screen's last cell.
+    expect(status).toBe(rows.length - 2)
+    expect(rows.at(-1)).toBe("")
     expect(status).toBeGreaterThan(rows.findIndex((r) => r.includes("Proceed?")))
     expect(live()).not.toContain("shift+tab mode")
     expect(live()).toMatch(/^ {2}⎇ main\* {2}\/work\/proj +0 \/ 128K$/m)
