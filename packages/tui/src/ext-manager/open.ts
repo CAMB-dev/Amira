@@ -3,7 +3,7 @@
 // manager while a batch runs, which then reports in the conversation.
 import { API_VERSION, type CommandContext, extensionStatusNotice } from "@amira/api"
 import type { LocalOverlay } from "../app/overlays.ts"
-import { batchSummary, createBatch, runBatch } from "./batch.ts"
+import { type Batch, batchSummary, createBatch, type Op, runBatch } from "./batch.ts"
 import { ManagerModel } from "./model.ts"
 import { ManagerView } from "./view.ts"
 
@@ -35,12 +35,48 @@ export function openExtensionManager(ctx: CommandContext, deps: ManagerDeps): Pr
   )
   return new Promise<boolean>((resolve) => {
     let shown = false
+    /** The settings dialog opened from the manager is up; the manager comes back after it. */
+    let dialog = false
     let finished = false
     let close: (() => void) | undefined
     const index = new AbortController()
     const statusNotices = new Set<string>()
+    // The admin is fenced to the command: once it is cancelled or the session switched, every
+    // read throws. What runs after a batch must not depend on it, or the command never ends.
+    const listed = () => {
+      if (ctx.signal.aborted) return undefined
+      try {
+        return admin.list()
+      } catch {
+        return undefined
+      }
+    }
+    const finish = (batch: Batch, op: Op) => {
+      const installed = listed()
+      if (installed) model.setInstalled(installed)
+      // What worked is done with; failed ticks stay for a retry.
+      for (const item of batch.items) {
+        if (item.status !== "ok") continue
+        for (const tab of ["browse", "installed", "updates"] as const) {
+          model.ticks[tab].delete(item.name)
+          model.ticks[tab].delete(item.key)
+        }
+      }
+      const summary = batchSummary(batch)
+      ctx.print(summary.text, summary.level)
+      const untrusted = (name: string) =>
+        installed?.some((p) => p.scope === "project" && p.name === name && !p.trusted)
+      if (
+        op === "install" &&
+        batch.items.some((i) => i.status === "ok" && i.scope === "project" && untrusted(i.name))
+      )
+        ctx.print(
+          "Project packages load once you trust the project: Amira asks at the next start (or run amira ext trust, then restart).",
+          "warning",
+        )
+    }
     const settle = () => {
-      if (shown || finished || model.batch?.running) return
+      if (shown || dialog || finished || model.batch?.running) return
       finished = true
       index.abort()
       ctx.signal.removeEventListener("abort", onAbort)
@@ -78,6 +114,7 @@ export function openExtensionManager(ctx: CommandContext, deps: ManagerDeps): Pr
         model.batchSeen = false
         model.page = undefined
         model.focus = "list"
+        model.paneScroll = undefined
         deps.requestRender()
         void runBatch(batch, admin, {
           changed: () => deps.requestRender(),
@@ -89,35 +126,23 @@ export function openExtensionManager(ctx: CommandContext, deps: ManagerDeps): Pr
             ctx.print(notice.message, notice.level === "warning" ? "warning" : "info")
           },
           ...(deps.now ? { now: deps.now } : {}),
-        }).then(() => {
-          model.setInstalled(admin.list())
-          // What worked is done with; failed ticks stay for a retry.
-          for (const item of batch.items) {
-            if (item.status !== "ok") continue
-            for (const tab of ["browse", "installed", "updates"] as const) {
-              model.ticks[tab].delete(item.name)
-              model.ticks[tab].delete(item.key)
-            }
-          }
-          const summary = batchSummary(batch)
-          ctx.print(summary.text, summary.level)
-          if (
-            op === "install" &&
-            admin
-              .list()
-              .some((p) => p.scope === "project" && !p.trusted && targets.some((t) => t.name === p.name))
-          )
-            ctx.print(
-              "Project packages load once you trust the project: Amira asks at the next start (or run amira ext trust, then restart).",
-              "warning",
-            )
-          deps.requestRender()
-          settle()
         })
+          .catch(() => {})
+          .then(() => {
+            try {
+              finish(batch, op)
+            } catch (error) {
+              ctx.print(message(error), "error")
+            } finally {
+              deps.requestRender()
+              settle()
+            }
+          })
       },
       openSettings(name) {
-        if (!shown) return
+        if (!shown || model.batch?.running) return
         shown = false
+        dialog = true
         const c = close
         close = undefined
         c?.()
@@ -125,8 +150,10 @@ export function openExtensionManager(ctx: CommandContext, deps: ManagerDeps): Pr
           .extensionSettings(name, { signal: ctx.signal })
           .catch((error) => ctx.print(message(error), "error"))
           .finally(() => {
+            dialog = false
             if (ctx.signal.aborted || finished) return settle()
-            model.setInstalled(admin.list())
+            const installed = listed()
+            if (installed) model.setInstalled(installed)
             show()
           })
       },

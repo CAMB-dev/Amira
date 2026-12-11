@@ -143,8 +143,9 @@ async function perform(item: BatchItem, admin: ExtensionAdmin, signal: AbortSign
   switch (item.op) {
     case "install": {
       item.phase = "resolving"
+      // Once the host has returned, the package is in place: a cancel that lands now is too late
+      // to undo it, so the item reports what happened rather than "cancelled".
       const result = await admin.install(item.name, item.scope, opts)
-      signal.throwIfAborted()
       for (const w of result.warnings) hooks.warn(w)
       item.result = `installed ${result.version}`
       item.changed = true
@@ -160,7 +161,6 @@ async function perform(item: BatchItem, admin: ExtensionAdmin, signal: AbortSign
         for (const w of r.warnings ?? []) hooks.warn(w)
         if (!r.error) hooks.status?.(r.name, r)
       })
-      signal.throwIfAborted()
       if (!outcome) throw new Error(`${item.name} was not updated`)
       if (outcome.error) throw new Error(outcome.error)
       item.changed = outcome.changed
