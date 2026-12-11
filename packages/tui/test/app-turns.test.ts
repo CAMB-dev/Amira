@@ -962,7 +962,8 @@ test('with tui.submitWhileWorking "queue", Enter queues while working and the qu
       (req) => ({ text: `saw ${lastUserText(req)}` }),
       (req) => ({ text: `then ${lastUserText(req)}` }),
     ],
-    { settings: { submitWhileWorking: "queue" }, cols: 80 },
+    // Wide enough that "alt+enter steer" (macOS/Linux) does not push the last hint out.
+    { settings: { submitWhileWorking: "queue" }, cols: 100 },
   )
   // Idle, Enter still sends; only the fixed base keys appear in the hint.
   await waitFor(
@@ -1057,7 +1058,7 @@ test("Esc with a steering message waiting stops the turn and sends the message a
   terminal.send("keep this\r")
   await waitFor(() => live().includes("steering › keep this"), "steering line")
   // Esc does more than the activity row's "stop" here, so the hint names it, first.
-  expect(live()).toMatch(/^ {2}esc send queued {2}· {2}enter steer {2}· {2}ctrl\+q queue$/m)
+  expect(live()).toContain(`\n  esc send queued  ·  enter steer  ·  ${QUEUE_HINT} queue`)
   terminal.send("\x1b[27u")
   await shows("⊘ Interrupted")
   await shows("saw keep this")
