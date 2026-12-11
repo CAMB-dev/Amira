@@ -147,9 +147,9 @@ for (const path of ["session", "session loader", "extension save"] as const) {
       expect(published.at(-1)).toEqual(raw)
       expect(published).toHaveLength(3)
       expect(warnings).toEqual(path === "session" ? [] : ["loader warning"])
-      // Reload publishes settings; it does not reconfigure existing agents or their tree.
+      // Reload publishes settings; it does not reconfigure existing agents, but the tree's limit follows it.
       expect(session.agent.maxParallelTools).toBe(8)
-      expect(session.tree.maxConcurrent).toBe(4)
+      expect(session.tree.maxConcurrent).toBe(3)
     } finally {
       stop()
       session.host.unloadAll()

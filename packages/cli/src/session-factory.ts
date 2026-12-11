@@ -8,7 +8,7 @@ import type {
   SettingsLayers,
   ShellMode,
 } from "@amira/api"
-import { DEFAULT_SHELL, DEFAULT_WEB_NATIVE_SEARCH } from "@amira/api"
+import { DEFAULT_SHELL, DEFAULT_SUBAGENT_MAX_CONCURRENT, DEFAULT_WEB_NATIVE_SEARCH } from "@amira/api"
 import {
   Agent,
   amiraHome,
@@ -236,6 +236,9 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     ...(context ? { context } : {}),
     ...(settings.maxParallelTools !== undefined ? { maxParallelTools: settings.maxParallelTools } : {}),
   })
+  /** A reload changes how many agents may work at once, for the queued ones too, not only new trees. */
+  const applyTreeLimits = (next: Settings) =>
+    tree.setMaxConcurrent(next.subagents?.maxConcurrent ?? DEFAULT_SUBAGENT_MAX_CONCURRENT)
   // Initializers may open conversations, but cannot execute before tool policy is finalized.
   let conversationsReady = false
   const host = new ExtensionHost({
@@ -257,6 +260,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
       ? () => {
           const loaded = opts.reloadSettings!()
           const normalized = normalizeConcurrencySettings(loaded.settings)
+          applyTreeLimits(normalized.settings)
           opts.onSettingsReload?.(normalized.settings)
           return {
             ...loaded,
@@ -472,6 +476,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
       }
       noticeThemeSettings(normalized.settings)
       initializeTools(normalized.settings, current, reconcileTools)
+      applyTreeLimits(normalized.settings)
       opts.onSettingsReload?.(normalized.settings)
       const after = new Set(host.loaded)
       const skillsAfter = new Set(host.skills.list().map((s) => s.name))

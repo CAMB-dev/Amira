@@ -23,6 +23,16 @@ export class Admission {
 
   constructor(private deps: { maxConcurrent: number }) {}
 
+  get maxConcurrent(): number {
+    return this.deps.maxConcurrent
+  }
+
+  /** A settings reload changes the tree-wide limit for work already waiting and for later work. */
+  setMaxConcurrent(max: number): void {
+    this.deps.maxConcurrent = Math.max(1, max)
+    this.admit()
+  }
+
   /** Tracks the child and queues it with what starts it; then admits. */
   enqueue(child: AdmissionWork, parentSessionId: string, go: () => void): void {
     this.#parents.set(child.id, parentSessionId)
