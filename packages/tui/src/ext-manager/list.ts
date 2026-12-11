@@ -39,6 +39,8 @@ export function columns(tab: Tab, w: number): Columns {
   }
   const used = 2 + 4 + c.name + c.badge + c.ver + c.scope + c.st
   c.desc = w - used >= 12 ? w - used : 0
+  // A pane a little narrower than planned (side margins) takes the room from the name column.
+  if (used > w) c.name = Math.max(8, c.name - (used - w))
   return c
 }
 

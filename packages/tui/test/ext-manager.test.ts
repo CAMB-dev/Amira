@@ -72,6 +72,16 @@ test.each(SIZES)("renders a full frame at %dx%d", (w, h) => {
   }
 })
 
+test("columns give up name width rather than cut the last column when margins narrow the pane", () => {
+  const { screen, model } = setup()
+  model.tab = "updates"
+  for (const w of [98, 96]) {
+    const rows = screen(w, 32)
+    expect(rows.find((r) => r.includes("Name"))!.split("│")[1]).not.toContain("…")
+    expect(rows.find((r) => r.includes("› [ ] btw"))).toContain("✓ ^0.1.49")
+  }
+})
+
 test("installed rows group by scope with their states; details show what the package provides", () => {
   const { screen, model, press, actions } = setup()
   model.cursor.installed = "user/btw"
