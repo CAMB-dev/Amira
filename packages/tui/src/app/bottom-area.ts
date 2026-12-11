@@ -1,10 +1,5 @@
 // Owns bottom-area layout: panels, activity, pending messages, input, status and hints.
-import {
-  AGENT_STATUS_BADGES,
-  DEFAULT_TUI_PANEL_LAYOUT,
-  type PanelLine,
-  type TuiPanelLayout,
-} from "@amira/api"
+import { AGENT_STATUS_BADGES, type TuiPanelLayout, type TuiPanelStyle } from "@amira/api"
 import type { Agent } from "@amira/core"
 import type { PanelRegistry, StatusRegistry } from "@amira/host"
 import {
@@ -22,21 +17,12 @@ import type { CommandPopup } from "../command-popup.ts"
 import type { Dialog } from "../dialog.ts"
 import type { FilePicker } from "../file-picker.ts"
 import { chromeText, glyphs, viewEllipsis } from "../glyphs.ts"
-import { CONTENT_INSET } from "../grid.ts"
 import { fitHint, styleHint } from "../hint.ts"
 import type { HistorySearch } from "../history-search.ts"
 import { InputBox } from "../input-box.ts"
 import { type Keybindings, type KeySpec, keyLabel } from "../keybindings.ts"
-import {
-  type PanelTabHit,
-  type RenderedPanel,
-  renderCollapsedPanels,
-  renderSidebarDock,
-  renderTabbedDock,
-  renderUnifiedDock,
-  resolvePanelLayout,
-} from "../panel-layout.ts"
-import { badgeSymbol, spinnerFrameAt, statusBadge } from "../status-badge.ts"
+import type { PanelTabHit, SidePanels } from "../panel-layout.ts"
+import { badgeSymbol, spinnerFrameAt } from "../status-badge.ts"
 import {
   permissionModeTone,
   type StatusEntry,
@@ -46,10 +32,10 @@ import {
 } from "../status-bar.ts"
 import { type TranscriptView, View } from "../view.ts"
 import { visibleAnimation } from "../view-animation.ts"
-import { renderViewLines } from "../view-lines.ts"
 import type { TurnActivity } from "./activity.ts"
 import type { CommandRunner } from "./command-runner.ts"
 import type { DockedView } from "./dock.ts"
+import { createLivePanels } from "./live-panels.ts"
 import {
   type NoticeStrip,
   type Outgoing,
@@ -66,14 +52,17 @@ type HintItems = Parameters<typeof fitHint>[0]
 /** The input box, its hint and list, the status, live panels and pending messages under the transcript. */
 export interface BottomArea {
   layout(width: number, ctx: RenderContext, budget: number): string[]
-  /** Optional right-hand floating card or sidebar rail on wide terminals. */
-  sidebar(
-    totalWidth: number,
-    height: number,
-    ctx: RenderContext,
-  ): { width: number; gap: number; lines: string[]; floating: boolean } | undefined
-  /** Scroll the right-hand panel rail by `delta` rows. */
-  scrollSidebar(delta: number): boolean
+  /**
+   * Live panels at the right edge this frame (a float card or a sidebar column), decided before
+   * layout(): while they are there, the bottom area leaves them out.
+   */
+  sidePanels(width: number, ctx: RenderContext): SidePanels | undefined
+  /** The float card would cover transcript text: this frame the panels dock above the input. */
+  dockSidePanels(): void
+  /** Scroll the float card or sidebar by `delta` rows; false when it has nothing to scroll. */
+  scrollSidePanels(delta: number): boolean
+  /** Show the next tab of the tabbed dock; false when no tabs show. */
+  nextPanelTab(): boolean
   /** Composer beneath an extension overlay, without transcript panels or a dock. */
   overlayInput(width: number, ctx: RenderContext, budget: number): string[]
   searchHint(theme: Theme, width: number): string | undefined
@@ -108,6 +97,8 @@ export interface BottomAreaDeps {
   status: StatusRegistry
   panels?: PanelRegistry
   panelLayout?: () => TuiPanelLayout
+  /** "frame" draws the panels; "collapsed" folds them to one summary line until the fold key. */
+  panelStyle?: () => TuiPanelStyle
   dock?: () => DockedView | undefined
   renderDock?: (width: number, ctx: RenderContext, available: number) => string[]
   focusHint?: (theme: Theme, width: number) => string | undefined
@@ -263,8 +254,6 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   /** Rows the last frame's dialog took, to size it against the rest of the bottom area. */
   let dialogRows = 0
   let composerRows = 0
-  /** The user folded the live panels to one line each (panels.toggle). */
-  let panelsCollapsed = false
   /** Whether the last frame showed a panel: only then does the fold key act. */
   let panelsShown = false
   /** Rows the panels may take this frame, their blank line included; layoutBottom sets it. */
@@ -275,7 +264,6 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   /** Rows the last frame's panels took. */
   let panelRows = 0
   let panelCommandRows: string[] = []
-  let panelUsedCommandSpinner = false
   /** The most rows the list below the input had since it opened (full screen keeps them). */
   let listRows = 0
   let listRoom = Number.POSITIVE_INFINITY
@@ -289,12 +277,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   let conversationBarHits: { x: number; width: number; target: unknown }[] = []
   let hasConversationBar = false
   let statusBarHits: (StatusItemHit & { y: number })[] = []
-  let panelTabRawHits: PanelTabHit[] = []
   let panelTabScreenHits: (PanelTabHit & { y: number })[] = []
-  let activePanelTab: string | undefined
-  let panelsInSidebar = false
-  let sidebarScroll = 0
-  let sidebarMaxScroll = 0
   let pointerTop = 0
   let pointerWidth = 0
   let pointerVisible = false
@@ -305,81 +288,16 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   let overlayListWidth = 0
   let overlayListInset = 0
 
-  const currentPanelLayout = (): TuiPanelLayout => deps.panelLayout?.() ?? DEFAULT_TUI_PANEL_LAYOUT
-
-  const rawPanelHeader = (line: PanelLine | undefined): string => {
-    if (!line) return ""
-    if (line.kind !== "segments") return line.text
-    return line.parts
-      .map((part) => ("text" in part && typeof part.text === "string" ? part.text : ""))
-      .join("")
-  }
-
-  const snapshotPanels = (room: number, ctx: RenderContext, collapsed: boolean): RenderedPanel[] => {
-    const now = Date.now()
-    let spinning = false
-    let usedCommandSpinner = false
-    const frame = spinnerFrameAt(now)
-    const rawSpinner = deps.commandActivity().spinner
-    const formattedSpinner = rawSpinner ? Spinner.forGlyphs(rawSpinner, ctx.glyphs ?? glyphs) : ""
-    const list = (
-      deps.panels?.size && deps.agent()
-        ? deps.panels.snapshot({
-            width: room,
-            now,
-            get spinner() {
-              if (formattedSpinner) usedCommandSpinner = true
-              return formattedSpinner
-            },
-            statusBadge: (state, options) => {
-              if (state === "working") spinning = true
-              return statusBadge(state, frame, options)
-            },
-            glyphs: { separator: glyphs.separator, more: viewEllipsis() },
-            sessionId: deps.agent()!.sessionId,
-            data: deps.agent()!.data,
-            collapsed,
-          })
-        : []
-    )
-      .map(
-        (p): RenderedPanel => ({
-          id: p.id,
-          headerText: rawPanelHeader(p.lines[0]),
-          rows: renderViewLines(p.lines, ctx.theme, room, { spinner: frame, now, render: ctx }),
-        }),
-      )
-      .filter((p) => p.rows.length > 0)
-    panelUsedCommandSpinner = usedCommandSpinner && list.length > 0
-    if (spinning && list.length > 0) spinNext()
-    return list
-  }
-
-  /**
-   * The panels rendered for the bottom area: collapsed to quiet single-line summaries, or framed
-   * in the configured dock / tabbed card.
-   */
-  const panelLines = (width: number, ctx: RenderContext, collapsed: boolean) => {
-    panelTabRawHits = []
-    if (panelsInSidebar) return []
-    const inset = inputBox.framed(width) ? CONTENT_INSET : ""
-    if (collapsed) {
-      const snapped = snapshotPanels(Math.max(1, width - inset.length), ctx, true)
-      return renderCollapsedPanels(snapped, width, inset)
-    }
-    const innerRoom = Math.max(1, width - 4)
-    const snapped = snapshotPanels(innerRoom, ctx, false)
-    if (!snapped.length) return []
-    const layout = currentPanelLayout()
-    const placement = resolvePanelLayout(width, layout, true, false)
-    if (placement.bottomMode === "tabbed") {
-      const rendered = renderTabbedDock(snapped, activePanelTab, width, ctx)
-      activePanelTab = rendered.activeId
-      panelTabRawHits = rendered.hits
-      return rendered.lines
-    }
-    return renderUnifiedDock(snapped, width, ctx)
-  }
+  const live = createLivePanels({
+    panels: deps.panels,
+    agent: deps.agent,
+    commandSpinner: () => deps.commandActivity().spinner ?? "",
+    panelLayout: deps.panelLayout,
+    panelStyle: deps.panelStyle,
+    keyLabel: (action) => keys.label(action),
+    spinNext,
+    requestRender: () => deps.view().requestRender(),
+  })
 
   let activityRows: string[] = []
   let dockRoom = 0
@@ -446,15 +364,16 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     // Live panels (e.g. a todo list): extensions supply the lines, for the session shown now.
     // They give way to everything else under the transcript: folded, then cut, when rows are short.
     new View((width, ctx) => {
-      panelUsedCommandSpinner = false
-      let lines = panelRoom < 1 ? [] : panelLines(width, ctx, panelsCollapsed)
-      if (!panelsCollapsed && lines.length + 1 > panelRoom) lines = panelLines(width, ctx, true)
+      const folded = live.folded()
+      let drawn = panelRoom < 1 ? { lines: [], command: false } : live.lines(width, ctx, folded)
+      if (!folded && drawn.lines.length + 1 > panelRoom) drawn = live.lines(width, ctx, true, true)
+      let lines = drawn.lines
       if (lines.length > panelRoom) lines = lines.slice(0, Math.max(0, panelRoom))
       const visible = visibleAnimation(lines)
       lines = visible.rows
       if (visible.refreshIntervalMs !== undefined) spinNext(visible.refreshIntervalMs)
-      panelsShown = panelsInSidebar || lines.length > 0
-      panelCommandRows = panelUsedCommandSpinner ? lines : []
+      panelsShown = live.atSide || lines.length > 0
+      panelCommandRows = drawn.command ? lines : []
       // An intact composer already separates a one-row folded panel on a short screen.
       const gap = lines.length > 0 && lines.length < panelRoom ? [""] : []
       panelRows = lines.length > 0 ? lines.length + gap.length : 0
@@ -568,6 +487,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       return rows
     }
     // First fit the ordinary bottom area, then give the dock only the rows it leaves.
+    live.newFrame()
     dockRoom = 0
     listRoom = Number.POSITIVE_INFINITY
     bottomBudget = budget
@@ -635,8 +555,10 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     panelTabScreenHits = []
     if (budget > 0 && essential.length <= budget) {
       const visibleTop = ctx.rows - visible.length
-      if (panelTabRawHits.length && prefixSliceStart === 0 && panelRows > 0) {
-        panelTabScreenHits = panelTabRawHits.map((h) => ({ ...h, y: visibleTop }))
+      // The tabs are the panels' first row, the first of the bottom area: where it ended up on screen.
+      // Cut from the top when rows are short, they take no clicks.
+      if (live.tabHits.length && panelRows > 0 && prefixSliceStart === 0) {
+        panelTabScreenHits = live.tabHits.map((h) => ({ ...h, y: visibleTop }))
       }
       for (const hit of pendingRawHits) {
         const restIdx = pendingStart + pendingNoticeCount + hit.y
@@ -657,7 +579,8 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     deps.activityVisible?.(budget > 0 && activityRows.some((row) => visible.includes(row)), ctx)
     deps.commandVisible?.(
       budget > 0 &&
-        (commandRows.some((row) => visible.includes(row)) ||
+        (live.sideCommandSpinner ||
+          commandRows.some((row) => visible.includes(row)) ||
           panelCommandRows.some((row) => visible.includes(row))),
     )
     return visible
@@ -694,7 +617,6 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       (working || cancellable) && item(keys.label("submit"), working ? currentEnterDoes() : "send", 4),
       working && item(queueKey, otherWay(currentEnterDoes()), 3),
       working && deps.canRewind() && item(interruptKey && `${interruptKey} ${interruptKey}`, "rewind", 2),
-      panelsCollapsed && panelsShown && item(keys.label("panels.toggle"), "unfold panels", 4),
     ]
   }
 
@@ -749,13 +671,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
           const tabHit = panelTabScreenHits.find(
             (h) => event.y === h.y && event.x >= h.x && event.x < h.x + h.width,
           )
-          if (tabHit) {
-            if (activePanelTab !== tabHit.id) {
-              activePanelTab = tabHit.id
-              deps.view().requestRender()
-            }
-            return true
-          }
+          if (tabHit && live.selectTab(tabHit.id)) return true
         }
         // 1. Clickable conversation switcher bar (above composer / dialog).
         if (hasConversationBar && event.y === pointerTop && deps.onConversationTab) {
@@ -829,41 +745,14 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       // An open picker owns clicks, including outside clicks; wheel elsewhere still scrolls the transcript.
       return event.action !== "wheel" || (event.y >= top && event.y < top + listRows)
     },
-    sidebar(totalWidth, height, ctx) {
-      panelsInSidebar = false
-      sidebarMaxScroll = 0
-      if (!deps.panels?.size || !deps.agent() || panelsCollapsed || height < 4) return undefined
-      const layout = currentPanelLayout()
-      const probe = resolvePanelLayout(totalWidth, layout, true, false)
-      if (!probe.sidebar && !probe.floating) return undefined
-      const snapped = snapshotPanels(Math.max(1, probe.sidebarWidth - 4), ctx, false)
-      if (!snapped.length) return undefined
-      const maxHeight = probe.floating ? Math.min(height, Math.max(8, Math.floor(height * 0.45))) : height
-      const rendered = renderSidebarDock(snapped, probe.sidebarWidth, maxHeight, sidebarScroll, ctx, {
-        elevated: probe.floating,
-      })
-      if (!rendered.lines.length) return undefined
-      sidebarMaxScroll = rendered.maxScroll
-      sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarMaxScroll))
-      const visible = visibleAnimation(rendered.lines)
-      if (visible.refreshIntervalMs !== undefined) spinNext(visible.refreshIntervalMs)
-      panelsInSidebar = true
-      panelsShown = true
-      return {
-        width: probe.sidebarWidth,
-        gap: probe.gap,
-        lines: visible.rows,
-        floating: probe.floating,
-      }
+    sidePanels(width, ctx) {
+      const side = live.side(width, ctx)
+      if (side) panelsShown = true
+      return side
     },
-    scrollSidebar(delta) {
-      if (!panelsInSidebar || sidebarMaxScroll <= 0) return false
-      const next = Math.max(0, Math.min(sidebarMaxScroll, sidebarScroll + delta))
-      if (next === sidebarScroll) return true
-      sidebarScroll = next
-      deps.view().requestRender()
-      return true
-    },
+    dockSidePanels: () => live.dockSide(),
+    scrollSidePanels: (delta) => live.scrollSide(delta),
+    nextPanelTab: () => live.nextTab(),
     handleOverlayPointer(event, completion) {
       if (!overlayListHeight || !inputList() || search.active) return false
       const inside =
@@ -893,7 +782,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       return panelsShown
     },
     togglePanels() {
-      panelsCollapsed = !panelsCollapsed
+      live.toggle()
     },
   }
 }
