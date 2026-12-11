@@ -289,6 +289,8 @@ export type StreamEvent =
   | { type: "serverTool"; block: ServerToolBlock }
   /** A retryable failure before any content streamed; the request is sent again after delayMs. */
   | { type: "retry"; attempt: number; maxRetries: number; delayMs: number; error: ModelError }
+  /** The request waits for a free slot because the provider rate-limited recent ones; queued counts it. */
+  | { type: "rate.wait"; provider: string; queued: number }
 
 /** A usage value with all token counters at zero. */
 export const emptyUsage: () => Usage = shared.emptyUsage

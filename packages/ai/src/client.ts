@@ -17,6 +17,7 @@ import {
 } from "./native-compaction.ts"
 import type { ProbeEndpoint } from "./probe.ts"
 import { isNoModel, type ProviderConfig, resolveModelInfo } from "./providers.ts"
+import { type RateClock, RateLimiters } from "./rate-limiter.ts"
 import { requestBoundaryFetch } from "./request-boundary.ts"
 import { type RetryOptions, sleep, withRetry } from "./retry.ts"
 import { hasNativeWebSearch } from "./server-tools.ts"
@@ -56,6 +57,8 @@ export interface AiOptions {
   learnModelLimits?: (provider: ProviderConfig, modelId: string, limits: ModelLimits) => void
   /** Retrying failed requests (D52); by default 3 retries, backing off from 1 s. */
   retry?: RetryOptions
+  /** Clock for the adaptive per-provider rate limiter (tests). */
+  rateClock?: RateClock
   /** false turns every provider's hosted web search off (settings web.nativeSearch). */
   webSearch?: boolean
   /** Keeps the ways of server-side compaction that failed as unsupported between runs. */
@@ -375,6 +378,9 @@ export function createAi(opts: AiOptions = {}): Ai {
     }
   }
 
+  // Shared by every request through this client, so sub-agents and owned conversations queue
+  // behind one provider's rate limit together.
+  const limiters = new RateLimiters(opts.rateClock)
   return {
     model(ref) {
       const slash = ref.indexOf("/")
@@ -455,7 +461,13 @@ export function createAi(opts: AiOptions = {}): Ai {
         }
       }
       const events = withSignatureHost(
-        withRetry(attempt, sig, opts.retry, { provider: req.model.provider, model: req.model.id }),
+        withRetry(
+          attempt,
+          sig,
+          opts.retry,
+          { provider: req.model.provider, model: req.model.id },
+          limiters.for(req.model.provider),
+        ),
         host,
       )
       return withErrorFacts(withCost(events, req.model, fastOption(req) !== undefined), host)
