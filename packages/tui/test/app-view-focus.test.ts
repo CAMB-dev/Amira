@@ -84,6 +84,10 @@ for (const mode of ["fullscreen"] as const) {
       const hint = (text: string) => waitFor(() => s.live().includes(text), text)
       try {
         s.terminal.send("/focus-test\r")
+        // The claim made on open takes the keyboard to the composer; Esc gives it to the view.
+        await hint("esc → view")
+        expect(focused).toBe(false)
+        s.terminal.send("\x1b[27u")
         await hint("tab → input")
         expect(focused).toBe(true)
         s.terminal.send("m")
@@ -179,10 +183,11 @@ for (const mode of ["fullscreen"] as const) {
     })
     try {
       s.terminal.send("/hidden-dialog\r")
-      await waitFor(() => s.live().includes("tab → input"), "view opened")
+      // The claim made on open has the composer focused.
+      await waitFor(() => s.live().includes("esc → view"), "view opened")
       ask()
       await waitFor(() => s.host.ui.pending.length === 1, "confirmation waiting behind view")
-      s.terminal.send("\tn")
+      s.terminal.send("n")
       await waitFor(() => s.live().includes("│ › n"), "visible composer receives n")
       expect(answered).toBe(false)
       expect(s.host.ui.pending).toHaveLength(1)
@@ -287,6 +292,10 @@ for (const mode of ["fullscreen"] as const) {
     try {
       s.terminal.send("/local-input\r")
       await waitFor(() => !!context, "local editor")
+      // The claim made on open has the composer focused; Esc gives the keys to the view.
+      await waitFor(() => context.focused === false, "claimed composer focused")
+      s.terminal.send("\x1b[27u")
+      await waitFor(() => context.focused === true, "view focused")
       s.terminal.send("/iq")
       await waitFor(() => context.state.inputValues.local === "/iq", "view editor owns printable keys")
       expect(context.focused).toBe(true)
@@ -405,6 +414,8 @@ for (const mode of ["fullscreen"] as const) {
     })
     try {
       s.terminal.send("/tab-test\r")
+      await waitFor(() => s.live().includes("f6 → view"), "claimed composer focused")
+      s.terminal.send("\x1b[27u")
       await waitFor(() => s.live().includes("f6 → input"), "fallback hint")
       s.terminal.send("\t")
       await waitFor(() => switches === 1, "view Tab")

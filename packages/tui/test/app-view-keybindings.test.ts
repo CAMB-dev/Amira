@@ -33,8 +33,11 @@ for (const mode of ["fullscreen"] as const) {
     })
     try {
       s.terminal.send("/key-test\r")
+      // The claim made on open has the composer focused; Esc gives the keys to the view.
+      await waitFor(() => s.live().includes("esc → view"), "claimed composer focused")
+      s.terminal.send("\x1b[27u")
       await waitFor(() => s.live().includes("1–6 of 50"), "view at top")
-      s.terminal.send("\x1b[27uq")
+      s.terminal.send("q")
       await waitFor(() => s.live().includes("tab → view"), "unhandled q reaches input")
       expect(s.live()).toContain("Key test")
       s.terminal.send("\x15\t")
@@ -47,7 +50,8 @@ for (const mode of ["fullscreen"] as const) {
       await waitFor(() => !s.live().includes("Key test"), "configured back key")
       s.terminal.send("/key-test\r")
       await waitFor(() => s.live().includes("Key test"), "view reopened")
-      s.terminal.send("\x18")
+      // The claim made on open has the composer focused; Esc gives the keys to the view.
+      s.terminal.send("\x1b[27u\x18")
       await waitFor(() => !s.live().includes("Key test"), "configured close key")
     } finally {
       s.terminal.send("\x02\x18\x03")

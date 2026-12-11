@@ -177,7 +177,8 @@ export interface ViewControl {
    * Claims the main input below a full-screen view for the current page, or releases it with
    * undefined. A full-screen view without a claim hides the input: typing never reaches the
    * main conversation from it. With a claim the input shows `placeholder`, its border names
-   * `hint`, and the send keys call `submit` instead of messaging the main conversation; the
+   * `hint`, the input takes the keyboard (Esc gives it back to the view's keys), and the send
+   * keys call `submit` instead of messaging the main conversation; the
    * main draft is set aside meanwhile and comes back when the claim ends. Calling it again
    * updates the claim in place and keeps the draft. A pushed page starts without a claim and
    * popping it restores the previous page's. Docks always keep the main input: there it does

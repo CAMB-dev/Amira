@@ -800,7 +800,7 @@ async function runFullscreen(
       } else if (activity.working) outbox.interrupt()
       else if (!editor.isEmpty) suggestion.clearDraft()
       else return quitOrWarn("cancel")
-    } else if (keys.is(e, "exit") && !activity.working && editor.isEmpty) {
+    } else if (keys.is(e, "exit") && !activity.working && editor.isEmpty && !overlays.inputClaim) {
       if (focus.unfocus()) return redraw()
       return quitOrWarn("exit")
     } else if (keys.is(e, "copy.reply")) {
@@ -812,15 +812,15 @@ async function runFullscreen(
       bottomArea.togglePanels()
     } else if (keys.is(e, "panels.next-tab") && bottomArea.nextPanelTab()) {
       // Shows the next live panel of the tabbed dock.
-    } else if (keys.is(e, "permissions.mode")) {
-      // The user's choice for the whole session tree, sub-agents included; the border shows it.
+    } else if (keys.is(e, "permissions.mode") && !overlays.inputClaim) {
+      // The whole session tree's mode, shown in the border; a view's claim hides it there.
       if (focus.conversation)
         return showNote(`Return to main with ${keys.label("view.focus") ?? "F6"} to change permission mode.`)
       const mode = agent.permissions.cycleMode()
       agent.bus.emit("ui.render", {}, { sessionId: agent.sessionId })
       showNote(`Permission mode: ${mode} — ${MODE_SUMMARY[mode]}`)
-    } else if (keys.is(e, "help") && editor.isEmpty) {
-      // Lists open only on text, so an empty input has none; a dialog took the key above.
+    } else if (keys.is(e, "help") && editor.isEmpty && !overlays.inputClaim) {
+      // Lists open only on text, so an empty input has none; a view's claim types the key.
       return overlays.openKeyReference()
     } else if (composer.editKey(e)) {
       // An editing key of the input (cut, paste back, undo, the external editor).

@@ -113,7 +113,8 @@ test("fullscreen extension composer completion and confirmation accept SGR click
   try {
     s.terminal.send("/pointer-view\r")
     await waitFor(() => s.live().includes("View body"), "extension view")
-    s.terminal.send("x")
+    // The claim took the keyboard to the composer; Esc gives it back to the view's keys.
+    s.terminal.send("\x1b[27ux")
     await waitFor(() => s.live().includes("y proceed"), "view confirmation")
     click(s, "View body")
     await Bun.sleep(30)

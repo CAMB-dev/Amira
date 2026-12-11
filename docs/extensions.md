@@ -378,7 +378,9 @@ page, for example a message for a chat thread, call
 `view.setInput?.({ placeholder, hint?, submit, history?, completions? })` from `onOpen`,
 `onEvent` or a key handler. The composer then shows `placeholder`, its border reads
 `→ <hint>` instead of the model and mode, and Enter (or any send key) clears it and calls
-`submit(text)` with the trimmed text, never the main conversation. A throw or rejection shows
+`submit(text)` with the trimmed text, never the main conversation. A new claim takes the
+keyboard to the composer, so a message starting with a view key such as `q` is text. There `?`
+is text too, and Shift+Tab and the exit key leave the hidden main session alone. A throw or rejection shows
 in the border and as a warning, and the text comes back into an empty composer. Prompt
 history and the `/`, `$` and `@` lists stay off unless `history: true` or `completions: true`;
 a command picked from the list is sent as text. Esc in the composer returns to the view and

@@ -109,15 +109,19 @@ export class OverlayManager {
       this.focusView(this.viewer, true)
   }
 
-  /** Reports a changed claim once; a released one gives the keyboard back to its view. */
+  /**
+   * Reports a changed claim once. A new claim takes the keyboard to the input, so the first
+   * letter typed is text and never a view key such as q; a released one gives it back.
+   */
   syncInputClaim(): void {
     const claim = this.inputClaim
     if (claim === this.claim) return
     const previous = this.claim
     this.claim = claim
     this.deps.viewInput?.changed(claim, previous)
-    if (!claim && !this.form && this.viewer instanceof ExtensionViewer && !this.viewer.focused)
-      this.focusView(this.viewer, true)
+    if (this.form || !(this.viewer instanceof ExtensionViewer)) return
+    if (claim && !previous && this.viewer.focused) this.focusView(this.viewer, false)
+    else if (!claim && !this.viewer.focused) this.focusView(this.viewer, true)
   }
 
   /** Waiting forms and in-flight responses count even when no overlay currently owns the screen. */

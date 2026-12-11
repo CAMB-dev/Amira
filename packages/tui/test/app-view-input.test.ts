@@ -4,7 +4,9 @@ import { PromptHistory } from "../src/prompt-history.ts"
 import { closeImageApp, setup, userTexts, waitFor } from "./app-harness.ts"
 
 /** A full-screen page: "c" claims the input for a thread, "p" pushes a page, "r" releases. */
-function threadFixture(opts: { cols?: number; rows?: number; claim?: Partial<ViewInput> } = {}) {
+function threadFixture(
+  opts: { cols?: number; rows?: number; claim?: Partial<ViewInput>; claimOnOpen?: boolean } = {},
+) {
   const sent: string[] = []
   let control!: ViewControl
   const claim = (): ViewInput => ({
@@ -24,6 +26,7 @@ function threadFixture(opts: { cols?: number; rows?: number; claim?: Partial<Vie
     ],
     onOpen: (_data, view) => {
       control = view
+      if (opts.claimOnOpen) view.setInput?.(claim())
     },
   }
   let open!: () => boolean
@@ -100,8 +103,8 @@ for (const cols of [160, 100, 64]) {
       expect(border).toBeDefined()
       expect(border).toContain("→ thread oc_12ab")
       expect(border).not.toContain("m1")
-      expect(s.screen.lines.at(-1)).toContain("tab → input")
-      // Typing moves to the composer; Enter gives the text to the view, never to main.
+      // The claim takes the keyboard to the composer; Enter gives the text to the view, never main.
+      expect(s.screen.lines.at(-1)).toContain("esc → view")
       s.terminal.send("hi there\r")
       await waitFor(() => f.sent.length === 1, "submitted")
       expect(f.sent).toEqual(["hi there"])
@@ -174,12 +177,14 @@ test("a claim belongs to its page; releasing it hides the composer and the keys 
     await waitFor(() => s.live().includes("Thread body"), "view open")
     s.terminal.send("c")
     await waitFor(() => s.live().includes("Message the thread"), "claimed")
-    // The view keeps focus: p pushes a page, which starts without a claim.
+    // Esc gives the keys back to the view: p pushes a page, which starts without a claim.
+    s.terminal.send("\x1b[27u")
+    await waitFor(() => s.screen.lines.at(-1)!.includes("tab → input"), "view focused")
     s.terminal.send("p")
     await waitFor(() => s.live().includes("Details"), "pushed page")
     expect(s.live()).not.toContain("Message the thread")
     expect(s.live()).not.toContain("╭")
-    // Popping restores the root page's claim.
+    // Popping restores the root page's claim, and the keyboard goes back to the composer.
     s.terminal.send("\x1b[27u")
     await waitFor(() => s.live().includes("Message the thread"), "claim restored")
     // Release while the composer has focus: the keyboard returns to the view.
@@ -194,6 +199,54 @@ test("a claim belongs to its page; releasing it hides the composer and the keys 
     s.terminal.send("c")
     await waitFor(() => s.live().includes("Message the thread"), "claimed again, empty")
     expect(s.live()).not.toContain("› x")
+  } finally {
+    f.control()?.close()
+    await closeImageApp(s)
+  }
+})
+
+test("a claim made on open takes the keyboard: view keys like q and i are text", async () => {
+  const f = threadFixture({ claimOnOpen: true })
+  const s = await f.start()
+  try {
+    s.terminal.send("/thread\r")
+    await waitFor(() => s.live().includes("Message the thread"), "claimed on open")
+    expect(s.screen.lines.at(-1)).toContain("esc → view")
+    s.terminal.send("quick question\r")
+    await waitFor(() => f.sent.length === 1, "submitted")
+    s.terminal.send("i am\r")
+    await waitFor(() => f.sent.length === 2, "submitted again")
+    expect(f.sent).toEqual(["quick question", "i am"])
+    expect(s.live()).toContain("Thread body")
+    await Bun.sleep(40)
+    expect(userTexts(s.agent)).toEqual([])
+    expect(s.mock.requests).toHaveLength(0)
+  } finally {
+    f.control()?.close()
+    await closeImageApp(s)
+  }
+})
+
+test("main-only keys stay off in a claimed composer: ? is text, Shift+Tab keeps the mode", async () => {
+  const f = threadFixture({ claimOnOpen: true })
+  const s = await f.start()
+  try {
+    s.terminal.send("/thread\r")
+    await waitFor(() => s.live().includes("Message the thread"), "claimed on open")
+    const mode = s.agent.permissions.mode
+    s.terminal.send("\x1b[Z")
+    await Bun.sleep(40)
+    expect(s.agent.permissions.mode).toBe(mode)
+    s.terminal.send("?")
+    await waitFor(() => s.live().includes("› ?"), "? typed")
+    expect(s.live()).toContain("Thread body")
+    // From the view's keys too, an unbound ? moves to the composer as text.
+    s.terminal.send("\x15\x1b[27u")
+    await waitFor(() => s.screen.lines.at(-1)!.includes("tab → input"), "view focused")
+    s.terminal.send("? what\r")
+    await waitFor(() => f.sent.length === 1, "submitted")
+    expect(f.sent).toEqual(["? what"])
+    expect(s.live()).toContain("Thread body")
   } finally {
     f.control()?.close()
     await closeImageApp(s)
@@ -230,7 +283,7 @@ test("opting in keeps prompt history and completions for a claimed composer", as
     await waitFor(() => s.live().includes("Thread body"), "view open")
     s.terminal.send("c")
     await waitFor(() => s.live().includes("Message the thread"), "claimed")
-    s.terminal.send("\t\x1b[A")
+    s.terminal.send("\x1b[A")
     await waitFor(() => s.live().includes("› /thread"), "history recalls the last main prompt")
     s.terminal.send("\x15/thr")
     await waitFor(() => s.live().includes("Open a thread"), "the command list")
