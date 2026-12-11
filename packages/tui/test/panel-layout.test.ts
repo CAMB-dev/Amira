@@ -524,3 +524,111 @@ test("both settings switch live, and invalid values are refused", async () => {
     await closeImageApp(s)
   }
 })
+
+test("a cut-short active tab leaves room for the +N of the hidden ones", () => {
+  const long = { ...todo, id: "swarm", rows: ["Swarm audit of everything at once · 2 working", "row"] }
+  for (const width of [18, 22, 28, 30]) {
+    for (const cycleKey of [undefined, "alt+t"]) {
+      const dock = renderTabbedDock([tasks, todo, notes, long], "swarm", width, ctx, { cycleKey })
+      const top = stripAnsi(dock.lines[0]!)
+      expect(visibleWidth(dock.lines[0]!)).toBe(width)
+      expect(top).toMatch(/\+[23]/)
+      expect(top).toContain("Swa")
+    }
+  }
+})
+
+test("pointer: a drag from the transcript goes on over the float card, held at its left edge", async () => {
+  const s = await setup([], {
+    cols: 140,
+    rows: 30,
+    settings: { panelLayout: "auto" },
+    history: [
+      { role: "user", content: [{ type: "text", text: "select me" }] },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "re select me\n\nsecond line\n\nthird line\n\nfourth line" }],
+        model: { provider: "mock", model: "m1" },
+      },
+    ],
+    panels: [tasksPanel()],
+  })
+  try {
+    await waitFor(() => s.live().includes("job-2"), "float card")
+    const lines = rowsOf(s)
+    const card = cardRows(lines, 140)
+    expect(card.length).toBeGreaterThan(0)
+    const textRow = lines.findIndex((r) => r.includes("re select me"))
+    const textCol = lines[textRow]!.indexOf("re select me")
+    const second = lines.findIndex((r) => r.includes("second line"))
+    const fourth = lines.findIndex((r) => r.includes("fourth line"))
+    expect(card.at(-1)!).toBeGreaterThanOrEqual(fourth)
+    s.terminal.clearWrites()
+    // Down the transcript's rows, then over the card: the selection keeps up, to its left edge.
+    s.terminal.send(press(textCol, textRow) + drag(textCol + 3, second) + drag(120, card.at(-1)!))
+    await Bun.sleep(60)
+    s.terminal.send(release(120, card.at(-1)!))
+    await waitFor(() => s.terminal.output.includes("\x1b]52;"), "copied selection")
+    const osc = s.terminal.output.split("\x1b]52;c;")[1] ?? ""
+    const payload = /^[A-Za-z0-9+/=]+/.exec(osc)?.[0] ?? ""
+    expect(Buffer.from(payload, "base64").toString("utf8")).toContain("fourth line")
+  } finally {
+    await closeImageApp(s)
+  }
+})
+
+test("the sidebar, once shown, stays while its rows drop a little, so the transcript does not rewrap", async () => {
+  let extra = 1
+  const s = await setup([], {
+    cols: 160,
+    rows: 30,
+    settings: { panelLayout: "sidebar" },
+    panels: [
+      todoPanel(5),
+      {
+        id: "extra",
+        render: (): PanelLine[] =>
+          extra
+            ? [
+                { kind: "muted", text: "Extra" },
+                ...Array.from({ length: extra }, () => ({ kind: "text" as const, text: "x" })),
+              ]
+            : [],
+      },
+    ],
+  })
+  const redraw = (name: string) => s.host.load((api) => api.requestRender(), name)
+  const rail = 160 - SIDEBAR_WIDTH + 1
+  const hasRail = () => rowsOf(s).every((row) => row.padEnd(160)[rail] === "│")
+  try {
+    await waitFor(() => s.live().includes("todo item 1") && hasRail(), "sidebar at six rows")
+    extra = 0
+    await redraw("five-rows")
+    await Bun.sleep(80)
+    expect(s.live()).not.toContain("Extra")
+    expect(hasRail()).toBe(true)
+  } finally {
+    await closeImageApp(s)
+  }
+})
+
+test("folded, a panel that starts failing still comes to the front when unfolded", async () => {
+  let failed = 0
+  const s = await setup([], {
+    cols: 100,
+    rows: 30,
+    settings: { panelLayout: "tabbed", panelStyle: "collapsed" },
+    panels: [todoPanel(), { id: "background-jobs", render: (o) => tasksPanel(2, failed).render(o) }],
+  })
+  const redraw = (name: string) => s.host.load((api) => api.requestRender(), name)
+  try {
+    await waitFor(() => s.live().includes("▸ Todo"), "folded panels")
+    failed = 1
+    await redraw("fail")
+    await Bun.sleep(60)
+    s.terminal.send("\x14")
+    await waitFor(() => s.live().includes("job-1") && !s.live().includes("todo item 1"), "the failing tab")
+  } finally {
+    await closeImageApp(s)
+  }
+})

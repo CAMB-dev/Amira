@@ -444,8 +444,8 @@ export function renderTabbedDock(
   // Fit as many tabs as possible, keeping the active one. The command hint gives way to tabs;
   // the cycle key stays (hidden tabs show as "+N") unless not even the active tab fits beside it.
   const activeIndex = panels.indexOf(active)
+  const marker = (hidden: number) => (hidden ? sepW + visibleWidth(`+${hidden}`) : 0)
   const choose = (budget: number) => {
-    const marker = (hidden: number) => (hidden ? sepW + visibleWidth(`+${hidden}`) : 0)
     for (let count = tokens.length; count >= 1; count--) {
       const start = Math.min(Math.max(0, activeIndex - count + 1), tokens.length - count)
       const shown = tokens.slice(start, start + count)
@@ -459,11 +459,13 @@ export function renderTabbedDock(
     right = rightFor(false, true)
     picked = choose(room(right))
   }
-  if (keyHint && stripWidth(picked.shown) > room(right)) {
+  if (keyHint && stripWidth(picked.shown) + marker(tokens.length - picked.shown.length) > room(right)) {
     right = ""
     picked = choose(room(""))
   }
   const hidden = tokens.length - picked.shown.length
+  // "+N" keeps its room: a tab that does not fit is cut short before it.
+  const markerWidth = marker(hidden)
 
   const hits: PanelTabHit[] = []
   let strip = ""
@@ -473,7 +475,7 @@ export function renderTabbedDock(
       strip += theme.dim(sepText)
       cursorX += sepW
     }
-    const fitted = fit(t.text, Math.max(4, room(right) - (cursorX - 3)))
+    const fitted = fit(t.text, Math.max(4, room(right) - (cursorX - 3) - markerWidth))
     const w = visibleWidth(fitted)
     hits.push({ id: t.id, x: cursorX, width: w })
     strip += fitted

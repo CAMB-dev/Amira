@@ -108,6 +108,8 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
   /** Panels seen in the last frame and their failure counts: a new or newly failing one comes to the front. */
   let seen = new Map<string, number>()
   let sideKind: SidePanels["kind"] | undefined
+  /** The sidebar showed in the last frame: it stays down to fewer rows. */
+  let sidebarShown = false
   let sideCommandSpinner = false
   let sideScroll = 0
   let sideMaxScroll = 0
@@ -200,14 +202,22 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
       sideKind = undefined
       sideCommandSpinner = false
       sideMaxScroll = 0
+      const wasSidebar = sidebarShown
+      sidebarShown = false
       if (!deps.panels?.size || !deps.agent() || folded()) return undefined
       const mode = preferredPanelMode(width, layout())
       if (mode !== "float" && mode !== "sidebar") return undefined
       const panels = snapshot(mode === "float" ? FLOAT_CARD_WIDTH - 4 : SIDEBAR_INNER_WIDTH, ctx, false)
       if (!panels.length) return undefined
-      // A sidebar with a few rows wastes its column: those dock instead.
-      if (mode === "sidebar" && sidebarBodyRows(panels) < SIDEBAR_MIN_ROWS) return undefined
-      front(panels)
+      // A sidebar with a few rows wastes its column: those dock instead. Once shown it stays
+      // down to half as many, so the transcript does not rewrap as each task starts and ends.
+      if (mode === "sidebar") {
+        const min = wasSidebar ? Math.ceil(SIDEBAR_MIN_ROWS / 2) : SIDEBAR_MIN_ROWS
+        if (sidebarBodyRows(panels) < min) return undefined
+        sidebarShown = true
+      }
+      const chosen = front(panels)
+      if (chosen) activeTab = chosen
       sideKind = mode
       sideCommandSpinner = panels.some((p) => p.commandSpinner)
       const draw = (lines: string[], maxScroll: number) => {
@@ -281,6 +291,7 @@ export function createLivePanels(deps: LivePanelsDeps): LivePanels {
         return { lines: [], command: false }
       }
       const chosen = front(panels)
+      if (chosen) activeTab = chosen
       if (fold) {
         // The fold key cannot unfold what the screen has no room for: no hint then.
         const expandKey = byRoom ? undefined : deps.keyLabel("panels.toggle")
