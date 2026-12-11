@@ -115,7 +115,6 @@ interface SpawnSetup {
 export class AgentTree {
   readonly restricted: boolean
   readonly maxDepth: number
-  readonly maxConcurrent: number
   readonly budget: Budget | undefined
   readonly resultRetries: number
   #opts: AgentTreeOptions
@@ -147,11 +146,9 @@ export class AgentTree {
     this.#directHuman =
       this.restricted || (opts.shared ? opts.shared.#directHuman || hasHumanRouting(opts.shared) : false)
     this.maxDepth = Math.max(0, opts.maxDepth ?? opts.shared?.maxDepth ?? DEFAULT_SUBAGENT_MAX_DEPTH)
-    this.maxConcurrent =
-      opts.shared?.maxConcurrent ?? Math.max(1, opts.maxConcurrent ?? DEFAULT_SUBAGENT_MAX_CONCURRENT)
     this.#admission = opts.shared
       ? opts.shared.#admission
-      : new Admission({ maxConcurrent: this.maxConcurrent })
+      : new Admission({ maxConcurrent: Math.max(1, opts.maxConcurrent ?? DEFAULT_SUBAGENT_MAX_CONCURRENT) })
     this.budget = opts.shared ? opts.shared.budget : opts.budget
     this.#ledger = opts.shared ? opts.shared.#ledger : new BudgetLedger(opts.budget)
     this.#scopes = opts.shared ? opts.shared.#scopes : new Set()
@@ -186,6 +183,15 @@ export class AgentTree {
         spent: () => this.#ledger.exceeded,
       }),
     )
+  }
+
+  /** Agents of the whole tree that may work at once, shared by every scope; a reload may change it. */
+  get maxConcurrent(): number {
+    return this.#admission.maxConcurrent
+  }
+
+  setMaxConcurrent(max: number): void {
+    this.#admission.setMaxConcurrent(max)
   }
 
   /** A physical side request shares admission without taking over its agent's active turn. */
