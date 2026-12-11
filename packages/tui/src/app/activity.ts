@@ -154,8 +154,6 @@ export function createTurnActivity(): TurnActivity {
   /** Characters of the reply streaming now: its tokens until its usage arrives. */
   let streamedChars = 0
   let responding = false
-  let stepStartedAt = 0
-  let stepKind = ""
   let lastRate = 0
   let messageStartedAt = 0
   let previewStartedAt: number | undefined
@@ -164,8 +162,6 @@ export function createTurnActivity(): TurnActivity {
   const startClock = () => {
     turnStartedAt = Date.now()
     turnTokens = 0
-    stepStartedAt = turnStartedAt
-    stepKind = ""
     lastRate = 0
     responding = false
   }
@@ -204,10 +200,6 @@ export function createTurnActivity(): TurnActivity {
       streamedChars = 0
     },
     setRetry(next) {
-      if (next) {
-        stepStartedAt = Date.now()
-        stepKind = ""
-      }
       retry = next
     },
     messageStarted() {
@@ -217,8 +209,7 @@ export function createTurnActivity(): TurnActivity {
       preparing = undefined
       streamedChars = 0
       responding = false
-      stepStartedAt = Date.now()
-      messageStartedAt = stepStartedAt
+      messageStartedAt = Date.now()
     },
     textDelta(text, render) {
       retry = undefined
@@ -278,8 +269,6 @@ export function createTurnActivity(): TurnActivity {
       compacting = true
       compactingOnServer = onServer
       compactStartedAt = Date.now()
-      stepStartedAt = compactStartedAt
-      stepKind = ""
     },
     endCompaction() {
       compacting = false
@@ -321,17 +310,10 @@ export function createTurnActivity(): TurnActivity {
         retrying,
       })
       const now = Date.now()
-      // Countdown text/counts changing do not restart the step's clock.
-      const kind = label.replace(/\d+/g, "#")
-      if (kind !== stepKind) {
-        stepKind = kind
-        stepStartedAt = now
-      }
       if (options.dialogVisible && label === "waiting for you") return []
       const turnMs = now - (working ? turnStartedAt : compactStartedAt)
-      // A retry's countdown is its own clock: the row keeps only the turn's.
+      // A retry's countdown is its own clock, read as a label rather than an ongoing activity.
       const counting = !!retry && retry.at > now
-      const stepMs = counting ? undefined : now - stepStartedAt
       const tokens = turnTokens + estimateTokens(streamedChars)
       const rate = streamedChars
         ? estimateTokens(streamedChars) / Math.max(0.001, (now - messageStartedAt) / 1000)
@@ -341,7 +323,6 @@ export function createTurnActivity(): TurnActivity {
           {
             label,
             spinner: options.spinner.glyph,
-            stepMs,
             ongoing: !counting,
             turnMs,
             tokens,

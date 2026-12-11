@@ -67,7 +67,6 @@ test("ASCII dialogs, notes, banner, header, badges and tool rows are ASCII", () 
         {
           label: "responding",
           spinner: "⠙",
-          stepMs: 61_000,
           turnMs: 62_000,
           tokens: 58,
           rate: 0,
