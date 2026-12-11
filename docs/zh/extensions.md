@@ -54,7 +54,7 @@ amira ext cache prune --all
 
 ### 在 Amira 中管理扩展包
 
-`/ext` 无需离开会话就能完成同样的操作。不带参数时，它打开一个列表：先是已安装的包（显示作用域、是否启用、是否受信任，以及索引中是否有新版本），然后是索引中可安装的包。在已安装的包上按 Enter 可以打开设置（已加载扩展声明设置时才显示）、更新、启用或禁用、删除、查看详情；在可安装的包上按 Enter 会询问安装到用户作用域还是项目作用域，然后安装。按 `d` 查看详情。列表中的按键见[快捷键](keybindings.md#对话框)。
+`/ext` 无需离开会话就能完成同样的操作。在终端 UI 中不带参数运行时，它打开扩展管理器：三个标签页 **Installed**（按作用域分组，另含声明了设置的独立文件）、**Browse**（索引）和 **Updates**（索引中有新版本的已安装包），左侧是列表，右侧是选中包的详情。详情显示索引中的字段（版本、来源、标签、主页），并在安装前根据索引的 `engines` 判断该扩展要求的 API 范围是否适合当前 Amira；安装时仍以包自身的清单为准。已安装的包还会显示它在本会话中注册的内容（命令、工具、设置）以及 README 的第一段。用空格勾选多个包（重新搜索后勾选仍保留），一次完成安装、更新、启用、禁用或删除：它们依次执行，各自显示状态，某个失败时显示宿主给出的错误，其余照常执行。Esc 关闭管理器；正在运行的批处理继续进行，并在对话中报告结果。在 print 和 RPC 模式下，单独的 `/ext` 仍打开原来的列表。按键见[快捷键](keybindings.md#对话框)。
 
 ```text
 /ext
@@ -656,6 +656,8 @@ host 在 before 拦截器和审批之前固定 `shellKind()` 的结果，并通�
 `serverToolView(block)` 返回 provider 工具的名称、参数、结果文本和原生搜索详情（包括来源）；未完成的工具块还会带上 `rejected: "aborted"`。可以把其中的 `ToolCallView` 字段交给已有的工具展示器或其他前端使用；它只用于渲染，不能作为本地工具结果发回 provider。
 
 命令可以调用 `ctx.openRewind()` 打开与连按两次 Esc 相同的回退选择器；只有具备该选择器的前端（终端 UI）才提供这个方法，选择器暂时无法打开时（例如轮次进行中）返回 false。
+
+同样，`ctx.openExtensionManager()` 基于 `ctx.session.extensionAdmin` 打开终端 UI 的扩展管理器（即 `/ext` 打开的界面）。暂时无法打开时（例如另一个对话框占据屏幕）返回 false；用户关闭管理器且其中启动的操作完成后返回 true；中止命令的 signal 会关闭管理器并取消这些操作。宿主支持时，`extensionAdmin.contents(name, scope)` 给出已安装包在本会话中注册的内容（`commands`、`tools`、`settings`，该副本未加载时 `loaded` 为 false）以及 README 的第一段；`search` 返回的索引条目带有 `engine`、`tags`、`homepage` 和 `source`，`list` 返回的已安装包带有清单中的 `engine`、`sourceType`、`pinned` 和 `installedAt`。
 
 `SessionControl.rewind(index)` 默认恢复已捕获的文件修改。如果没有扩展接管文件恢复，而 core 的文件历史已禁用、不可用或已清理，调用会拒绝并说明原因，不会静默退化为仅回退对话。拒绝时对话保持不变。要仅回退对话，请显式传入 `{ restoreFiles: false }`。`planRewind(index)` 可预览恢复是否可用，并通过 `note` 说明原因。
 

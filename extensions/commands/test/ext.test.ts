@@ -549,6 +549,35 @@ test("/ext manage shows settings only for packages with a declaration", async ()
   }
 })
 
+test("/ext with no arguments opens the frontend's manager; subcommands and other frontends keep their paths", async () => {
+  const admin = settingsAdmin(false)
+  const { commands, asked } = await setup(admin)
+  const opened: unknown[] = []
+  let answer = true
+  const tui = (line: string) =>
+    commands.run(line, {
+      frontend: "tui",
+      openExtensionManager: async (ctx) => {
+        opened.push(ctx.session.extensionAdmin)
+        return answer
+      },
+    })
+  expect((await tui("/ext")).ok).toBe(true)
+  expect(opened).toHaveLength(1)
+  expect(opened[0]).toBeDefined()
+  expect(asked.some((r) => r.kind === "select")).toBe(false)
+  answer = false
+  const refused = await tui("/extensions")
+  expect(refused.ok).toBe(false)
+  expect(refused.error).toContain("Close the current dialog")
+  await tui("/ext search sample")
+  expect(opened).toHaveLength(2)
+  // Without the capability (print, RPC) the picker stays.
+  expect((await commands.run("/ext", { frontend: "rpc" })).ok).toBe(true)
+  expect(opened).toHaveLength(2)
+  expect(asked.some((r) => r.kind === "select" && r.title === "Extensions")).toBe(true)
+})
+
 test("progress animates active rows and folded summaries but keeps outcomes static", () => {
   const progress = [
     { name: "active", phase: "dependencies", startedAt: 0 },

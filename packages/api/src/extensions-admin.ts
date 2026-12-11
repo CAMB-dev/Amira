@@ -28,6 +28,30 @@ export interface ManagedExtension extends ExtensionStatusMetadata {
   shadowed?: boolean
   /** A loaded extension in this package declares configurable settings. */
   settings?: boolean
+  /** Semver range of the extension API its manifest asks for (`engines.amira`). */
+  engine?: string
+  /** What kind of source it was installed from. */
+  sourceType?: "path" | "git" | "npm"
+  /** What was installed, for people: a short git commit or an npm version. */
+  pinned?: string
+  /** When it was installed, as an ISO time. */
+  installedAt?: string
+}
+
+/**
+ * What an installed package brings, for a details display: what its extensions registered in
+ * this session and the first paragraph of its README.md.
+ */
+export interface ExtensionContents {
+  /** Whether this copy is loaded now; one that is not (disabled, shadowed, untrusted, failed) registered nothing. */
+  loaded: boolean
+  /** Slash commands, without the slash. */
+  commands: string[]
+  tools: string[]
+  /** A loaded extension in this package declares configurable settings. */
+  settings: boolean
+  /** The README's first paragraph as plain text, when the package has one. */
+  readme?: string
 }
 
 /** A loaded declaration's command address and stable host-owned storage identity. */
@@ -44,6 +68,15 @@ export interface AvailableExtension extends ExtensionStatusMetadata {
   name: string
   version: string
   description: string
+  /**
+   * Semver range of the extension API the index says it needs (its `engines.amira`). The
+   * package's own manifest still decides at install.
+   */
+  engine?: string
+  tags?: string[]
+  homepage?: string
+  /** Where it is installed from, for people. */
+  source?: string
 }
 
 /** What one package is doing, for a progress display; `phase` is the core's install phase. */
@@ -101,4 +134,6 @@ export interface ExtensionAdmin {
   remove(name: string, scope: ExtensionScope): void
   /** Writes user settings; a name is disabled in both scopes, as in the CLI. Whether it changed. */
   setEnabled(name: string, enabled: boolean): boolean
+  /** What an installed package of a scope registered, and its README summary, where the host knows. */
+  contents?(name: string, scope: ExtensionScope): ExtensionContents
 }

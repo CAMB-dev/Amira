@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import type { ExtensionAdmin, ExtensionOperationOptions, ExtensionScope } from "@amira/api"
 import { DEFAULT_PACKAGES_DISABLED } from "@amira/api"
@@ -8,7 +9,7 @@ import { defaultGitCacheDir, GitCache } from "./git-cache.ts"
 import { type IndexOptions, loadIndex, searchIndex } from "./index-file.ts"
 import { installPackage, removePackage, updatePackages } from "./install.ts"
 import { listInstalled, projectScopeIsUser, type Where } from "./installed.ts"
-import { describeSource, packageScope } from "./lock.ts"
+import { describeSource, type LockEntry, packageScope } from "./lock.ts"
 import { PackageError } from "./manifest.ts"
 import { projectTrust, setPackageDisabled } from "./settings.ts"
 
@@ -53,6 +54,10 @@ export function createExtensionAdmin(
         trusted: p.scope === "user" || trusted,
         source: describeSource(p.entry.source),
         description: p.manifest?.description ?? "",
+        ...(p.manifest?.engine ? { engine: p.manifest.engine } : {}),
+        sourceType: p.entry.source.type,
+        ...(pinnedLabel(p.entry.pinned) ? { pinned: pinnedLabel(p.entry.pinned) } : {}),
+        ...(p.entry.installedAt ? { installedAt: p.entry.installedAt } : {}),
         ...extensionStatusMetadata(p),
         ...(p.manifest?.warnings ? { warnings: p.manifest.warnings } : {}),
         ...(p.error ? { error: p.error } : {}),
@@ -61,7 +66,13 @@ export function createExtensionAdmin(
     },
     async search(query, signal) {
       const loaded = await loadIndex({ ...index, signal })
-      return { extensions: searchIndex(loaded.index, query), warnings: loaded.warnings }
+      return {
+        extensions: searchIndex(loaded.index, query).map(({ source, ...e }) => ({
+          ...e,
+          source: describeSource(source),
+        })),
+        warnings: loaded.warnings,
+      }
     },
     async install(name, scope, opts) {
       // Like the CLI, reinstalling refreshes the package atomically and keeps the old copy on failure.
@@ -105,4 +116,60 @@ export function createExtensionAdmin(
       return setPackageDisabled(name, !enabled, home)
     },
   }
+}
+
+/** A lock entry's pin as people read it: a short commit, or the npm version. */
+function pinnedLabel(pinned: LockEntry["pinned"]): string | undefined {
+  if (pinned.commit) return `commit ${pinned.commit.slice(0, 7)}`
+  if (pinned.version) return `npm ${pinned.version}`
+  return undefined
+}
+
+/**
+ * The first paragraph of an installed package's README.md as plain text: headings, badges,
+ * images, HTML and code fences are skipped, links keep their text. Undefined without one.
+ */
+export function packageReadmeSummary(where: Where, name: string, scope: ExtensionScope): string | undefined {
+  const p = listInstalled(where).find((q) => q.name === name && q.scope === scope)
+  if (!p) return undefined
+  let text: string
+  try {
+    text = readFileSync(path.join(p.dir, "README.md"), "utf8")
+  } catch {
+    return undefined
+  }
+  return readmeSummary(text)
+}
+
+export function readmeSummary(text: string, max = 600): string | undefined {
+  const lines: string[] = []
+  let fence = false
+  for (const raw of text.replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/)) {
+    const line = raw.trim()
+    if (/^(```|~~~)/.test(line)) {
+      fence = !fence
+      if (lines.length) break
+      continue
+    }
+    if (fence) continue
+    if (!line) {
+      if (lines.length) break
+      continue
+    }
+    if (/^(#|<|!\[|\[!\[|---|===|\||>)/.test(line)) {
+      if (lines.length) break
+      continue
+    }
+    lines.push(line)
+  }
+  const plain = lines
+    .join(" ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (!plain) return undefined
+  return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain
 }

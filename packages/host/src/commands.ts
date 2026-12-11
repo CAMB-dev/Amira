@@ -277,6 +277,8 @@ export interface CommandRunOptions {
   openView?: (view: FrontendView) => boolean
   /** Opens the frontend's rewind picker; frontends without one leave it out. */
   openRewind?: () => boolean
+  /** Opens the frontend's extension manager over the command's context; frontends without one leave it out. */
+  openExtensionManager?: (ctx: CommandContext) => Promise<boolean>
   /** Focuses an owned conversation's native transcript and composer, where supported. */
   focusConversation?: CommandContext["focusConversation"]
   /** Returns to the main transcript and composer, where supported. */
@@ -664,7 +666,8 @@ export class CommandHost {
     const control = this.#opts.contextControl?.(source) ?? this.#opts.control
     const frontendCurrent = () => scope.current() && (opts.isFrontendCurrent?.() ?? true)
     const openView = opts.openView && scope.view(opts.openView, opts.isFrontendCurrent)
-    return {
+    const manager = opts.openExtensionManager
+    const context: CommandContext = {
       cwd: this.#agent.cwd,
       session: scope.control(control, opts.onSend),
       frontend: opts.frontend,
@@ -679,6 +682,7 @@ export class CommandHost {
       },
       ...(openView ? { openView } : {}),
       ...(opts.openRewind ? { openRewind: () => frontendCurrent() && opts.openRewind!() } : {}),
+      ...(manager ? { openExtensionManager: async () => frontendCurrent() && (await manager(context)) } : {}),
       ...(opts.focusConversation
         ? {
             focusConversation: (conversation: OwnedConversation) =>
@@ -691,5 +695,6 @@ export class CommandHost {
       ...(opts.keys ? { keys: opts.keys } : {}),
       ...(opts.glyphs ? { glyphs: opts.glyphs } : {}),
     }
+    return context
   }
 }
