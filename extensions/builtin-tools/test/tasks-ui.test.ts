@@ -157,6 +157,42 @@ test("tasks panel rows use the host badge, separator and cut marker", () => {
   expect(rowText(compactRows[1]!)).toContain("npm run dev")
 })
 
+test("the word badge never cuts the label short, and the clock does not change the choice", () => {
+  const registry = new JobRegistry({
+    start(_spec, emit) {
+      emit({ type: "spawned", pid: 7, contained: true })
+      return { stop: () => emit({ type: "exit", code: null, signal: null }) }
+    },
+  })
+  const job = registry.start({
+    command: "x",
+    meta: { description: "Inspect delayed status fixture" },
+    argv: [],
+    cwd: "/work",
+  })
+  const panel = tasksPanel(registry)
+  const at = (width: number, ms: number) =>
+    rowText(
+      panel.render({
+        width,
+        now: (job.startedAt ?? Date.now()) + ms,
+        sessionId: "root",
+        collapsed: false,
+        statusBadge: (state, options) => [
+          { kind: "accent", text: options?.pad ? `* ${state.padEnd(7)}` : `*${options?.label ?? ""}` },
+        ],
+      })[1]!,
+    )
+  // A float card's row: the whole label fits only beside the bare symbol, at 2s and at 1m 20s.
+  expect(at(40, 2000)).toBe("* Inspect delayed status fixture  2s")
+  expect(at(40, 80_000)).toBe("* Inspect delayed status fixture  1m 20s")
+  // With room for the whole label beside it, the word shows, also as the time grows.
+  expect(at(60, 2000)).toMatch(/^\* working {2}Inspect delayed status fixture {2}2s$/)
+  expect(at(60, 80_000)).toMatch(/^\* working {2}Inspect delayed status fixture {2}1m 20s$/)
+  // Just past the room with a short time: the time's reserve keeps the symbol.
+  expect(at(47, 2000)).toMatch(/^\* Inspect delayed status fixture +2s$/)
+})
+
 test("/tasks lists, opens existing views, and prints output when a view is unavailable", async () => {
   const f = fixture()
   const command = tasksCommand(f.registry)

@@ -142,8 +142,11 @@ function taskRow(task: Task, now: number, separator = "·"): string {
 const ID_MIN_ROW = 112
 const LABEL_MIN = 12
 const OUTPUT_MIN = 10
-/** The label room the word badge ("working") needs beside it, else the bare symbol shows. */
-const WORD_BADGE_LABEL = 24
+/**
+ * Cells kept for the elapsed time when choosing the badge ("1m 20s"), so the choice does not
+ * change as the clock ticks.
+ */
+const TIME_RESERVE = 6
 
 interface RowLayout {
   word: boolean
@@ -171,7 +174,9 @@ function rowLayout(live: readonly Task[], opts: PanelRenderOptions): RowLayout {
   const anyOutput = live.some((task) => task.last)
   const fields = { time: timeMax ? timeMax + 2 : 0, name: width >= ID_MIN_ROW ? nameMax + 2 : 0 }
   const outputMin = anyOutput ? OUTPUT_MIN + 2 : 0
-  const word = width - wordHead - fields.time >= Math.min(labelMax, WORD_BADGE_LABEL) + outputMin
+  // The word badge ("working") only while the whole label still fits beside it.
+  const timeReserve = timeMax ? Math.max(timeMax, TIME_RESERVE) + 2 : 0
+  const word = width - wordHead - timeReserve >= labelMax + outputMin
   const head = word ? wordHead : symbolHead
   if (head + Math.min(labelMax, LABEL_MIN) + fields.time + fields.name > width) fields.name = 0
   if (head + Math.min(labelMax, LABEL_MIN) + fields.time > width) fields.time = 0
