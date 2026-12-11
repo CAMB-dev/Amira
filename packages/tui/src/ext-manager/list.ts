@@ -42,7 +42,14 @@ export function columns(tab: Tab, w: number): Columns {
   return c
 }
 
-const SHORT_PHASE: Record<string, string> = { dependencies: "deps", resolving: "resolving" }
+/** Phases short enough for the status column with a spinner and a time ("⠹ deps 4.1s"). */
+const SHORT_PHASE: Record<string, string> = {
+  dependencies: "deps",
+  resolving: "resolve",
+  fetching: "fetch",
+  installing: "install",
+  removing: "remove",
+}
 
 /** The batch item a row shows, while the batch is on screen. */
 export function itemFor(model: ManagerModel, row: Row, tab: Tab): BatchItem | undefined {
