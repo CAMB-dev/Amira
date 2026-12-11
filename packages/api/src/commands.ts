@@ -166,6 +166,14 @@ export interface CommandContext extends CommandCompleteContext {
    */
   readonly openRewind?: () => boolean
   /**
+   * Opens the frontend's extension manager (the TUI has one: browse, install, update, enable,
+   * disable and remove packages through `session.extensionAdmin`); unset elsewhere. Resolves
+   * false when it cannot open now, e.g. while another dialog holds the screen; otherwise true
+   * once the user has closed it and the work it started has finished. Aborting the command's
+   * signal closes it and cancels that work.
+   */
+  readonly openExtensionManager?: () => Promise<boolean>
+  /**
    * Shows an owned conversation in the native transcript and composer; unset on frontends
    * without this capability. Returns true when focused, false when it cannot be shown now
    * or the handle has been released. Does not switch, stop or release the main session.

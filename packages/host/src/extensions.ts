@@ -277,6 +277,11 @@ export class ExtensionHost {
     return [...this.#disposers.keys()]
   }
 
+  /** The loaded sources whose identity is `name`: an installed package's extension files. */
+  sourcesOf(name: string): string[] {
+    return [...this.#identities].filter(([, identity]) => identity === name).map(([source]) => source)
+  }
+
   /** Reserves installed package names, including disabled packages, for settings addresses. */
   setExtensionSettingsPackageNames(names: () => readonly string[]): void {
     this.#settingsPackageNames = names

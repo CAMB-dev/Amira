@@ -1,6 +1,6 @@
 import { isNoModel } from "@amira/ai"
 import type { SessionControl } from "@amira/api"
-import { createExtensionAdmin } from "@amira/extensions"
+import { createExtensionAdmin, packageReadmeSummary } from "@amira/extensions"
 import { createProviderAdmin } from "../provider-admin.ts"
 import type { ControlContext } from "./context.ts"
 
@@ -12,6 +12,21 @@ type AdminControl = Pick<
 export function createAdminControl(ctx: ControlContext): AdminControl {
   const extensions = createExtensionAdmin({ cwd: ctx.cwd, ...(ctx.home ? { home: ctx.home } : {}) })
   ctx.session.host.setExtensionSettingsPackageNames(() => extensions.list().map((p) => p.name))
+  const list = () => {
+    const installed = extensions.list()
+    const trustedProjects = new Set(
+      installed.filter((p) => p.scope === "project" && p.trusted).map((p) => p.name),
+    )
+    return installed.map((p) => ({
+      ...p,
+      ...(ctx.session.host.extensionSettings.has(p.name) &&
+      p.enabled &&
+      p.trusted &&
+      (p.scope === "project" || !trustedProjects.has(p.name))
+        ? { settings: true }
+        : {}),
+    }))
+  }
   return {
     providers: () =>
       ctx.ai.providers().map((p) => ({
@@ -24,20 +39,28 @@ export function createAdminControl(ctx: ControlContext): AdminControl {
     extensionAdmin: {
       ...extensions,
       settings: () => ctx.session.host.extensionSettingsTargets(),
-      list: () => {
-        const installed = extensions.list()
-        const trustedProjects = new Set(
-          installed.filter((p) => p.scope === "project" && p.trusted).map((p) => p.name),
+      list,
+      contents(name, scope) {
+        const where = { cwd: ctx.cwd, ...(ctx.home ? { home: ctx.home } : {}) }
+        const readme = packageReadmeSummary(where, name, scope)
+        const p = list().find((q) => q.name === name && q.scope === scope)
+        // A shadowed, disabled or untrusted copy loaded nothing; its namesake's work is not its own.
+        const sources = new Set(
+          p?.enabled && p.trusted && !p.shadowed && !p.error ? ctx.session.host.sourcesOf(name) : [],
         )
-        return installed.map((p) => ({
-          ...p,
-          ...(ctx.session.host.extensionSettings.has(p.name) &&
-          p.enabled &&
-          p.trusted &&
-          (p.scope === "project" || !trustedProjects.has(p.name))
-            ? { settings: true }
-            : {}),
-        }))
+        return {
+          loaded: sources.size > 0,
+          commands: ctx.session.host.commands
+            .list()
+            .filter((c) => sources.has(c.source))
+            .map((c) => c.name),
+          tools: ctx.tools
+            .list()
+            .filter((t) => sources.has(t.source))
+            .map((t) => t.tool.name),
+          settings: !!p?.settings,
+          ...(readme ? { readme } : {}),
+        }
       },
     },
     providerAdmin: createProviderAdmin({
