@@ -254,10 +254,21 @@ export function createComposer(deps: ComposerDeps): Composer {
     deps.redrawTerminal()
   }
 
+  /**
+   * Esc closed a list opened by a lone trigger ("/" or "@" and nothing else): the trigger
+   * goes too, or the next command would start with it twice ("//settings").
+   */
+  function closedOnTrigger(e: InputEvent): boolean {
+    if (!keys.is(e, "popup.close") || !["/", "@"].includes(editor.getText())) return false
+    editor.setText("")
+    return true
+  }
+
   /** Applies what the popup did with a key; false when it left the key to the editor. */
   function handlePopupKey(e: InputEvent): boolean {
     const action = openPopup()!.handleKey(e)
     if (!action) return false
+    if (closedOnTrigger(e)) return true
     if (action.type === "replace") editor.setText(action.text)
     else if (action.type === "run") {
       cancelWorkspaceImage()
@@ -313,6 +324,7 @@ export function createComposer(deps: ComposerDeps): Composer {
   function handleFileKey(e: InputEvent): boolean {
     const action = filePicker.handleKey(e)
     if (!action) return false
+    if (closedOnTrigger(e)) return true
     if (action.type === "insert") {
       const path = action.text
         .slice(1)

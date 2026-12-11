@@ -20,8 +20,13 @@ test("typing a slash opens the command list above the editor; Tab and Enter comp
   expect(popupRow).toBeLessThan(editorRow)
   expect(rows[popupRow]).toStartWith("  › /clear")
   expect(rows[editorRow - 2]).toMatch(/^ {4}\/\S+/)
-  // Under the box, the list's own hint replaces the key hint.
-  expect(rows.filter((l) => l.trim()).at(-1)).toContain("tab complete · enter run · esc close")
+  // Under the box, the list's own hint replaces the key hint. Nothing is typed after the "/"
+  // yet, so Enter does not run the marked row and the hint does not offer it.
+  expect(rows.filter((l) => l.trim()).at(-1)).toContain("↑↓ select · tab complete · esc close")
+  terminal.send("\r")
+  await Bun.sleep(40)
+  expect(log).toEqual([])
+  expect(live()).toContain("› /clear")
   expect(rows.slice(editorRow).join("\n")).not.toContain("mock/m1")
   expect(live()).not.toContain("shift+tab mode")
   // Prefix first: "/he" puts help on top; Tab completes it, Enter runs it.
@@ -349,6 +354,27 @@ test("Esc closes the popup without leaving the text; Enter then runs what was ty
   terminal.send("tus\r")
   await shows("STATUS OK")
   expect(all()).toContain("/status · STATUS OK")
+  terminal.send("\x03")
+  await exited
+})
+
+test("Esc on a lone trigger closes the list and clears it, so the next command is not //status", async () => {
+  const { terminal, live, all, shows, exited } = await setup([], {
+    commands: testCommands([]),
+    files: ["README.md"],
+  })
+  terminal.send("/")
+  await waitFor(() => live().includes("› /clear"), "popup")
+  terminal.send("\x1b[27u")
+  await waitFor(() => live().includes("│ › Message Amira"), "cleared")
+  expect(live()).not.toContain("/clear")
+  terminal.send("/status\r")
+  await shows("STATUS OK")
+  expect(all()).not.toContain("//status")
+  terminal.send("@")
+  await waitFor(() => live().includes("› README.md"), "file list")
+  terminal.send("\x1b[27u")
+  await waitFor(() => live().includes("│ › Message Amira") && !live().includes("README.md"), "cleared @")
   terminal.send("\x03")
   await exited
 })
