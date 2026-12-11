@@ -228,10 +228,13 @@ test("/ext opens the extension manager with tabs, search and details at 120/60 c
       expect(live()).toContain("fixture")
       // The progress panel is for installs and updates, not for the manager.
       expect(live()).not.toContain("Extensions · working")
+      // A full-screen page hides the main composer; its keys never become main input.
+      expect(live()).not.toContain("Message Amira")
       terminal.send("\t")
       await waitFor(() => live().includes("available"), `${mode}/${cols}: browse`)
       terminal.send("/avail\r")
       await waitFor(() => live().includes("1 of 1"), `${mode}/${cols}: search`)
+      expect(live()).not.toContain("Message Amira")
       terminal.send("\x1b")
       await waitFor(() => !live().includes("Amira API"), `${mode}/${cols}: closed`)
       terminal.send("/ext\r")
