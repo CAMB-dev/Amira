@@ -741,6 +741,9 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
           event.button === "left" &&
           editor.focused &&
           !search.active &&
+          // A sidebar's columns beside the composer belong to the side panels.
+          event.x >= 0 &&
+          event.x < pointerWidth &&
           event.y >= boxTop &&
           event.y < boxTop + composerRows
         ) {

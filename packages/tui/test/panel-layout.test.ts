@@ -716,3 +716,27 @@ test("folded, a panel that starts failing still comes to the front when unfolded
     await closeImageApp(s)
   }
 })
+
+test("pointer: a press in the sidebar beside the composer leaves the caret where it was", async () => {
+  const s = await setup([], {
+    cols: 140,
+    rows: 20,
+    settings: { panelLayout: "sidebar" },
+    panels: [todoPanel(12)],
+  })
+  try {
+    await waitFor(() => s.live().includes("todo item 1"), "sidebar")
+    s.terminal.send("hello")
+    await waitFor(() => s.live().includes("hello"), "typed text")
+    s.terminal.send("\x1b[H")
+    await Bun.sleep(30)
+    const row = rowsOf(s).findIndex((r) => r.includes("hello"))
+    s.terminal.send(press(140 - SIDEBAR_WIDTH + 5, row) + release(140 - SIDEBAR_WIDTH + 5, row))
+    await Bun.sleep(30)
+    s.terminal.send("X")
+    await waitFor(() => /Xhello|helloX/.test(s.live()), "typed X")
+    expect(s.live()).toContain("Xhello")
+  } finally {
+    await closeImageApp(s)
+  }
+})
