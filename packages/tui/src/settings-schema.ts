@@ -8,6 +8,7 @@ import {
   DEFAULT_TUI_MARGIN_ROWS,
   DEFAULT_TUI_NOTIFY,
   DEFAULT_TUI_PANEL_LAYOUT,
+  DEFAULT_TUI_PANEL_STYLE,
   DEFAULT_TUI_PROGRESS,
   DEFAULT_TUI_SUBMIT_WHILE_WORKING,
   DEFAULT_TUI_THEME,
@@ -29,6 +30,7 @@ export interface EditableTuiSettings {
   margin: number
   marginRows: number
   panelLayout: NonNullable<TuiSettings["panelLayout"]>
+  panelStyle: NonNullable<TuiSettings["panelStyle"]>
   shellOutputLines: number
   theme: string
   themeVariant: NonNullable<TuiSettings["themeVariant"]>
@@ -96,9 +98,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "layout",
     label: "Layout & Display",
-    description: "Screen margins, live panel layout (dock/sidebar/tabbed/auto), and shell output lines.",
+    description: "Screen margins, where live panels sit and how they show, and shell output lines.",
     summary: (d) =>
-      `margin ${d.margin} · rows ${d.marginRows} · panels ${d.panelLayout} · shell ${d.shellOutputLines}`,
+      `margin ${d.margin} · rows ${d.marginRows} · panels ${d.panelLayout} ${d.panelStyle} · shell ${d.shellOutputLines}`,
   },
   {
     id: "appearance",
@@ -154,7 +156,7 @@ export const SETTINGS_FIELDS: readonly SettingsField[] = [
     section: "layout",
     label: "Live panels",
     description:
-      "Where live panels (tasks, todo, swarm, workflow) sit: auto (float wide / tabbed narrow), float, dock, tabbed, or sidebar.",
+      "Where live panels (tasks, todo, swarm, workflow) sit: auto (float when wide, tabbed when narrow), float (a card above the input where the transcript is blank, else dock), dock, tabbed, or sidebar (a full-height column, docked when short).",
     defaultValue: DEFAULT_TUI_PANEL_LAYOUT,
     options: [
       { value: "auto", label: "auto" },
@@ -162,6 +164,19 @@ export const SETTINGS_FIELDS: readonly SettingsField[] = [
       { value: "dock", label: "dock" },
       { value: "tabbed", label: "tabbed" },
       { value: "sidebar", label: "sidebar" },
+    ],
+  },
+  {
+    kind: "choice",
+    key: "panelStyle",
+    section: "layout",
+    label: "Panel style",
+    description:
+      "How live panels show: frame draws them in full; collapsed folds them to one summary line until Ctrl+T unfolds them.",
+    defaultValue: DEFAULT_TUI_PANEL_STYLE,
+    options: [
+      { value: "frame", label: "frame" },
+      { value: "collapsed", label: "collapsed" },
     ],
   },
   {
@@ -350,6 +365,7 @@ export function resolveEditableSettings(
     margin: source.margin ?? DEFAULT_TUI_MARGIN,
     marginRows: source.marginRows ?? DEFAULT_TUI_MARGIN_ROWS,
     panelLayout: source.panelLayout ?? DEFAULT_TUI_PANEL_LAYOUT,
+    panelStyle: source.panelStyle ?? DEFAULT_TUI_PANEL_STYLE,
     shellOutputLines: source.shellOutputLines ?? DEFAULT_SHELL_OUTPUT_LINES,
     theme,
     themeVariant,
