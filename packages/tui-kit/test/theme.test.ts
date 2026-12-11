@@ -117,7 +117,7 @@ test("legacy depth-16 and terminal surfaces retain their exact original indexed 
 test("256-colour diff surfaces preserve green/red hues and stronger word highlights", () => {
   for (const [appearance, indices] of [
     ["dark", [22, 52, 28, 88]],
-    ["light", [194, 224, 151, 217]],
+    ["light", [194, 224, 150, 181]],
   ] as const) {
     const theme = createTheme({ ...options, theme: appearance, colorDepth: "256" })
     for (const [i, token] of [

@@ -199,5 +199,5 @@ test("a light terminal gets light backgrounds", () => {
   const rows = renderToolLines(edit, { ...defaultTheme, ...surfaceTheme("light") }, 44)
   expect(rows[1]!.startsWith("\x1b[48;2;246;213;216m")).toBe(true)
   expect(rows[2]!.startsWith("\x1b[48;2;214;240;207m")).toBe(true)
-  expect(rows[2]).toContain("\x1b[48;2;188;229;177m")
+  expect(rows[2]).toContain("\x1b[48;2;168;220;154m")
 })
