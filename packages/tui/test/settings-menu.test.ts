@@ -10,6 +10,8 @@ import {
   visibleWidth,
 } from "@amira/tui-kit"
 import { SettingsView, type SettingsViewOptions } from "../src/settings-menu.ts"
+import { type PreviewHit, renderSettingsFieldRows } from "../src/settings-preview.ts"
+import { defaultEditableSettings, SETTINGS_FIELDS } from "../src/settings-schema.ts"
 import { setup, waitFor } from "./app-harness.ts"
 
 const ctx: RenderContext = { theme: defaultTheme, color: true, rows: 36 }
@@ -107,9 +109,9 @@ describe("SettingsView rendering", () => {
     view.handleInput(key("down"))
     const rows = view.render(118, ctx)
     const plain = rows.map(stripAnsi)
-    expect(plain.find((r) => r.includes("Side margin  "))).toMatch(/ {3}Side margin {7}‹ 1 › {3}118 cols/)
+    expect(plain.find((r) => r.includes("Side margin  "))).toMatch(/ {3}Side margin {8}‹ 1 › {3}118 cols/)
     expect(plain.find((r) => r.includes("Live panels"))).toMatch(
-      /› Live panels {7}‹ auto › {3}float on wide terminals, tabs under 120 cols/,
+      /› Live panels {8}‹ auto › {3}float on wide terminals, tabs under 120 cols/,
     )
     expect(plain.join("\n")).not.toContain("float · dock")
     // Focused row: pointer and label and value accent bold; unfocused rows plain.
@@ -198,6 +200,113 @@ describe("SettingsView rendering", () => {
     expect(narrow.join("\n")).not.toContain("Layout Preview")
     expect(narrow.join("\n")).toContain("Shell preview")
     for (const row of narrow) expect(visibleWidth(row)).toBe(50)
+  })
+
+  test("the footer is rule, hints, border with no blank row between", () => {
+    const { view } = makeView()
+    const rows = view.render(118, ctx).map(stripAnsi)
+    expect(rows.at(-3)).toMatch(/^├─+┤$/)
+    expect(rows.at(-2)).toContain("enter save")
+    expect(rows.at(-1)).toMatch(/^╰─+╯$/)
+  })
+
+  test("on a short terminal the title block goes first, so all Alerts fields and help fit", () => {
+    const { view } = makeView({ initialSection: "alerts" }, { columns: 64, rows: 13 })
+    view.handleInput(key("up"))
+    const text = view
+      .render(64, { ...ctx, rows: 13 })
+      .map(stripAnsi)
+      .join("\n")
+    for (const label of ["Terminal bell", "Desktop notify", "Window title"]) expect(text).toContain(label)
+    expect(text).toContain("› Taskbar progress")
+    expect(text).toContain("(OSC 9;4)")
+    expect(text).not.toContain("Alerts &")
+  })
+
+  test("when the fields alone overflow, the focused one scrolls into view and stays clickable", () => {
+    const { view } = makeView({ initialSection: "alerts" }, { columns: 64, rows: 9 })
+    const short = { ...ctx, rows: 9 }
+    view.handleInput(key("up"))
+    const rows = view.render(64, short)
+    expect(rows).toHaveLength(9)
+    const plain = rows.map(stripAnsi)
+    expect(plain.find((r) => r.includes("Taskbar progress"))).toContain("› Taskbar progress")
+    expect(plain.join("\n")).not.toContain("Terminal bell")
+    expect(plain.at(-2)).toContain("enter save")
+    // The visible arrow still toggles the field it sits on.
+    click(view, rows, "‹", 0, "Taskbar progress")
+    expect(view.draft.progress).toBe(!defaultEditableSettings().progress)
+    // Back to the first field: the list scrolls back to the top.
+    for (let i = 0; i < 3; i++) view.handleInput(key("up"))
+    const top = view.render(64, short).map(stripAnsi)
+    expect(top[3]).toContain("› Terminal bell")
+    click(view, view.render(64, short), "‹", 0, "Terminal bell")
+    expect(view.draft.bell).toBe(!defaultEditableSettings().bell)
+  })
+
+  test("help text cut for room ends with an ellipsis, not mid-sentence", () => {
+    const { view } = makeView({}, { columns: 40, rows: 13 })
+    const rows = view.render(40, { ...ctx, rows: 13 }).map(stripAnsi)
+    const body = rows.slice(3, -3).map((r) => r.slice(1, -1).trimEnd())
+    expect(body.filter((r) => r.trim())).toHaveLength(6)
+    expect(body.at(-1)).toMatch(/…$/)
+    expect(body.at(-1)).not.toContain("(Default: 1)")
+  })
+
+  test("a label * marks unsaved changes, not values that differ from the default", () => {
+    const { view } = makeView({ initial: { theme: "amber", images: "on" } })
+    view.handleInput(textKey("2"))
+    let text = view.render(118, ctx).map(stripAnsi).join("\n")
+    expect(text).not.toContain("Theme*")
+    expect(text).not.toMatch(/Inline images\*/)
+    expect(text).not.toContain("unsaved")
+    view.handleInput(key("right"))
+    text = view.render(118, ctx).map(stripAnsi).join("\n")
+    expect(text).toContain("Theme*")
+    expect(text).toMatch(/Theme\* +‹/)
+    expect(text).toContain("unsaved")
+  })
+
+  test("the value column stays put when switching tabs", () => {
+    const { view } = makeView()
+    const valueCol = () => {
+      const rows = view.render(118, ctx).map(stripAnsi)
+      return new Set(rows.filter((r) => /^│ [› ] \S.* ‹ /.test(r)).map((r) => r.indexOf("‹")))
+    }
+    const cols = new Set<number>()
+    for (const tab of ["1", "2", "3", "4"]) {
+      view.handleInput(textKey(tab))
+      for (const col of valueCol()) cols.add(col)
+    }
+    expect(cols.size).toBe(1)
+  })
+})
+
+describe("renderSettingsFieldRows", () => {
+  test("arrow and value targets follow a label longer than the label column", () => {
+    const base = SETTINGS_FIELDS.find((f) => f.key === "bell")!
+    const field = { ...base, label: "A much longer field label" }
+    const draft = defaultEditableSettings()
+    const targets: PreviewHit<unknown>[] = []
+    const [line] = renderSettingsFieldRows({
+      fields: [field],
+      draft,
+      saved: { ...draft, bell: !draft.bell },
+      fieldFocus: 0,
+      optionsOf: () => [],
+      inner: 80,
+      vp: { columns: 80, rows: 24 },
+      ctx,
+      ascii: false,
+      startY: 0,
+      addTarget: (hit) => targets.push(hit),
+    })
+    const plain = stripAnsi(line!)
+    expect(plain).toContain("A much longer field label*")
+    const prev = targets.find((t) => t.id === "ctrl:0:prev")!
+    const next = targets.find((t) => t.id === "ctrl:0:next")!
+    expect(plain[prev.x]).toBe("‹")
+    expect(plain[next.x]).toBe("›")
   })
 })
 

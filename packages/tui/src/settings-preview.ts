@@ -371,30 +371,43 @@ const CHOICE_HINTS: Partial<Record<EditableTuiKey, Record<string, string>>> = {
   },
 }
 
-/** The focused field's description, wrapped under the field rows. */
+/**
+ * The focused field's description, wrapped under the field rows. At most `maxRows` rows (3 by
+ * default); text past the last row is cut with an ellipsis rather than mid-sentence.
+ */
 export function renderFieldHelp(
   field: SettingsField | undefined,
   inner: number,
   ctx: RenderContext,
+  maxRows = 3,
 ): string[] {
-  if (!field) return []
+  if (!field || maxRows < 1) return []
   const fallback = field.kind === "toggle" ? (field.defaultValue ? "on" : "off") : String(field.defaultValue)
   const text = `${field.description} (Default: ${fallback})`
   const room = Math.max(8, inner - 2)
   const rows = wrapText(text, room)
-  const shown = rows.slice(0, 3)
-  if (rows.length > 3)
-    shown[2] = truncateToWidth(`${shown[2]!} ${rows.slice(3).join(" ")}`, room, viewEllipsis())
+  const limit = Math.min(3, maxRows)
+  const shown = rows.slice(0, limit)
+  if (rows.length > limit)
+    shown[limit - 1] = truncateToWidth(
+      `${shown[limit - 1]!} ${rows.slice(limit).join(" ")}`,
+      room,
+      viewEllipsis(),
+    )
   return shown.map((row) => `  ${ctx.theme.muted(row)}`)
 }
 
 /**
  * Renders settings fields as `label  ‹ value ›`: only the current value shows; left/right (or a
- * click on an arrow) cycles it. The focused row carries the pointer and accent bold.
+ * click on an arrow) cycles it. The focused row carries the pointer and accent bold. A `*` after
+ * the label marks a value that differs from `saved` (unsaved), matching the tab `*`.
+ * `labelFields` sizes the label column (defaults to `fields`); pass every field to keep the value
+ * column steady across tabs.
  */
 export function renderSettingsFieldRows(opts: {
   fields: readonly SettingsField[]
   draft: EditableTuiSettings
+  saved: EditableTuiSettings
   fieldFocus: number
   optionsOf: (
     field: Extract<SettingsField, { kind: "choice" }>,
@@ -405,12 +418,16 @@ export function renderSettingsFieldRows(opts: {
   ascii: boolean
   startY: number
   addTarget: (target: PreviewHit<FieldControlAction>) => void
+  labelFields?: readonly SettingsField[]
 }): string[] {
-  const { fields, draft, fieldFocus, optionsOf, inner, vp, ctx, ascii, startY, addTarget } = opts
+  const { fields, draft, saved, fieldFocus, optionsOf, inner, vp, ctx, ascii, startY, addTarget } = opts
   const { theme } = ctx
   const lines: string[] = []
   // Room for the pointer, the label, a modified `*` and two spaces before the value.
-  const labelCol = Math.min(21, Math.max(12, ...fields.map((f) => visibleWidth(f.label) + 5)))
+  const labelCol = Math.min(
+    21,
+    Math.max(12, ...(opts.labelFields ?? fields).map((f) => visibleWidth(f.label) + 5)),
+  )
   const prevGlyph = ascii ? "<" : "‹"
   const nextGlyph = ascii ? ">" : "›"
 
@@ -418,7 +435,7 @@ export function renderSettingsFieldRows(opts: {
     const field = fields[i]!
     const focused = i === fieldFocus
     const value = draft[field.key]
-    const modified = value !== field.defaultValue
+    const modified = value !== saved[field.key]
     const mark = focused ? bold(theme.accent(glyphs.pointer)) : " "
     const rawLabel = `${field.label}${modified ? "*" : ""}`
     const pad = " ".repeat(Math.max(1, labelCol - 2 - visibleWidth(rawLabel)))
@@ -464,15 +481,17 @@ export function renderSettingsFieldRows(opts: {
     const valueText = focused ? bold(theme.accent(shown)) : theme.text(shown)
     const control = `${arrow(prevGlyph, atMin)} ${valueText} ${arrow(nextGlyph, atMax)}`
     const controlWidth = visibleWidth(prevGlyph) + visibleWidth(shown) + visibleWidth(nextGlyph) + 2
-    const inline = labelCol + controlWidth <= inner
-    const baseX = inline ? labelCol : 4
+    // Equals labelCol unless a long label pushed past it; targets follow the rendered text.
+    const labelWidth = visibleWidth(labelPart)
+    const inline = labelWidth + controlWidth <= inner
+    const baseX = inline ? labelWidth : 4
     const controlY = inline ? rowY : rowY + 1
 
     addTarget({
       id: `row:${i}`,
       x: 0,
       y: rowY,
-      width: Math.min(inner, labelCol),
+      width: Math.min(inner, labelWidth),
       action: { kind: "focus", index: i },
     })
     const fits = (x: number, w: number) => x + w <= inner

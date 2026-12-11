@@ -485,10 +485,13 @@ export class SettingsView implements LocalOverlay {
     ascii: boolean,
     startY: number,
     addTarget: (target: PreviewHit<MouseAction>) => void,
+    labelFields?: readonly SettingsField[],
   ): string[] {
     return renderSettingsFieldRows({
       fields,
+      labelFields,
       draft: this.#draft,
+      saved: this.#initial,
       fieldFocus: this.#fieldFocus,
       optionsOf: (field) => this.#optionsOf(field),
       inner,
@@ -605,17 +608,20 @@ export class SettingsView implements LocalOverlay {
     const tabGap = inner - visibleWidth(tabLine) - visibleWidth(tabHint)
     if (tabGap >= 2) tabLine += " ".repeat(tabGap) + tabHint
 
-    // Body starts at row 3 (0: top border, 1: tabs, 2: rule); the footer takes 4 rows.
+    // Body starts at row 3 (0: top border, 1: tabs, 2: rule); the footer takes 3 rows
+    // (rule, hints, bottom border), as in the prototype.
     const bodyStartY = 3
-    const footerRows = 4
+    const footerRows = 3
     const bodyRoom = Math.max(1, ctx.rows - bodyStartY - footerRows)
     const fields = this.#activeFields()
 
-    const buildBody = (stage: "full" | "compact" | "none") => {
+    // `tight` drops the leading blank row and the Behavior/Alerts title block, leaving the
+    // field rows as much room as possible on short terminals.
+    const buildTop = (stage: "full" | "compact" | "none", tight: boolean) => {
       const lines: string[] = []
       const targets: PreviewHit<MouseAction>[] = []
       const add = (hit: PreviewHit<MouseAction>) => targets.push(hit)
-      lines.push("")
+      if (!tight) lines.push("")
       if (this.#tab === "layout" && stage !== "none") {
         lines.push(
           ...renderLayoutPreviewStage<MouseAction>({
@@ -646,7 +652,7 @@ export class SettingsView implements LocalOverlay {
           }),
           "",
         )
-      } else if (this.#tab === "behavior" || this.#tab === "alerts") {
+      } else if ((this.#tab === "behavior" || this.#tab === "alerts") && !tight) {
         const meta = SETTINGS_SECTIONS.find((s) => s.id === this.#tab)
         if (meta) {
           lines.push(theme.text(truncateToWidth(meta.label, inner, viewEllipsis())))
@@ -654,34 +660,58 @@ export class SettingsView implements LocalOverlay {
           lines.push("")
         }
       }
-      lines.push(...this.#renderFieldRows(fields, inner, vp, ctx, ascii, lines.length, add))
-      const help = renderFieldHelp(fields[this.#fieldFocus], inner, ctx)
-      if (help.length) lines.push("", ...help)
+      lines.push(...this.#renderFieldRows(fields, inner, vp, ctx, ascii, lines.length, add, SETTINGS_FIELDS))
       return { lines, targets }
     }
-    // The preview stage is the first thing to give up room: full, then compact, then hidden
-    // (also hidden outright on narrow terminals, where it would only be a cut-off stub).
+    const focusedField = fields[this.#fieldFocus]
+    const fullHelp = renderFieldHelp(focusedField, inner, ctx)
+    const helpCost = fullHelp.length ? fullHelp.length + 1 : 0
+    // Room is given up in order: the preview stage (full, compact, hidden; hidden outright on
+    // narrow terminals, where it would only be a cut-off stub), then the spacer and title rows.
     const hasStage = this.#tab === "layout" || this.#tab === "appearance"
     const stages: ("full" | "compact" | "none")[] = !hasStage
       ? ["none"]
       : width < NARROW_PREVIEW_WIDTH
         ? ["none"]
         : ["full", "compact", "none"]
-    let body = buildBody(stages[0]!)
-    for (const stage of stages.slice(1)) {
-      if (body.lines.length <= bodyRoom) break
-      body = buildBody(stage)
+    const attempts: ["full" | "compact" | "none", boolean][] = [
+      ...stages.map((stage): ["full" | "compact" | "none", boolean] => [stage, false]),
+      [stages[stages.length - 1]!, true],
+    ]
+    let top = buildTop(...attempts[0]!)
+    for (const attempt of attempts.slice(1)) {
+      if (top.lines.length + helpCost <= bodyRoom) break
+      top = buildTop(...attempt)
     }
-    const visibleBody = body.lines.slice(0, bodyRoom)
-    for (const hit of body.targets) {
-      if (hit.y >= 0 && hit.y < visibleBody.length) {
-        allTargets.push({ ...hit, x: 2 + hit.x, y: bodyStartY + hit.y })
+    // Still too tall: shorten the help (with an ellipsis), then drop it, then scroll the field
+    // rows so the focused one (and its wrapped control row) stays on screen.
+    const helpRoom = bodyRoom - top.lines.length - 1
+    const help = helpCost && helpRoom >= 1 ? renderFieldHelp(focusedField, inner, ctx, helpRoom) : []
+    const bodyLines = help.length ? [...top.lines, "", ...help] : top.lines
+    let scroll = 0
+    if (bodyLines.length > bodyRoom) {
+      const focusRows = top.targets
+        .filter(
+          (hit) => hit.id === `row:${this.#fieldFocus}` || hit.id.startsWith(`ctrl:${this.#fieldFocus}:`),
+        )
+        .map((hit) => hit.y)
+      if (focusRows.length) {
+        const first = Math.min(...focusRows)
+        const last = Math.max(...focusRows)
+        scroll = Math.max(0, Math.min(first, last + 1 - bodyRoom))
+      }
+    }
+    const visibleBody = bodyLines.slice(scroll, scroll + bodyRoom)
+    for (const hit of top.targets) {
+      const y = hit.y - scroll
+      if (y >= 0 && y < visibleBody.length) {
+        allTargets.push({ ...hit, x: 2 + hit.x, y: bodyStartY + y })
       }
     }
     while (visibleBody.length < bodyRoom) visibleBody.push("")
 
-    // Footer: rule, blank row, bold-key hints (save/cancel/reset/defaults clickable), bottom border.
-    const hintY = bodyStartY + bodyRoom + 2
+    // Footer: rule, bold-key hints (save/cancel/reset/defaults clickable), bottom border.
+    const hintY = bodyStartY + bodyRoom + 1
     const ud = ascii ? "up/down" : `${glyphs.arrowUp}${glyphs.arrowDown}`
     const lr = ascii ? "left/right" : `${glyphs.arrowLeft}${glyphs.arrowRight}`
     const footerItems: (ClickableHint<MouseAction> | false)[] = [
@@ -712,7 +742,6 @@ export class SettingsView implements LocalOverlay {
       rule,
       ...visibleBody.map(row),
       rule,
-      row(""),
       row(hint.line),
       bottomLine,
     ].slice(0, ctx.rows)
