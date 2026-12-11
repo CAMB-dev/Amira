@@ -12,7 +12,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@amira/tui-kit"
-import { type StatusEntry, statusLine } from "./status-bar.ts"
+import { type StatusEntry, type StatusItemHit, statusBorderLayout, statusLineLayout } from "./status-bar.ts"
 
 const focusedThemes = new WeakMap<Theme, Theme>()
 const inputThemes = new WeakMap<Theme, Theme>()
@@ -29,18 +29,25 @@ export function inputRows(rows: number): number {
 }
 
 /**
- * The editor in an intact rounded frame, with status on a separate shared-edge row below.
+ * The editor in a rounded frame with the status in its bottom border (`╰──── main · auto ─╯`).
  * Longer text scrolls inside it; hidden rows above label the top edge and hidden rows below
- * stay at the right of the status, outlasting lower-priority items.
+ * stay at the right of the status, outlasting lower-priority items. Too small for a frame, the
+ * status takes a row of its own below the bare editor.
  */
 export class InputBox implements Component {
-  /** Total composer rows, including its edges and separate status. */
+  /** Total composer rows, including its edges (or, unframed, its status row). */
   maxRows = Number.POSITIVE_INFINITY
+  /**
+   * Where the last frame drew each status item: `row` counts from the box's first row, `x`
+   * from its left edge. Empty when no status was drawn.
+   */
+  statusHits: (StatusItemHit & { row: number })[] = []
   /** Distinguish the composer from an adjacent extension view using the accent role. */
   accentFocus = false
   private input: Component
   private box: Box
   private arrowUp = chromeGlyphs().arrowUp
+  #borderHits: StatusItemHit[] = []
 
   constructor(
     private editor: Editor,
@@ -84,6 +91,11 @@ export class InputBox implements Component {
         const { above } = this.editor.hidden
         return above > 0 ? { top: `${this.arrowUp} ${above} ${above === 1 ? "row" : "rows"}` } : {}
       },
+      bottom: (width, ctx) => {
+        const { line, hits } = statusBorderLayout(this.#statusItems(ctx), width, ctx)
+        this.#borderHits = hits
+        return line
+      },
     })
   }
 
@@ -92,11 +104,29 @@ export class InputBox implements Component {
     return width >= 8 && this.maxRows >= 4
   }
 
+  /** The status items, with the count of hidden rows below the caret last and kept longest. */
+  #statusItems(ctx: RenderContext): StatusEntry[] {
+    const { below } = this.editor.hidden
+    const more: StatusEntry[] = below
+      ? [
+          {
+            id: "input.below",
+            align: "right",
+            tone: "muted",
+            priority: Number.POSITIVE_INFINITY,
+            text: `${chromeGlyphs(ctx.glyphs).arrowDown} ${below} ${below === 1 ? "row" : "rows"}`,
+          },
+        ]
+      : []
+    return [...this.status(), ...more]
+  }
+
   render(width: number, ctx: RenderContext): string[] {
-    const arrows = chromeGlyphs(ctx.glyphs)
-    this.arrowUp = arrows.arrowUp
+    this.arrowUp = chromeGlyphs(ctx.glyphs).arrowUp
+    this.statusHits = []
     const framed = this.framed(width)
-    const chrome = width < 8 ? 0 : (framed ? 2 : 0) + (this.maxRows >= 2 ? 1 : 0)
+    // Framed, the status rides in the bottom edge; bare, it needs a row of its own.
+    const chrome = width < 8 ? 0 : framed ? 2 : this.maxRows >= 2 ? 1 : 0
     this.editor.maxRows = Math.min(inputRows(ctx.rows), Math.max(1, this.maxRows - chrome))
     const border = themeToken(ctx.theme, "borderFocused") ?? ctx.theme.accent
     let theme: Theme
@@ -107,20 +137,16 @@ export class InputBox implements Component {
         focusedThemes.set(ctx.theme, theme)
       }
     } else theme = ctx.theme
-    const rows = (framed ? this.box : this.input).render(width, { ...ctx, theme })
+    if (framed) {
+      this.#borderHits = []
+      const rows = this.box.render(width, { ...ctx, theme })
+      this.statusHits = this.#borderHits.map((hit) => ({ ...hit, row: rows.length - 1 }))
+      return rows
+    }
+    const rows = this.input.render(width, { ...ctx, theme })
     if (width < 8 || this.maxRows < 2) return rows
-    const { below } = this.editor.hidden
-    const more: StatusEntry[] = below
-      ? [
-          {
-            id: "input.below",
-            align: "right",
-            tone: "muted",
-            priority: Number.POSITIVE_INFINITY,
-            text: `${arrows.arrowDown} ${below} ${below === 1 ? "row" : "rows"}`,
-          },
-        ]
-      : []
-    return [...rows, ...statusLine([...this.status(), ...more], width, ctx)]
+    const status = statusLineLayout(this.#statusItems(ctx), width, ctx)
+    this.statusHits = status.hits.map((hit) => ({ ...hit, row: rows.length }))
+    return [...rows, ...status.lines]
   }
 }

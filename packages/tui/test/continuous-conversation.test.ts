@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { closeImageApp, setup, userTexts, waitFor } from "./app-harness.ts"
+import { ALT_ENTER, closeImageApp, setup, userTexts, waitFor } from "./app-harness.ts"
 import { focusFixture } from "./conversation-focus-fixture.ts"
 
 const F6 = "\x1b[17~"
+/** The queue key: Ctrl+Q on Windows, Alt+Enter elsewhere. */
+const QUEUE_KEY = process.platform === "win32" ? "\x11" : ALT_ENTER
 
 function clickText(
   app: { screen: { lines: string[] }; terminal: { send(data: string): void } },
@@ -18,7 +20,7 @@ function clickText(
 }
 
 describe("continuous conversation UX", () => {
-  test("clickable Enter mode pill toggles steer/queue, Up recalls queued message, and queued row buttons promote/drop", async () => {
+  test("the queue key queues while working, Up recalls queued message, and queued row buttons promote/drop", async () => {
     const firstTurn = Promise.withResolvers<void>()
     const app = await setup(
       [{ text: "First reply", hold: { chunks: 1, until: firstTurn.promise } }, { text: "Second reply" }],
@@ -26,19 +28,17 @@ describe("continuous conversation UX", () => {
     )
     try {
       app.terminal.send("Start task\r")
+      // What Enter does while working is in the key hint, not a pill in the border.
       await waitFor(
-        () => app.live().includes("First") && app.live().includes("[ Enter: steer ]"),
-        "working turn shows clickable Enter: steer pill",
+        () => app.live().includes("First") && app.live().includes("enter steer"),
+        "working turn shows the enter steer hint",
       )
+      expect(app.live()).not.toContain("[ Enter:")
 
-      // 1. Click [ Enter: steer ] -> flips live to [ Enter: queue ].
-      clickText(app, "[ Enter: steer ]")
-      await waitFor(() => app.live().includes("[ Enter: queue ]"), "flipped to Enter: queue")
-
-      // 2. Sending with Enter now queues two messages instead of steering immediately.
-      app.terminal.send("Follow-up one\r")
+      // 1-2. The queue key queues two messages instead of steering immediately.
+      app.terminal.send(`Follow-up one${QUEUE_KEY}`)
       await waitFor(() => app.live().includes("queued › Follow-up one"), "first queued")
-      app.terminal.send("Follow-up two\r")
+      app.terminal.send(`Follow-up two${QUEUE_KEY}`)
       await waitFor(() => app.live().includes("queued › Follow-up two"), "second queued")
 
       // 3. Empty-editor Up arrow recalls the latest queued message back into the editor for editing!
@@ -48,7 +48,7 @@ describe("continuous conversation UX", () => {
         "Up recalled latest queued message into editor",
       )
       // Re-submit edited message back into queue.
-      app.terminal.send(" edited\r")
+      app.terminal.send(` edited${QUEUE_KEY}`)
       await waitFor(() => app.live().includes("queued › Follow-up two edited"), "re-queued edited message")
 
       // 4. Click [ × ] on the second queued row to drop it cleanly.

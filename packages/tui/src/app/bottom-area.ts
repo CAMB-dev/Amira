@@ -9,6 +9,7 @@ import {
   type MouseInput,
   type RenderContext,
   Spinner,
+  stripAnsi,
   type Theme,
   translateMouse,
   truncateToWidth,
@@ -23,18 +24,13 @@ import { InputBox } from "../input-box.ts"
 import { type Keybindings, type KeySpec, keyLabel } from "../keybindings.ts"
 import type { PanelTabHit, SidePanels } from "../panel-layout.ts"
 import { badgeSymbol, spinnerFrameAt } from "../status-badge.ts"
-import {
-  permissionModeTone,
-  type StatusEntry,
-  type StatusItemHit,
-  statusLine,
-  statusLineLayout,
-} from "../status-bar.ts"
+import { permissionModeTone, type StatusEntry, type StatusItemHit, statusBorder } from "../status-bar.ts"
 import { type TranscriptView, View } from "../view.ts"
 import { visibleAnimation } from "../view-animation.ts"
 import type { TurnActivity } from "./activity.ts"
 import type { CommandRunner } from "./command-runner.ts"
 import type { DockedView } from "./dock.ts"
+import { fileHint, type HintItems, popupHint, searchHint } from "./list-hints.ts"
 import { createLivePanels } from "./live-panels.ts"
 import {
   type NoticeStrip,
@@ -45,9 +41,6 @@ import {
   renderPendingRows,
   type WhileWorking,
 } from "./outbox.ts"
-
-/** The items of a hint line, most useful ones with the highest priority. */
-type HintItems = Parameters<typeof fitHint>[0]
 
 /** The input box, its hint and list, the status, live panels and pending messages under the transcript. */
 export interface BottomArea {
@@ -109,7 +102,6 @@ export interface BottomAreaDeps {
   ) => { line: string; hits: { x: number; width: number; target: unknown }[] } | undefined
   onConversationTab?: (target: unknown) => boolean
   onQueuedAction?: (action: PendingRowAction) => boolean
-  onToggleEnterMode?: () => void
   onCycleMode?: () => void
   onOpenModel?: () => void
   conversationFocused?: () => boolean
@@ -134,11 +126,18 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     | undefined => {
     if (!editor.focused) return undefined
     if (search.active)
-      return { lines: (w, ctx, maxRows) => (maxRows > 0 ? search.render(w, ctx) : []), hint: searchHint }
+      return {
+        lines: (w, ctx, maxRows) => (maxRows > 0 ? search.render(w, ctx) : []),
+        hint: () => searchHint(keys),
+      }
     const popup = popups.find((p) => p.visible)
-    if (popup) return { lines: (w, ctx, maxRows) => popup.render(w, ctx, maxRows), hint: popupHint }
+    if (popup)
+      return { lines: (w, ctx, maxRows) => popup.render(w, ctx, maxRows), hint: () => popupHint(keys, popup) }
     if (filePicker.visible)
-      return { lines: (w, ctx, maxRows) => filePicker.render(w, ctx, maxRows), hint: fileHint }
+      return {
+        lines: (w, ctx, maxRows) => filePicker.render(w, ctx, maxRows),
+        hint: () => fileHint(keys, filePicker.open),
+      }
     return undefined
   }
   /** A redraw a working badge or live panel segment asked for, so animations turn while idle. */
@@ -173,8 +172,9 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   const newlineKey = keys.label("newline", reaches)
   const queueKey = keys.label("queue")
   /**
-   * Extension status items and the right-aligned model/effort/mode label. Header facts
-   * and the running turn's rate stay out of the border, so each is shown only once.
+   * Extension status items and the right-aligned model/effort/mode label, drawn into the
+   * composer's (or the open dialog's) bottom border. Header facts and the running turn's rate
+   * stay out of it, so each is shown only once.
    */
   const statusItems = (): StatusEntry[] => {
     // Root model and permission decorations must not masquerade as the owned runtime.
@@ -192,20 +192,8 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     const mode = agent.permissions.mode
     const fastRequested = agent.fastMode
     const fastApplied = agent.fastModeApplied
-    const working = deps.activity().working
-    const enterMode = currentEnterDoes()
+    // What Enter does while working is in the key hint ("enter steer"), not the border too.
     return [
-      ...(working
-        ? [
-            {
-              id: "enter-mode",
-              align: "left" as const,
-              tone: enterMode === "steer" ? ("accent" as const) : ("muted" as const),
-              priority: 90,
-              text: `[ Enter: ${enterMode} ]`,
-            },
-          ]
-        : []),
       ...items.filter((i) => i.id !== "model").map(statusText),
       {
         id: "model",
@@ -268,7 +256,11 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   let listRows = 0
   let listRoom = Number.POSITIVE_INFINITY
   let showHint = true
+  /** Whether the activity or command row is on screen to say what the interrupt key does. */
+  let stopRowShown = true
   let bottomBudget = Number.POSITIVE_INFINITY
+  /** Whether a row stays under the dialog this frame; layoutBottom drops it when rows are short. */
+  let dialogTail = true
   let interactiveStart = 0
   let pendingStart = 0
   let pendingNoticeCount = 0
@@ -278,11 +270,17 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   let hasConversationBar = false
   let statusBarHits: (StatusItemHit & { y: number })[] = []
   let panelTabScreenHits: (PanelTabHit & { y: number })[] = []
-  let pointerTop = 0
+  /** Screen rows of the conversation bar (when shown) and of the composer's or dialog's top. */
+  let barTop = 0
+  let boxTop = 0
   let pointerWidth = 0
   let pointerVisible = false
-  let dialogInset = 0
   let listInset = 0
+  const headerRows = () => (hasConversationBar ? 1 : 0)
+  /** Screen row of the list's first row (its blank padding included), above the composer. */
+  let listTop = 0
+  /** Blank rows the list keeps above its items, so it stays against the box. */
+  let listPad = 0
   let overlayListTop = 0
   let overlayListHeight = 0
   let overlayListWidth = 0
@@ -302,14 +300,19 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
   let activityRows: string[] = []
   let dockRoom = 0
   const dock = new View((width, ctx) => deps.renderDock?.(width, ctx, dockRoom) ?? [])
-  const inputRegion = new View((width, ctx) => {
-    const allDialogs = deps.dialogs()
-    const dialog = allDialogs[0]
+  // The conversation switcher bar (or indicator) heads the interactive region: above the open
+  // list, so the list stays against the composer's top border, and above a dialog.
+  const headerView = new View((width, ctx) => {
     const bar = deps.conversationBar?.(width, ctx)
     const fallbackIndicator = bar ? undefined : deps.conversationIndicator?.(width)
     const headerRow = bar ? bar.line : fallbackIndicator ? ctx.theme.accent(fallbackIndicator) : undefined
     hasConversationBar = headerRow !== undefined
     conversationBarHits = bar?.hits ?? []
+    return headerRow !== undefined ? [headerRow] : []
+  })
+  const inputRegion = new View((width, ctx) => {
+    const allDialogs = deps.dialogs()
+    const dialog = allDialogs[0]
     if (!dialog) {
       inputBox.accentFocus = deps.focusHint?.(ctx.theme, width) !== undefined
       // While Ctrl+R search is active, keep the terminal cursor in HistorySearch instead of the preview box.
@@ -317,25 +320,25 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       if (search.active && prevFocused) editor.focused = false
       const boxRows = inputBox.render(width, ctx)
       if (search.active && prevFocused) editor.focused = true
-      const rows = [...(headerRow !== undefined ? [headerRow] : []), ...boxRows]
-      composerRows = rows.length
-      return rows
+      composerRows = boxRows.length
+      return boxRows
     }
     dialog.queueRemaining = Math.max(0, allDialogs.length - 1)
-    const lines = dialog.render(width, ctx)
-    dialogInset = headerRow !== undefined ? 1 : 0
+    // The dialog has the composer's place, so the status rides in its bottom border, in the
+    // dialog's own border colour (amber for an approval).
+    dialog.bottomEdge = (w, c, border) =>
+      statusBorder(statusItems(), w, { ...c, theme: { ...c.theme, border } })
+    // The dialog's full-width bottom border must not end in the screen's last cell, which a
+    // terminal leaves undrawn: a row stays under it (the pointer hint, or blank), and where the
+    // rows are too short for that, the dialog keeps the last column free instead.
+    const tail = dialogTail && bottomBudget > 3
+    const lines = dialog.render(tail ? width : Math.max(1, width - 1), ctx)
     dialogRows = lines.length
-    // Status is optional: leave three rows for title, selection and footer first.
     const note = deps.hintNote()
     const pointerHint = note && Date.now() < note.until && note.text.startsWith("Clicks go to Amira here:")
     return [
-      ...(headerRow !== undefined ? [headerRow] : []),
       ...lines,
-      ...(bottomBudget > 3
-        ? pointerHint
-          ? [ctx.theme.muted(truncateToWidth(note.text, width))]
-          : statusLine(statusItems(), width, ctx)
-        : []),
+      ...(tail ? [pointerHint ? ctx.theme.muted(truncateToWidth(note.text, width)) : ""] : []),
     ]
   })
   const pendingView = new View((width, ctx) => {
@@ -359,6 +362,22 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     )
     pendingRawHits = rendered.hits
     return [...notices, ...rendered.rows]
+  })
+  // The command or skill list, file list or history search opens against the input box's top
+  // border, so the box stays where it is while the list changes with each key. Full screen, the
+  // bottom area is drawn up from the screen's last row: the list keeps the most rows it had since
+  // it opened (blank ones above it), so it stays attached to the box and the transcript above
+  // does not jump as it gets shorter.
+  const listView = new View((width, ctx) => {
+    const list = deps.dialogs()[0] ? undefined : inputList()
+    if (!list) {
+      listRows = 0
+      return []
+    }
+    const rows = listLines(list, width, ctx, listRoom)
+    listRows = Math.min(listRoom, Math.max(listRows, rows.length))
+    listPad = Math.max(0, listRows - rows.length)
+    return [...Array<string>(listPad).fill(""), ...rows]
   })
   const bottom = [
     // Live panels (e.g. a todo list): extensions supply the lines, for the session shown now.
@@ -412,34 +431,24 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     }),
     // A live dock is immediately above the input; selectable content can take keyboard focus.
     dock,
-    // Both composer and dialog keep their borders intact, with shared-edge status below.
+    headerView,
+    listView,
+    // Both composer and dialog keep their borders intact, with the status in the bottom border.
     inputRegion,
-    // The command or skill list, file list or history search opens below the input box, in place of
-    // the hint, so the box stays where it is while the list changes with each key. Full screen,
-    // the bottom area is drawn up from the screen's last row: the list keeps the most rows it had
-    // since it opened (blank ones below it), so the box does not jump as it gets shorter.
+    // The open list's keys, below the input box in place of the key hint.
     new View((width, ctx) => {
       const list = deps.dialogs()[0] ? undefined : inputList()
-      if (!list) {
-        listRows = 0
-        return []
-      }
-      const rows = listLines(list, width, ctx, listRoom)
-      listRows = Math.min(listRoom, Math.max(listRows, rows.length))
-      while (rows.length < listRows) rows.push("")
+      if (!list) return []
       const note = deps.hintNote()
       const pointerHint =
         note && Date.now() < note.until && note.text.startsWith("Clicks go to Amira here:")
           ? ctx.theme.muted(truncateToWidth(note.text, Math.max(1, width - 2)))
           : undefined
-      return [
-        ...rows,
-        ...(showHint
-          ? [
-              `  ${pointerHint ?? deps.focusHint?.(ctx.theme, Math.max(1, width - 2)) ?? styleHint(fitHint(list.hint(), Math.max(1, width - 2)), ctx.theme)}`,
-            ]
-          : []),
-      ]
+      return showHint
+        ? [
+            `  ${pointerHint ?? deps.focusHint?.(ctx.theme, Math.max(1, width - 2)) ?? styleHint(fitHint(list.hint(), Math.max(1, width - 2)), ctx.theme)}`,
+          ]
+        : []
     }),
     // The key hint, or a note in its place. A find bar or block selection (full screen) shows
     // its own keys above the transcript: the row stays, blank, so the layout does not jump.
@@ -477,7 +486,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       const rows = bottom.flatMap((c) => {
         const lines = c.render(width, ctx)
         if (c === pendingView) pendingStart = total
-        if (c === inputRegion) interactiveStart = total
+        if (c === headerView) interactiveStart = total
         total += lines.length
         if (passedDock) afterDock += lines.length
         if (c === dock) passedDock = true
@@ -491,7 +500,9 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     dockRoom = 0
     listRoom = Number.POSITIVE_INFINITY
     bottomBudget = budget
+    dialogTail = true
     showHint = budget >= (inputList() ? 3 : 2)
+    stopRowShown = true
     inputBox.maxRows = Number.POSITIVE_INFINITY
     const dialog = deps.dialogs()[0]
     if (dialog) dialog.maxRows = Math.max(1, budget)
@@ -513,6 +524,11 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       rest = draw()
     }
     if (dialog && rest.length > budget) {
+      // The row under the dialog gives way before the dialog's own rows.
+      dialogTail = false
+      rest = draw()
+    }
+    if (dialog && rest.length > budget) {
       // Title, selection and footer take precedence over optional rows above the dialog.
       dialog.maxRows = Math.max(1, Math.min(3, budget), budget - (rest.length - dialogRows))
       rest = draw()
@@ -520,15 +536,15 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     if (!dialog && inputList() && rest.length > budget) {
       // Keep a framed editor, one selected option and its hint before optional chrome.
       const prefix = Math.min(interactiveStart, Math.max(0, budget - 6))
-      inputBox.maxRows = Math.max(1, budget - prefix - (showHint ? 1 : 0) - 1)
+      inputBox.maxRows = Math.max(1, budget - prefix - headerRows() - (showHint ? 1 : 0) - 1)
       rest = draw()
-      listRoom = Math.max(0, budget - prefix - composerRows - (showHint ? 1 : 0))
+      listRoom = Math.max(0, budget - prefix - headerRows() - composerRows - (showHint ? 1 : 0))
       listRows = Math.min(listRows, listRoom)
       rest = draw()
     }
     if (!dialog && !inputList() && rest.length > budget) {
       // Reserve the footer and all other bottom rows before sizing editor text.
-      inputBox.maxRows = Math.max(1, budget - (rest.length - composerRows))
+      inputBox.maxRows = Math.max(1, budget - (rest.length - headerRows() - composerRows))
       rest = draw()
     }
     if (deps.dock?.()) {
@@ -538,16 +554,34 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     }
     // Only optional rows above the interactive region may be clipped. Never choose
     // editor/options/hints by tail slicing the whole bottom area; strictly obey budget.
-    const essential = rest.slice(interactiveStart)
-    const prefixRoom = Math.max(0, budget - essential.length)
-    const prefixSliceStart = Math.max(0, interactiveStart - prefixRoom)
-    const visible =
-      budget > 0
-        ? essential.length > budget
-          ? essential.slice(0, budget)
-          : [...rest.slice(prefixSliceStart, interactiveStart), ...essential]
-        : []
-    pointerTop = ctx.rows - (rest.length - interactiveStart)
+    // An open list sits above the box: when even the essentials overflow, its top gives way
+    // before the box and the hint under it.
+    const listOpen = !dialog && listRows > 0
+    const clip = (all: string[]) => {
+      const essential = all.slice(interactiveStart)
+      const prefixRoom = Math.max(0, budget - essential.length)
+      const prefixSliceStart = Math.max(0, interactiveStart - prefixRoom)
+      const visible =
+        budget > 0
+          ? essential.length > budget
+            ? listOpen
+              ? essential.slice(essential.length - budget)
+              : essential.slice(0, budget)
+            : [...all.slice(prefixSliceStart, interactiveStart), ...essential]
+          : []
+      return { essential, prefixSliceStart, visible }
+    }
+    let { essential, prefixSliceStart, visible } = clip(rest)
+    // The key hint left the interrupt key to the activity or command row; when that row was
+    // clipped above the box, or narrowed past its "esc stop", the hint names it after all.
+    if ((activityRows.length > 0 || commandRows.length > 0) && !stopKeyShown(visible)) {
+      stopRowShown = false
+      rest = draw()
+      ;({ essential, prefixSliceStart, visible } = clip(rest))
+    }
+    barTop = ctx.rows - (rest.length - interactiveStart)
+    listTop = barTop + headerRows()
+    boxTop = listTop + (listOpen ? listRows : 0)
     pointerWidth = width
     pointerVisible = budget > 0
     listInset = inputBox.framed(width) ? 2 : 0
@@ -568,12 +602,8 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     }
     statusBarHits = []
     if (budget > 0 && !dialog && !deps.conversationFocused?.() && width >= 8 && inputBox.maxRows >= 2) {
-      const statusY = pointerTop + composerRows - 1
-      const { hits } = statusLineLayout(statusItems(), width, ctx)
-      for (const hit of hits) {
-        if (hit.id === "enter-mode" || hit.id === "mode" || hit.id === "model") {
-          statusBarHits.push({ ...hit, y: statusY })
-        }
+      for (const hit of inputBox.statusHits) {
+        if (hit.id === "mode" || hit.id === "model") statusBarHits.push({ ...hit, y: boxTop + hit.row })
       }
     }
     deps.activityVisible?.(budget > 0 && activityRows.some((row) => visible.includes(row)), ctx)
@@ -584,6 +614,16 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
           panelCommandRows.some((row) => visible.includes(row))),
     )
     return visible
+  }
+
+  /** Whether a visible activity or command row still says what the interrupt key does. */
+  function stopKeyShown(visible: string[]): boolean {
+    const label = deps.dock?.()
+      ? `${keyLabel({ name: "escape" })} close dock`
+      : `${keys.label("interrupt") ?? keyLabel({ name: "escape" })} stop`
+    return [...activityRows, ...commandRows].some(
+      (row) => visible.includes(row) && stripAnsi(row).includes(label),
+    )
   }
 
   /**
@@ -605,59 +645,25 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       ]
     const cancellable = deps.commandActivity().hasCancellable() && !deps.activity().compacting
     const waiting = deps.queued().length > 0 || deps.steering().length > 0
-    const stop = cancellable ? "cancel command" : waiting ? "send queued" : "stop"
+    // The activity (or command) row already says "esc stop" / "esc close dock": the hint names
+    // the interrupt key only when it does something else (sends the queue) or no row says it.
+    const rowSaysStop = stopRowShown && (activityRows.length > 0 || commandRows.length > 0)
+    const stop = waiting && !cancellable ? "send queued" : cancellable ? "cancel command" : "stop"
+    const interrupt = deps.dock?.()
+      ? !rowSaysStop && item(keyLabel({ name: "escape" }), "close dock", 9)
+      : (working || cancellable || deps.activity().compacting) &&
+        (stop === "send queued" || !rowSaysStop) &&
+        item(interruptKey, stop, 9)
+    // Most important first, priorities falling left to right, so a narrow line drops its tail.
     return [
-      item(keys.label("permissions.mode"), "mode", 5),
-      deps.dock?.()
-        ? item(keyLabel({ name: "escape" }), "close dock", 6)
-        : (working || cancellable || deps.activity().compacting) && item(interruptKey, stop, 6),
+      interrupt,
+      (working || cancellable) && item(keys.label("submit"), working ? currentEnterDoes() : "send", 8),
+      working && item(queueKey, otherWay(currentEnterDoes()), 7),
+      item(keys.label("permissions.mode"), "mode", 6),
       item(keys.label("tool-output"), "detail", 5),
-      item(keys.label("help"), "keys", 5),
-      !editor.isEmpty && item(newlineKey, "newline", 1),
-      (working || cancellable) && item(keys.label("submit"), working ? currentEnterDoes() : "send", 4),
-      working && item(queueKey, otherWay(currentEnterDoes()), 3),
+      item(keys.label("help"), "keys", 3),
       working && deps.canRewind() && item(interruptKey && `${interruptKey} ${interruptKey}`, "rewind", 2),
-    ]
-  }
-
-  function searchHint(): HintItems {
-    const accept = keys.label("search.accept")
-    const older = keys.label("search.older")
-    const newer = keys.label("search.newer")
-    const cancel = keys.label("search.cancel")
-    return [
-      accept && { text: `${accept} accept`, priority: 5 },
-      older && { text: `${older} older`, priority: 3 },
-      newer && { text: `${newer} newer`, priority: 2 },
-      cancel && { text: `${cancel} cancel`, priority: 4 },
-    ]
-  }
-
-  /** The file list takes the command popup's keys; Tab and Enter both insert. */
-  function fileHint(): HintItems {
-    const insert = [keys.label("popup.complete"), keys.label("popup.accept")].filter(Boolean).join("/")
-    const close = keys.label("popup.close")
-    // Nothing to choose yet (the project is still listed, or the query still searched).
-    if (!filePicker.open) return [close && { text: `${close} close`, priority: 4 }]
-    return [
-      insert && { text: `${insert} insert`, priority: 5 },
-      close && { text: `${close} close`, priority: 4 },
-    ]
-  }
-
-  function popupHint(): HintItems {
-    const complete = keys.label("popup.complete")
-    const accept = keys.label("popup.accept")
-    const close = keys.label("popup.close")
-    const move = keys.pairLabel("popup.up", "popup.down")
-    const popup = popups.find((p) => p.visible)
-    // A usage line or "no command matches": nothing to pick or complete.
-    if (!popup?.hasCandidates) return [close && { text: `${close} close`, priority: 4 }]
-    return [
-      !popup.canAccept && move && { text: `${move} select`, priority: 5 },
-      complete && { text: `${complete} complete`, priority: 2 },
-      popup.canAccept && accept && { text: `${accept} run`, priority: 5 },
-      close && { text: `${close} close`, priority: 4 },
+      !editor.isEmpty && item(newlineKey, "newline", 1),
     ]
   }
 
@@ -674,7 +680,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
           if (tabHit && live.selectTab(tabHit.id)) return true
         }
         // 1. Clickable conversation switcher bar (above composer / dialog).
-        if (hasConversationBar && event.y === pointerTop && deps.onConversationTab) {
+        if (hasConversationBar && event.y === barTop && deps.onConversationTab) {
           const hit = conversationBarHits.find((h) => event.x >= h.x && event.x < h.x + h.width)
           if (hit) return deps.onConversationTab(hit.target)
         }
@@ -685,15 +691,11 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
           )
           if (hit) return deps.onQueuedAction(hit.action)
         }
-        // 3. Clickable composer status bar items ([ Enter: steer/queue ], permission mode, model picker).
+        // 3. Clickable status items in the composer's bottom border (permission mode, model picker).
         const statusHit = statusBarHits.find(
           (h) => event.y === h.y && event.x >= h.x && event.x < h.x + h.width,
         )
         if (statusHit) {
-          if (statusHit.id === "enter-mode" && deps.onToggleEnterMode) {
-            deps.onToggleEnterMode()
-            return true
-          }
           if (statusHit.id === "mode" && deps.onCycleMode) {
             deps.onCycleMode()
             return true
@@ -706,7 +708,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       }
       const dialog = deps.dialogs()[0]
       if (dialog) {
-        const top = pointerTop + dialogInset
+        const top = boxTop
         if (
           event.action === "wheel" &&
           (event.x < 0 || event.x >= pointerWidth || event.y < top || event.y >= top + dialogRows)
@@ -721,12 +723,11 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
           event.button === "left" &&
           editor.focused &&
           !search.active &&
-          event.y >= pointerTop &&
-          event.y < pointerTop + composerRows
+          event.y >= boxTop &&
+          event.y < boxTop + composerRows
         ) {
           const framed = inputBox.framed(pointerWidth)
-          const indicatorRows = hasConversationBar ? 1 : 0
-          const textTop = pointerTop + indicatorRows + (framed ? 1 : 0)
+          const textTop = boxTop + (framed ? 1 : 0)
           const textLeft = framed ? 2 : 0
           const row = event.y - textTop
           const col = event.x - textLeft
@@ -738,12 +739,12 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
         }
         return false
       }
-      const top = pointerTop + composerRows
-      const inside =
-        event.x >= listInset && event.x < pointerWidth && event.y >= top && event.y < top + listRows
+      const top = listTop + listPad
+      const bottom = listTop + listRows
+      const inside = event.x >= listInset && event.x < pointerWidth && event.y >= top && event.y < bottom
       if (event.action !== "wheel" || inside) completion(translateMouse(event, listInset, top))
       // An open picker owns clicks, including outside clicks; wheel elsewhere still scrolls the transcript.
-      return event.action !== "wheel" || (event.y >= top && event.y < top + listRows)
+      return event.action !== "wheel" || (event.y >= top && event.y < bottom)
     },
     sidePanels(width, ctx) {
       const side = live.side(width, ctx)
@@ -764,19 +765,19 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
         completion(translateMouse(event, overlayListInset, overlayListTop))
       return inside
     },
-    searchHint: (theme, width) => (search.active ? theme.muted(fitHint(searchHint(), width)) : undefined),
+    searchHint: (theme, width) => (search.active ? theme.muted(fitHint(searchHint(keys), width)) : undefined),
     overlayInput(width, ctx, budget) {
       const list = inputList()
       inputBox.accentFocus = true
       inputBox.maxRows = Math.max(1, budget - (list ? 1 : 0))
       const rows = inputBox.render(width, ctx)
-      overlayListTop = rows.length
       overlayListWidth = width
       overlayListInset = inputBox.framed(width) ? 2 : 0
+      // As under the transcript, the list opens against the box's top border.
       const choices = list ? listLines(list, width, ctx, Math.max(0, budget - rows.length)) : []
+      overlayListTop = 0
       overlayListHeight = choices.length
-      rows.push(...choices)
-      return rows
+      return [...choices, ...rows]
     },
     get panelsShown() {
       return panelsShown

@@ -334,8 +334,7 @@ test("the conversation is drawn on the alternate screen and printed to the norma
   expect(clockRows[1]).toBe(`${toolHead}${" ".repeat(58 - visibleWidth(toolHead) - clockCells)}${clock}`)
   expect(screen.lines[0]).toMatch(/^ {2}\/work\/proj +0 \/ 128K$/)
   expect(screen.lines[1]).toBe("")
-  expect(screen.lines.at(-3)).toBe(`╰${"─".repeat(58)}╯`)
-  expect(screen.lines.at(-2)).toBe(`${" ".repeat(51)}m1 · auto`)
+  expect(screen.lines.at(-2)).toBe(`╰${"─".repeat(46)} m1 · auto ─╯`)
   expect(screen.lines.at(-1)).toBe("  shift+tab mode  ·  ctrl+o detail  ·  ? keys")
   terminal.send("\x03")
   expect(await exited).toBe(0)
@@ -475,7 +474,7 @@ test("parallel tool calls keep their places in call order and finish in place", 
   )
   // The activity line stays while tools run: its spinner, the tool still running and the time.
   await waitFor(
-    () => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 1 tool running… \d+(?:\.\d+)?s +[^\n]*esc stop$/m.test(view()),
+    () => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 1 tool running… +\d+(?:\.\d+)?s +[^\n]*esc stop$/m.test(view()),
     "activity",
   )
   expect(view()).toContain("esc stop")
@@ -1706,30 +1705,21 @@ test("a resize fits the image again: fewer rows on a lower screen", async () => 
   await shows("bottom")
   await idle()
   await waitFor(() => imageRows(screen).length === 6, "the image")
-  // The separate status row clips one more of the four fitted image rows.
+  // With the status in the composer's border, two of the four fitted image rows show.
   resize(60, 12)
   await waitFor(() => screen.images.at(-1)!.cols === 3, "the resized image")
-  expect(screen.images.at(-1)).toMatchObject({ rows: 1, cols: 3, screenRow: PANE_TOP + 1 })
+  expect(screen.images.at(-1)).toMatchObject({ rows: 2, cols: 3, screenRow: PANE_TOP + 1 })
   expect(imageRows(screen)).toEqual(expectedImageRows(screen, 4))
   // Constant-height scrolling reveals one image row per step below the compact overlay.
   terminal.send(SHIFT_UP)
-  await waitFor(() => screen.images.at(-1)!.rows === 2, "the image at 2 rows")
-  expect(screen.images.at(-1)).toMatchObject({ rows: 2, cols: 3, screenRow: PANE_TOP + 1 })
-  // Both text neighbors are clipped now, so assert the uncovered image cells directly.
-  expect(imageRows(screen)).toEqual(Array.from({ length: 2 }, (_, row) => PANE_TOP + 1 + row))
-  terminal.send(SHIFT_UP)
   await waitFor(() => screen.images.at(-1)!.rows === 3, "the image at 3 rows")
   expect(screen.images.at(-1)).toMatchObject({ rows: 3, cols: 3, screenRow: PANE_TOP + 1 })
-  // Both text neighbors are clipped in this compact frame; assert the uncovered cells directly.
+  // Both text neighbors are clipped now, so assert the uncovered image cells directly.
   expect(imageRows(screen)).toEqual(Array.from({ length: 3 }, (_, row) => PANE_TOP + 1 + row))
   terminal.send(SHIFT_UP)
-  await shows("3 rows below")
-  await Bun.sleep(30)
-  // The fitted image still has four rows, but only three fit below the compact overlay
-  // and above the scroll note now that the composer status consumes its own row.
-  expect(screen.images.at(-1)).toMatchObject({ rows: 3, cols: 3, screenRow: PANE_TOP + 1 })
-  expect(imageRows(screen)).toHaveLength(3)
-  expect(imageRows(screen)).toEqual(Array.from({ length: 3 }, (_, row) => PANE_TOP + 1 + row))
+  await waitFor(() => screen.images.at(-1)!.rows === 4, "the image at 4 rows")
+  expect(screen.images.at(-1)).toMatchObject({ rows: 4, cols: 3, screenRow: PANE_TOP + 1 })
+  expect(imageRows(screen)).toEqual(Array.from({ length: 4 }, (_, row) => PANE_TOP + 1 + row))
   // Back to the first size: the size drawn before is still there, drawn again at once.
   const drawn = screen.images.length
   resize(60, 24)

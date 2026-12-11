@@ -91,14 +91,13 @@ test("as a line of its own, left items from the left edge and right ones against
   }
 })
 
-test("the input box keeps its bottom edge intact and puts status and hidden counts below it", () => {
+test("the input box carries the status and hidden counts in its bottom border", () => {
   const editor = new Editor({ prompt: "› " })
   const box = new InputBox(editor, () => items.slice(0, 2))
   expect(box.render(50, plain).map(stripAnsi)).toEqual([
     `╭${"─".repeat(48)}╮`,
     `│ ›${" ".repeat(46)}│`,
-    `╰${"─".repeat(48)}╯`,
-    `  deepseek-flash${" ".repeat(14)}ctx 29.4k/128k (23%)`,
+    `╰ deepseek-flash ${"─".repeat(9)} ctx 29.4k/128k (23%) ─╯`,
   ])
   editor.setText(Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n"))
   for (let i = 0; i < 12; i++) editor.handleInput(key("up"))
@@ -106,17 +105,56 @@ test("the input box keeps its bottom edge intact and puts status and hidden coun
   const bottom = rows.at(-1)!
   expect(visibleWidth(bottom)).toBe(50)
   // The count of hidden rows stays; the status gives way around it.
-  expect(bottom).toMatch(/ ↓ \d+ rows$/)
-  expect(bottom.startsWith("  deepseek-flash")).toBe(true)
-  expect(stripAnsi(rows.at(-2)!)).toBe(`╰${"─".repeat(48)}╯`)
+  expect(bottom).toMatch(/ ↓ \d+ rows ─╯$/)
+  expect(bottom.startsWith("╰ deepseek-flash")).toBe(true)
   // Narrower, the hidden rows' count outlasts every status item.
-  const narrowRows = box.render(16, { ...plain, rows: 9 }).map(stripAnsi)
-  const narrow = narrowRows.at(-1)!
-  expect(narrow).toMatch(/^ +↓ \d+ rows$/)
-  expect(narrowRows.at(-2)).toBe(`╰${"─".repeat(14)}╯`)
+  const narrow = box
+    .render(16, { ...plain, rows: 9 })
+    .map(stripAnsi)
+    .at(-1)!
+  expect(narrow).toMatch(/^╰─+ ↓ \d+ rows ─╯$/)
   expect(visibleWidth(narrow)).toBe(16)
   // Too narrow for a border, the box is bare and so is the status.
   expect(box.render(7, plain).some((r) => r.includes("deepseek"))).toBe(false)
+})
+
+test("unframed (too few rows for edges), the status takes a row under the bare editor", () => {
+  const editor = new Editor({ prompt: "› " })
+  const box = new InputBox(editor, () => items.slice(0, 1))
+  box.maxRows = 3
+  expect(box.render(40, plain).map(stripAnsi)).toEqual(["› ", "  deepseek-flash"])
+  expect(box.statusHits).toEqual([{ id: "model", x: 2, width: 14, row: 1 }])
+})
+
+/** The composer's own items, as the bottom area hands them: agents, then model and mode. */
+const composerItems = [
+  entry("tasks", "⠹ 1 agent", 5, "right", "accent"),
+  entry("model", "main", 40, "right", "accent"),
+  entry("mode", "auto", 41, "right", "warning"),
+]
+
+test("model · mode sit against the right corner of the bottom border at 160, 100 and 64 columns", () => {
+  const editor = new Editor({ prompt: "› " })
+  const box = new InputBox(editor, () => composerItems)
+  for (const width of [160, 100, 64]) {
+    const rows = box.render(width, plain).map(stripAnsi)
+    expect(rows).toHaveLength(3)
+    const bottom = rows.at(-1)!
+    expect(visibleWidth(bottom)).toBe(width)
+    expect(bottom).toBe(`╰${"─".repeat(width - 28)} ⠹ 1 agent · main · auto ─╯`)
+    // Each item's hit span lands on its text in the border row.
+    for (const hit of box.statusHits) {
+      expect(hit.row).toBe(2)
+      const text = composerItems.find((i) => i.id === hit.id)!.text
+      expect(
+        Array.from(bottom)
+          .slice(hit.x, hit.x + hit.width)
+          .join(""),
+      ).toBe(text)
+    }
+  }
+  // Narrow, the agent count goes before model and mode.
+  expect(box.render(24, plain).map(stripAnsi).at(-1)).toBe(`╰${"─".repeat(8)} main · auto ─╯`)
 })
 
 test("wide characters and emoji are measured by their cells", () => {

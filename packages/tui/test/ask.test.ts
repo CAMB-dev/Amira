@@ -147,13 +147,14 @@ async function setup(steps: MockStep[], o: Options) {
   /** Semantic rows of the open rounded frame; raw geometry is covered by layout-grid.test. */
   const dialog = () => {
     const lines = screen.lines
-    const end = lines.findLastIndex((line) => /^╰─+╯$/.test(line.trimStart()))
+    // The bottom edge carries the status (model · mode) the composer had.
+    const end = lines.findLastIndex((line) => /^╰─.*─╯$/.test(line.trimStart()))
     if (end === -1) return []
     const start = lines.findLastIndex((line, i) => i < end && /^╭(?: |─ )/.test(line.trimStart()))
     if (start === -1) return []
     const left = lines[start]!.indexOf("╭")
     // The footer is an interior row; normalize only the intact frame and marker gutter.
-    expect(lines[end]!.slice(left)).toMatch(/^╰─+╯$/)
+    expect(lines[end]!.slice(left)).toMatch(/^╰─+(?: m1 · \w+ ─)?╯$/)
     return lines.slice(start, end).map((line, i) => {
       const row = line.slice(left)
       if (lines[start]!.includes("╭─ ")) {

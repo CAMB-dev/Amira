@@ -7,6 +7,7 @@ exports[`width-100 fullscreen details frames: verb groups and sticky prompt whil
 › Polish the transcript details.                                                        8:09:00 PM
   Keep all output reachable.
 
+  Transcript detail 12.
 
   Transcript detail 13.
 
@@ -28,8 +29,7 @@ exports[`width-100 fullscreen details frames: verb groups and sticky prompt whil
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › Message Amira                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-                                                                                       mock/m1 · ask
+╰────────────────────────────────────────────────────────────────────────────────── mock/m1 · ask ─╯
  shift+tab mode  │  ctrl+o detail  │  ? keys"
 `;
 
@@ -40,6 +40,7 @@ exports[`width-100 fullscreen details frames: verb groups and sticky prompt whil
 › Polish the transcript details.                                                        8:09:00 PM
   Keep all output reachable.
 
+  Transcript detail 11.
 
   Transcript detail 12.
 
@@ -61,7 +62,6 @@ exports[`width-100 fullscreen details frames: verb groups and sticky prompt whil
   ↓ 2 rows below · ctrl+end follows
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › Message Amira                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-                                                                                       mock/m1 · ask
+╰────────────────────────────────────────────────────────────────────────────────── mock/m1 · ask ─╯
  shift+tab mode  │  ctrl+o detail  │  ? keys"
 `;

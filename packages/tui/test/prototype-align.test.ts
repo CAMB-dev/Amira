@@ -155,7 +155,6 @@ test(
           {
             label: "responding",
             spinner: "⠋",
-            stepMs: 4100,
             turnMs: 80000,
             tokens: 12400,
             rate: 186,
@@ -260,8 +259,7 @@ for (const mode of ["fullscreen"] as const) {
       expect(s.live()).not.toContain("999 tok/s")
       const rows = s.live().split("\n")
       const border = rows.findIndex((row) => row.startsWith("╰"))
-      expect(rows[border]).toBe(`╰${"─".repeat(118)}╯`)
-      expect(rows[border + 1]).toBe(`${" ".repeat(111)}m1 · auto`)
+      expect(rows[border]).toBe(`╰${"─".repeat(106)} m1 · auto ─╯`)
     } finally {
       await closeImageApp(s)
     }

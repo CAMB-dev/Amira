@@ -17,6 +17,7 @@ import {
   wrapText,
 } from "@amira/tui-kit"
 import { alwaysLabel, CONFIRM_LABELS } from "./dialog-echo.ts"
+import type { DialogBottomEdge } from "./dialog-frame.ts"
 import {
   buildDialogPages,
   cutEnd,
@@ -126,6 +127,8 @@ export class Dialog implements Component {
   #previewRange: [number, number] | undefined
   /** Other dialogs queued behind this one, set by the host bottom area. */
   queueRemaining = 0
+  /** Draws the frame's bottom edge (the host's status in the dialog's own border colour). */
+  bottomEdge: DialogBottomEdge | undefined
 
   constructor(
     request: DialogRequest,
@@ -405,7 +408,7 @@ export class Dialog implements Component {
             placeholder: this.request.placeholder,
           })
         : this.#renderList(inner, ctx)
-    const { rows, kept } = this.#mouse.frame(title, body, width, ctx, border, this.maxRows)
+    const { rows, kept } = this.#mouse.frame(title, body, width, ctx, border, this.maxRows, this.bottomEdge)
     if (kept.some((row) => this.#animatedRows.has(row))) this.#refreshIntervalMs = Spinner.INTERVAL_MS
     return rows
   }
