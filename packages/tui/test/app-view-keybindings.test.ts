@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { defaultKeys, Keybindings } from "../src/keybindings.ts"
-import { closeImageApp, setup, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, setup, waitFor } from "./app-harness.ts"
 
 for (const mode of ["fullscreen"] as const) {
   test(`${mode}: extension overlays receive configured host keys and keep wheel scrolling`, async () => {
@@ -18,6 +18,7 @@ for (const mode of ["fullscreen"] as const) {
         (api) => {
           api.registerView({
             kind: "key-test",
+            onOpen: claimInput,
             title: () => "Key test",
             follow: false,
             render: () => Array.from({ length: 50 }, (_, i) => ({ kind: "text", text: `row ${i}` })),

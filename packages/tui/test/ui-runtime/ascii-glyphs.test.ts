@@ -281,8 +281,11 @@ test("ASCII view hints cut with three periods and keep their exact width", () =>
     kind: "hint-proof",
     title: () => "Hints",
     ui: () => ({ type: "text", lines: [] }),
+    // The route to the input is hinted only while the view claims it.
+    onOpen: (_data, view) => view.setInput?.({ placeholder: "Reply", submit: () => {} }),
   }
   const viewer = new ExtensionViewer(definition, {})
+  viewer.mount()
   try {
     setGlyphs(ascii.glyphs)
     for (const focused of [false, true]) {

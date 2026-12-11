@@ -128,15 +128,23 @@ test("hidden footer releases its cell even with a page title and waiting banners
 })
 
 test('a focused view with hostKeys "none" hints only the route back to input', () => {
+  const claimed = (mode: ViewDefinition["hostKeys"], legacy: boolean) => {
+    const h = host(mode, legacy)
+    h.control.setInput?.({ placeholder: "Reply", submit: () => {} })
+    return h
+  }
   for (const legacy of [false, true]) {
-    const none = host("none", legacy)
+    const none = claimed("none", legacy)
     expect(none.viewer.focused).toBe(true)
     expect(stripAnsi(none.viewer.focusHint(monoTheme, 100))).toBe("tab → input")
+    // Without a claim the input is hidden: no route to it, and "none" leaves nothing to hint.
+    expect(stripAnsi(host("none", legacy).viewer.focusHint(monoTheme, 100))).toBe("")
     // The other modes keep their host keys in front of the route back.
     for (const mode of ["full", "minimal"] as const) {
-      const hint = stripAnsi(host(mode, legacy).viewer.focusHint(monoTheme, 100))
+      const hint = stripAnsi(claimed(mode, legacy).viewer.focusHint(monoTheme, 100))
       expect(hint).toEndWith("tab → input")
       expect(hint).not.toBe("tab → input")
+      expect(stripAnsi(host(mode, legacy).viewer.focusHint(monoTheme, 100))).not.toContain("input")
     }
   }
 })

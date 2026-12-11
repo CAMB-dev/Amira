@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { UiContext } from "@amira/api"
 import { defaultKeys, parseKeybindings } from "../src/keybindings.ts"
-import { closeImageApp, setup, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, setup, waitFor } from "./app-harness.ts"
 
 const encodings = {
   legacy: "\x1b[17~",
@@ -26,6 +26,7 @@ async function fixture(
       (api) => {
         api.registerView({
           kind: "acceptance-focus",
+          onOpen: claimInput,
           title: () => "Acceptance focus",
           needsTab: options.needsTab,
           ui: (_data, ctx) => {

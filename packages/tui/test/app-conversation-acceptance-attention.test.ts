@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { UiTreeItem } from "@amira/api"
-import { closeImageApp, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, waitFor } from "./app-harness.ts"
 import { focusFixture } from "./conversation-focus-fixture.ts"
 
 const F6 = "\x1b[17~"
@@ -64,6 +64,7 @@ for (const mode of ["fullscreen"] as const) {
           (api) =>
             void api.registerView({
               kind: "attention-pointer",
+              onOpen: claimInput,
               title: () => "Owned pointer view",
               ui: (_data, ctx) => {
                 viewFocused = ctx.focused !== false

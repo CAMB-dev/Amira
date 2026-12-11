@@ -5,6 +5,7 @@ import {
   type FrontendView,
   isSubagentView,
   type ToolDetailLevel,
+  type ViewInput,
 } from "@amira/api"
 import { createUiFormBackend, type UiRequests, type UiResponseAck } from "@amira/host"
 import {
@@ -19,6 +20,7 @@ import {
   type Theme,
   translateMouse,
   truncateToWidth,
+  visibleWidth,
 } from "@amira/tui-kit"
 import { Dialog, type DialogAnswer, dialogEchoLines } from "../dialog.ts"
 import {
@@ -86,6 +88,15 @@ export interface OverlayManagerDeps {
   inputFocused: (focused: boolean) => void
   renderInput: (width: number, ctx: RenderContext, budget: number) => string[]
   handleInputPointer?: (event: MouseInput) => boolean
+  /**
+   * The main status (model, mode) fitted to `width`, for the footer of a full-screen view that
+   * hides the input; empty when there is none.
+   */
+  footerStatus?: (width: number, ctx: RenderContext) => string
+  /** A completion list or history search is open in the input: Esc is theirs. */
+  inputListOpen?: () => boolean
+  /** A full-screen view claimed the input (ViewControl.setInput), changed its claim or released it. */
+  inputClaimChanged?: (claim: ViewInput | undefined, previous: ViewInput | undefined) => void
   commandActivity?: () => Pick<CommandRunner, "animationActive" | "tickAnimation">
 }
 
@@ -108,6 +119,8 @@ export class OverlayManager {
   private readonly settledRequests = new Set<string>()
   private bottomVisible = true
   private commandRowVisible = true
+  /** The claim last reported through inputClaimChanged. */
+  private claim: ViewInput | undefined
   /**
    * Forms (ui.form) waiting to be shown full screen, oldest first; the first one is open while
    * `form` is set. A form waits while an inline dialog or the viewer is up, and inline dialogs
@@ -154,6 +167,31 @@ export class OverlayManager {
 
   get hasFullscreen(): boolean {
     return !!(this.form || this.viewer)
+  }
+
+  /**
+   * What the main input does under the open full-screen view: undefined while no extension view
+   * claims it, the input then hidden (and while no view is open, the conversation's own).
+   */
+  get inputClaim(): ViewInput | undefined {
+    return !this.form && this.viewer instanceof ExtensionViewer ? this.viewer.input : undefined
+  }
+
+  /** Gives the keyboard back to the view that claimed the input. */
+  focusInputView(): void {
+    if (!this.form && this.viewer instanceof ExtensionViewer && this.viewer.input)
+      this.focusView(this.viewer, true)
+  }
+
+  /** Reports a changed claim once; a released one gives the keyboard back to its view. */
+  syncInputClaim(): void {
+    const claim = this.inputClaim
+    if (claim === this.claim) return
+    const previous = this.claim
+    this.claim = claim
+    this.deps.inputClaimChanged?.(claim, previous)
+    if (!claim && !this.form && this.viewer instanceof ExtensionViewer && !this.viewer.focused)
+      this.focusView(this.viewer, true)
   }
 
   /** Waiting forms and in-flight responses count even when no overlay currently owns the screen. */
@@ -244,6 +282,15 @@ export class OverlayManager {
       this.syncAnimation()
       return rows
     }
+    if (this.viewer instanceof ExtensionViewer && !this.viewer.input) {
+      // No claim: the page has the screen, its keys and the main status in the last row.
+      this.inputTop = Math.max(0, ctx.rows - 1)
+      this.inputBottom = this.inputTop
+      const rows = this.viewer.render(width, { ...ctx, rows: this.inputTop })
+      while (rows.length < this.inputTop) rows.push("")
+      this.syncAnimation()
+      return [...rows, this.viewFooter(this.viewer, width, ctx)]
+    }
     if (this.viewer instanceof ExtensionViewer) {
       const budget = Math.max(1, Math.min(Math.floor(ctx.rows / 3), ctx.rows - 2))
       const input = this.deps.renderInput(width, ctx, budget)
@@ -261,6 +308,17 @@ export class OverlayManager {
     const rows = this.viewer?.render(width, ctx) ?? []
     this.syncAnimation()
     return rows
+  }
+
+  /** `  keys ··· model · mode`: the view's hint, with the main status at the right when it fits. */
+  private viewFooter(viewer: ExtensionViewer, width: number, ctx: RenderContext): string {
+    const room = Math.max(1, width - 3)
+    const status = this.deps.footerStatus?.(Math.max(0, Math.min(48, Math.floor(room / 2))), ctx) ?? ""
+    const statusWidth = visibleWidth(status)
+    const hint = viewer.focusHint(ctx.theme, Math.max(1, room - (statusWidth ? statusWidth + 2 : 0)))
+    if (!statusWidth) return `  ${hint}`
+    const gap = Math.max(2, room - visibleWidth(hint) - statusWidth)
+    return `  ${hint}${" ".repeat(gap)}${status}`
   }
 
   waitingChanged(change: EventMap["ui.waiting"]["change"]) {
@@ -341,6 +399,7 @@ export class OverlayManager {
         hyperlinks: this.deps.hyperlinks,
         state: v.state,
         waiting: this.waitingTitles,
+        onInputChange: () => this.syncInputClaim(),
         onClose: () => this.viewer === next && this.closeView(),
         requestRender: () => next.ready && this.deps.view().requestOverlayRender(),
         onError: (error) => this.deps.view().notice("warning", `View ${v.kind}: ${error}`),
@@ -386,6 +445,12 @@ export class OverlayManager {
 
   /** Returns false only when the original event should continue to the composer. */
   private handleViewInput(viewer: ExtensionViewer, e: InputEvent): boolean {
+    // A full-screen view that leaves the input hidden keeps every key: none reaches main.
+    if (viewer === this.viewer && !viewer.input) {
+      if (!viewer.focused) this.focusView(viewer, true)
+      viewer.handleInput(e)
+      return true
+    }
     if (
       !matchesKey(e, "tab", { shift: true }) &&
       (this.deps.keys.is(e, "view.focus") || (!viewer.needsTab && matchesKey(e, "tab", { shift: false })))
@@ -394,7 +459,9 @@ export class OverlayManager {
       return true
     }
     if (!viewer.focused) {
-      if (!this.deps.searchActive() && matchesKey(e, "escape") && this.deps.editorEmpty()) {
+      // A claimed input belongs to its page: Esc always goes back to it, keeping the draft.
+      const claimed = viewer === this.viewer && !this.deps.inputListOpen?.()
+      if (!this.deps.searchActive() && matchesKey(e, "escape") && (claimed || this.deps.editorEmpty())) {
         this.focusView(viewer, true)
         return true
       }
@@ -528,6 +595,7 @@ export class OverlayManager {
       this.forms.splice(0)
       this.form = undefined
       this.viewer = undefined
+      this.syncInputClaim()
       // Remove only visible ownership. Closing a request would discard its editing state.
       if (form || viewer) this.deps.view().closeOverlay()
       if (viewer instanceof ExtensionViewer) this.disposeViewer(viewer)
@@ -571,6 +639,7 @@ export class OverlayManager {
     if (this.viewer !== next) return
     if (next instanceof ExtensionViewer) next.mount()
     if (this.viewer !== next) return
+    this.syncInputClaim()
     this.dock?.hide()
     const pointer = next instanceof ExtensionViewer || ("pointer" in next && next.pointer === true)
     this.deps.view().openOverlay(pointer)
@@ -582,6 +651,7 @@ export class OverlayManager {
     const previous = this.viewer
     if (!previous) return
     this.viewer = undefined
+    this.syncInputClaim()
     this.deps.inputFocused(!this.dock?.viewer.focused)
     this.syncAnimation()
     this.deps.view().closeOverlay()
@@ -626,6 +696,7 @@ export class OverlayManager {
         : new FormView(requests.form(next), options))
     entry.view = form
     this.form = form
+    this.syncInputClaim()
     this.dock?.hide()
     this.syncAnimation()
     this.deps.view().openOverlay()
@@ -642,6 +713,7 @@ export class OverlayManager {
     if (i !== -1) this.forms.splice(i, 1)
     if (this.form !== form) return
     this.form = undefined
+    this.syncInputClaim()
     this.deps.view().closeOverlay()
     this.openNextForm()
     this.waitingChanged("resolved")
@@ -777,11 +849,11 @@ export class OverlayManager {
     if (!this.form && this.viewer instanceof ExtensionViewer) {
       const viewer = this.viewer
       if (e.type === "mouse") {
-        if (this.deps.handleInputPointer?.(translateMouse(e, 0, this.inputTop)))
+        if (viewer.input && this.deps.handleInputPointer?.(translateMouse(e, 0, this.inputTop)))
           this.deps.view().requestOverlayRender()
         if (e.y >= this.inputTop) {
           viewer.handleInput(e) // Outside reports cancel a pending widget press before the composer consumes them.
-          if (e.y < this.inputBottom && e.action === "press" && e.button === "left")
+          if (viewer.input && e.y < this.inputBottom && e.action === "press" && e.button === "left")
             this.focusView(viewer, false)
           return true
         }

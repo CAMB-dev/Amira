@@ -32,6 +32,11 @@ export interface ComposerDeps {
   localCwd?: string
   readWorkspaceImage?: (cwd: string, path: string, signal: AbortSignal) => Promise<EditorImage>
   commandsEnabled?: () => boolean
+  /**
+   * A full-screen view's claim on the input (ViewControl.setInput): its lists and prompt history
+   * stay off unless it opts in.
+   */
+  claim?: () => { history?: boolean; completions?: boolean } | undefined
   /** Returns the current agent itself: clipboard results also check its identity. */
   agent: () => Pick<Agent, "cwd">
   env: Record<string, string | undefined>
@@ -76,6 +81,14 @@ export function createComposer(deps: ComposerDeps): Composer {
   let workspaceRead: AbortController | undefined
   let workspaceRevision = 0
   const localCwd = () => deps.localCwd ?? deps.agent().cwd
+  const completionsOn = () => {
+    const claim = deps.claim?.()
+    return !claim || claim.completions === true
+  }
+  const historyOn = () => {
+    const claim = deps.claim?.()
+    return !claim || claim.history === true
+  }
 
   // Focus changes and draft resets may restore the same agent/text/caret later.
   function cancelWorkspaceImage() {
@@ -179,6 +192,11 @@ export function createComposer(deps: ComposerDeps): Composer {
    */
   const syncCompletions = (): Promise<void> | undefined => {
     const recalled = historyNav.recalling
+    if (!completionsOn()) {
+      for (const popup of popups) popup.update("")
+      filePicker.update("")
+      return undefined
+    }
     const hasImages = editor.getParts().some((p) => typeof p !== "string" && "image" in p)
     const line =
       editor.lineCount === 1 && !recalled && !hasImages && deps.commandsEnabled?.() !== false
@@ -272,7 +290,7 @@ export function createComposer(deps: ComposerDeps): Composer {
     if (action.type === "replace") editor.setText(action.text)
     else if (action.type === "run") {
       cancelWorkspaceImage()
-      history.add([action.line])
+      if (historyOn()) history.add([action.line])
       historyNav.reset()
       editor.clear()
       deps.runPopup(action.line)
@@ -412,10 +430,11 @@ export function createComposer(deps: ComposerDeps): Composer {
         void pasteClipboard()
       } else if (e.type === "paste") {
         pasteText(e.text)
-      } else if (keys.is(e, "history.search")) {
+      } else if (keys.is(e, "history.search") && historyOn()) {
         search.start()
       } else if (
         (keys.is(e, "history.prev") || keys.is(e, "history.next")) &&
+        historyOn() &&
         historyNav.move(keys.is(e, "history.prev") ? -1 : 1)
       ) {
         // The key walked the prompt history.

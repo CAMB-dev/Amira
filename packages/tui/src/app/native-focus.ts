@@ -46,6 +46,8 @@ export function createNativeFocus(deps: {
   keys: Keybindings
   showNote: (text: string) => void
   quitting: () => boolean
+  /** Puts the main draft back before a switch saves it, while a view has claimed the input. */
+  releaseInput?: () => void
 }) {
   const { overlays, composer } = deps
   const focus = new ConversationFocus({
@@ -70,6 +72,7 @@ export function createNativeFocus(deps: {
     detachOverlays: () => overlays.detachConversation(),
     returnKey: () => deps.keys.label("view.focus") ?? "F6",
     prepareOutgoing: () => {
+      deps.releaseInput?.()
       discardPendingPaste(deps.host.terminal)
       composer.search.cancel()
     },

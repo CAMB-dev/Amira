@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { ViewDefinition } from "@amira/api"
-import { closeImageApp, setup, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, setup, waitFor } from "./app-harness.ts"
 
 for (const mode of ["fullscreen"] as const) {
   for (const widgets of [false, true]) {
@@ -11,6 +11,7 @@ for (const mode of ["fullscreen"] as const) {
       let requestRender = () => {}
       const definition: ViewDefinition = {
         kind: "merge-focus-clock",
+        onOpen: claimInput,
         title: () => "Merge focus clock",
         keys: [{ key: "m", label: "action", run: () => {} }],
         ...(widgets

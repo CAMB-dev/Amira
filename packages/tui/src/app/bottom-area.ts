@@ -24,7 +24,13 @@ import { InputBox } from "../input-box.ts"
 import { type Keybindings, type KeySpec, keyLabel } from "../keybindings.ts"
 import type { PanelTabHit, SidePanels } from "../panel-layout.ts"
 import { badgeSymbol, spinnerFrameAt } from "../status-badge.ts"
-import { permissionModeTone, type StatusEntry, type StatusItemHit, statusBorder } from "../status-bar.ts"
+import {
+  permissionModeTone,
+  type StatusEntry,
+  type StatusItemHit,
+  statusBorder,
+  statusLineLayout,
+} from "../status-bar.ts"
 import { type TranscriptView, View } from "../view.ts"
 import { visibleAnimation } from "../view-animation.ts"
 import type { TurnActivity } from "./activity.ts"
@@ -58,6 +64,8 @@ export interface BottomArea {
   nextPanelTab(): boolean
   /** Composer beneath an extension overlay, without transcript panels or a dock. */
   overlayInput(width: number, ctx: RenderContext, budget: number): string[]
+  /** The main status (model, mode) as one right-aligned group cut to `width`, or "" when none fits. */
+  overlayStatus(width: number, ctx: RenderContext): string
   searchHint(theme: Theme, width: number): string | undefined
   /** Content-relative pointer input, translated to the visible dialog or completion list. */
   handlePointer(event: MouseInput, completion: (event: InputEvent) => boolean): boolean
@@ -108,6 +116,11 @@ export interface BottomAreaDeps {
   onOpenModel?: () => void
   conversationFocused?: () => boolean
   editor: Editor
+  /**
+   * A full-screen view's claim on the input: its placeholder, and the label its border carries
+   * instead of the main status (or the error its last send gave).
+   */
+  inputClaim?: () => { placeholder: string; label: string; error?: string } | undefined
   suggestion?: () => string | undefined
   keys: Keybindings
   reaches: (spec: KeySpec) => boolean
@@ -179,6 +192,14 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
    * stay out of it, so each is shown only once.
    */
   const statusItems = (): StatusEntry[] => {
+    // Text sent from a claimed input goes to the view, not to the main model: the border says where.
+    const claim = deps.inputClaim?.()
+    if (claim)
+      return [
+        claim.error
+          ? { id: "view-input", align: "left", tone: "error", priority: 50, text: claim.error }
+          : { id: "view-input", align: "left", tone: "accent", priority: 50, text: claim.label },
+      ]
     // Root model and permission decorations must not masquerade as the owned runtime.
     if (deps.conversationFocused?.()) return []
     const agent = deps.agent()
@@ -224,6 +245,8 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     ]
   }
   const workingPlaceholder = () => {
+    const claim = deps.inputClaim?.()
+    if (claim) return search.active ? undefined : claim.placeholder
     if (!deps.activity().working || search.active) return undefined
     if (deps.conversationFocused?.()) return `Queue next message${viewEllipsis()}`
     return currentEnterDoes() === "steer"
@@ -799,6 +822,13 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       overlayListTop = 0
       overlayListHeight = choices.length
       return [...choices, ...rows]
+    },
+    overlayStatus(width, ctx) {
+      if (width < 4) return ""
+      const right = statusItems().filter((item) => ["model", "mode", "fast"].includes(item.id))
+      // Only right items: the layout pads them against the right edge, after its 2-cell gutter.
+      const line = statusLineLayout(right, width + 2, ctx).lines[0] ?? ""
+      return line.replace(/^ +/, "")
     },
     get panelsShown() {
       return panelsShown

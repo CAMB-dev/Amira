@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { UiContext, ViewDefinition } from "@amira/api"
 import { CURSOR_MARKER, defaultTheme, Editor } from "@amira/tui-kit"
 import { InputBox } from "../src/input-box.ts"
-import { closeImageApp, setup, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, setup, waitFor } from "./app-harness.ts"
 
 test("composer focus uses accent beside a view, muted when inactive, and restores the usual border", () => {
   const editor = new Editor()
@@ -28,6 +28,7 @@ for (const mode of ["fullscreen"] as const) {
       let selected: string | undefined
       const definition: ViewDefinition = {
         kind: "focus-test",
+        onOpen: claimInput,
         title: () => "Focus test",
         follow: false,
         keys: [{ key: "m", label: "message", run: () => actions++ }],
@@ -117,17 +118,16 @@ for (const mode of ["fullscreen"] as const) {
         s.terminal.send("\t")
         await hint("tab → input")
 
-        // Unhandled printable keys go through the real editor. Esc keeps the draft intact.
+        // Unhandled printable keys go through the real editor. Esc in the view's own input
+        // returns to the view even with a draft, and keeps the draft intact.
         s.terminal.send("z")
         await waitFor(() => s.live().includes("│ › z"), "printable in composer")
         expect(focused).toBe(false)
-        expect(s.screen.lines.at(-1)).not.toContain("esc → view")
+        expect(s.screen.lines.at(-1)).toContain("esc → view")
         s.terminal.send("\x1b[27u")
-        await s.idle()
-        expect(s.live()).toContain("│ › z")
-        expect(focused).toBe(false)
-        s.terminal.send("\t")
         await hint("tab → input")
+        expect(s.live()).toContain("│ › z")
+        expect(focused).toBe(true)
         s.terminal.send("\t")
         await hint("tab → view")
         expect(s.live()).toContain("│ › z")
@@ -163,7 +163,12 @@ for (const mode of ["fullscreen"] as const) {
               answered = true
             })
           }
-          api.registerView({ kind: "hidden-dialog", title: () => "Hidden dialog view", render: () => [] })
+          api.registerView({
+            kind: "hidden-dialog",
+            title: () => "Hidden dialog view",
+            render: () => [],
+            onOpen: claimInput,
+          })
           api.registerCommand({
             name: "hidden-dialog",
             description: "Open",
@@ -247,6 +252,7 @@ for (const mode of ["fullscreen"] as const) {
         (api) => {
           api.registerView({
             kind: "local-input",
+            onOpen: claimInput,
             title: () => "Local input",
             needsTab: true,
             keys: [{ key: "p", label: "prompt" }],
@@ -380,6 +386,7 @@ for (const mode of ["fullscreen"] as const) {
         (api) => {
           api.registerView({
             kind: "tab-test",
+            onOpen: claimInput,
             title: () => "Tab test",
             needsTab: true,
             keys: [

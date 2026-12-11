@@ -1,5 +1,6 @@
 // Owns submission validation and routing to commands, skills, input handlers or the outbox.
 import { isNoModel } from "@amira/ai"
+import type { ViewInput } from "@amira/api"
 import type { Agent } from "@amira/core"
 import { type CommandHost, type CommandRunOptions, parseCommandLine } from "@amira/host"
 import type { Editor, EditorPart } from "@amira/tui-kit"
@@ -24,6 +25,11 @@ interface SubmissionDeps {
   enterDoes: WhileWorking | (() => WhileWorking)
   notice?: string
   focusedSubmit?: (text: string, parts: EditorPart[], display?: string) => boolean
+  /** A full-screen view's claim on the input: then every send key gives the text to the view. */
+  viewInput?: () => ViewInput | undefined
+  viewInputSent?: (claim: ViewInput) => void
+  /** A send the view refused: `text` is what it was given, undefined when nothing was sent. */
+  viewInputFailed?: (claim: ViewInput, text: string | undefined, error: unknown) => void
   context: Parameters<CommandHost["runSkill"]>[1]
 }
 
@@ -69,6 +75,12 @@ export function createSubmission(deps: SubmissionDeps) {
   function submit(text: string, parts: EditorPart[] = [text], display?: string, how = currentEnterDoes()) {
     const trimmed = text.trim()
     const hasImages = parts.some((p) => typeof p !== "string" && "image" in p)
+    const claim = composer.clipboardPending ? undefined : deps.viewInput?.()
+    if (claim) {
+      submitToView(claim, trimmed, parts, hasImages)
+      view.requestRender()
+      return
+    }
     if (!composer.clipboardPending && deps.focusedSubmit?.(text, parts, display)) {
       view.requestRender()
       return
@@ -102,6 +114,28 @@ export function createSubmission(deps: SubmissionDeps) {
     else if (!hasImages && commands?.inputLine(trimmed)) runInput(trimmed, display, message.seq)
     else outbox.dispatch(message, parts, how)
     view.requestRender()
+  }
+
+  /** Gives a line to the view that claimed the input; it never reaches the conversation. */
+  function submitToView(claim: ViewInput, trimmed: string, parts: EditorPart[], hasImages: boolean) {
+    if (hasImages) {
+      editor.setParts(parts)
+      deps.viewInputFailed?.(claim, undefined, "Images cannot be sent here: remove them first.")
+      return
+    }
+    if (!trimmed) return
+    editor.clear()
+    if (claim.history) history.add(parts)
+    composer.resetHistory()
+    deps.viewInputSent?.(claim)
+    const failed = (error: unknown) => deps.viewInputFailed?.(claim, trimmed, error)
+    try {
+      const result = claim.submit(trimmed)
+      if (result && typeof (result as Promise<void>).then === "function")
+        void (result as Promise<void>).then(undefined, failed)
+    } catch (error) {
+      failed(error)
+    }
   }
 
   /** Sends what the editor holds, as a key other than Enter asks: steering or queued. */
