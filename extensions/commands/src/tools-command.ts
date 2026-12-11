@@ -1,6 +1,16 @@
 import type { CommandContext, CommandDefinition } from "@amira/api"
-import { oneLine, subcommandCandidates } from "./command-utils.ts"
+import { oneLine, shortSource, subcommandCandidates } from "./command-utils.ts"
 import { table } from "./format.ts"
+
+/**
+ * What a tool does in one sentence: its description's first one, whole (a tool's description
+ * is written for the model and can run to a paragraph).
+ */
+function firstSentence(description: string): string {
+  const text = oneLine(description, Number.POSITIVE_INFINITY)
+  const m = /^(.+?[.!?])(?=\s|$)/.exec(text)
+  return oneLine(m?.[1] ?? text, 200)
+}
 
 export function toolsCommand(): CommandDefinition {
   const toolNames = (ctx: { session: CommandContext["session"] }, enabled: boolean) => () =>
@@ -42,12 +52,19 @@ export function toolsCommand(): CommandDefinition {
         return
       }
       const hasDesc = tools.some((t) => t.description?.trim())
-      const rows = tools.map((t) => [
-        t.enabled ? "on" : "off",
-        t.name,
-        t.exposure === "active" ? t.source : `${t.source}, ${t.exposure}`,
-        ...(hasDesc ? [t.description ? oneLine(t.description, 56) : ""] : []),
-      ])
+      // The TUI card wraps descriptions under their column; plain frontends get one line each.
+      const whole = ctx.frontend === "tui"
+      const rows = tools.map((t) => {
+        const from = shortSource(t.source)
+        return [
+          t.enabled ? "on" : "off",
+          t.name,
+          t.exposure === "active" ? from : `${from}, ${t.exposure}`,
+          ...(hasDesc
+            ? [t.description ? (whole ? firstSentence(t.description) : oneLine(t.description, 56)) : ""]
+            : []),
+        ]
+      })
       const off = tools.filter((t) => !t.enabled).length
       ctx.print(`Tools (${tools.length - off} on, ${off} off):\n${table(rows)}`)
     },

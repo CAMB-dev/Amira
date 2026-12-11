@@ -10,6 +10,7 @@ import type {
 import { createAi, createMockDialect } from "../../../packages/ai/src/index.ts"
 import { Agent, EventBus, InterceptorRegistry, ToolRegistry } from "../../../packages/core/src/index.ts"
 import { CommandHost, ExtensionHost } from "../../../packages/host/src/index.ts"
+import { shortSource } from "../src/command-utils.ts"
 import commandsExtension, {
   ago,
   cacheHitRate,
@@ -359,12 +360,40 @@ test("/help lists other extensions' commands in their own group, descriptions cu
   await ext.load((api) => {
     api.registerCommand({ name: "deploy", description: `Ship: ${"very long ".repeat(20)}`, run: () => {} })
   }, "my-ext")
-  const { text } = await run("/help")
+  const { text } = await run("/help", "print")
   expect(text.indexOf("Commands:")).toBeLessThan(text.indexOf("From my-ext:"))
   // Built-in commands from anywhere are Commands, not an internal id.
   expect(text).not.toContain("From builtin:")
   expect(text).toMatch(/\/deploy\s+Ship: very long.*…\n/)
   expect(text.split("\n").every((l) => l.length < 120)).toBe(true)
+  // The TUI's card wraps descriptions itself, so it gets them whole.
+  const tui = (await run("/help")).text
+  expect(tui).toMatch(/\/deploy\s+Ship: (very long ){19}very long\n/)
+})
+
+test("/help in the TUI keeps whole signatures and names an extension file by its name", async () => {
+  const { run, ext } = await setup()
+  await ext.load((api) => {
+    api.registerCommand({
+      name: "deploy",
+      args: { hint: "<environment> [--region <region>] [--version <version>] [--config <path>]" },
+      description: "Ship a release",
+      run: () => {},
+    })
+  }, "C:\\Users\\me\\.amira\\extensions\\my-ext\\src\\index.ts")
+  const { text } = await run("/help")
+  expect(text).toContain("From ext:my-ext:")
+  expect(text).toMatch(
+    /\/deploy <environment> \[--region <region>\] \[--version <version>\] \[--config <path>\]\s+Ship/,
+  )
+})
+
+test("shortSource names a path-loaded extension by its file or folder", () => {
+  expect(shortSource("builtin:tools")).toBe("builtin:tools")
+  expect(shortSource("my-ext")).toBe("my-ext")
+  expect(shortSource("/home/me/.amira/extensions/ui-walk.ts")).toBe("ext:ui-walk")
+  expect(shortSource("C:\\x\\extensions\\swarm\\src\\index.ts")).toBe("ext:swarm")
+  expect(shortSource("/x/extensions/workflow/index.js")).toBe("ext:workflow")
 })
 
 test("/help preserves descriptions beside long command signatures in the same group", async () => {
@@ -380,7 +409,7 @@ test("/help preserves descriptions beside long command signatures in the same gr
     })
     api.registerCommand({ name: "rollback", description: "Restore the previous release", run: () => {} })
   }, "my-ext")
-  const { text } = await run("/help")
+  const { text } = await run("/help", "print")
   expect(text).toMatch(/\/deploy .*\s+Ship a release/)
   expect(text).toMatch(/\/rollback\s+Restore the previous release/)
   expect(text.split("\n").every((l) => l.length < 120)).toBe(true)
@@ -1513,6 +1542,15 @@ test("/help lists the frontend's common keys between the commands and the skills
   })
   const text = r.output.join("\n")
   expect(text).toMatch(/\n\nKeys:\nEnter\s+Send the message\nCtrl\+R\s+Search the prompt history\n\nSkills:/)
+  // A qualifier on a key ("Tab (F6 if …)") moves into what it does.
+  const qualified = await host.run("/help", {
+    frontend: "tui",
+    keys: () => [
+      { keys: "Tab (F6 if the view needs Tab)", description: "Focus the dock" },
+      { keys: "Enter", description: "Send the message" },
+    ],
+  })
+  expect(qualified.output.join("\n")).toMatch(/\nTab\s+Focus the dock \(F6 if the view needs Tab\)\n/)
   // A frontend without keys has no such part.
   const plain = await host.run("/help", { frontend: "rpc" })
   expect(plain.output.join("\n")).not.toContain("Keys:")
