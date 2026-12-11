@@ -134,6 +134,14 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
   let floatRect: { top: number; bottom: number; left: number } | undefined
   /** The sidebar's first column; it runs the full height. */
   let sidebarLeft = Number.POSITIVE_INFINITY
+  /**
+   * The float card fell back to the dock in the last frame. While the transcript is scrolled
+   * it stays docked, so scrolling does not flip the layout back and forth; at the end the
+   * float is tried again.
+   */
+  let floatDocked = false
+  /** A press inside the float card or sidebar: its drags stay there. */
+  let pressOnSide = false
   let pinned: LinesBlock | undefined
   let pinnedRows = 0
 
@@ -204,6 +212,11 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     // Live panels at the right edge: a sidebar takes its columns from everything else, a float
     // card only covers blank transcript rows (else they dock above the input this frame).
     let side = host.sidePanels?.(width, ctx)
+    if (side?.kind !== "float") floatDocked = false
+    else if (floatDocked && !pane.following) {
+      host.dockSidePanels?.()
+      side = undefined
+    }
     const sidebar = side?.kind === "sidebar" ? side : undefined
     const leftWidth = sidebar ? Math.max(40, width - sidebar.width) : width
     activeLeftWidth = leftWidth
@@ -235,6 +248,10 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
       })
       return { bottom, rows }
     }
+    // The float is tried at the taller height without the dock; rendering moves the scroll
+    // position (a scrolled view too short for that height follows the end), so a fallback to
+    // the dock lays out again from where the view was.
+    const viewBefore = side?.kind === "float" ? pane.viewState() : undefined
     let { bottom, rows } = layout()
     const belowRow = () => {
       // The row under the transcript says how much is below.
@@ -269,11 +286,13 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
         card.length >= FLOAT_MIN_ROWS &&
         region.slice(top).every((row) => blankFrom(row, Math.max(0, cardLeft - 1))) &&
         !pane.placements.some(covered)
+      floatDocked = !fits
       if (fits) floatRect = { top: paneTop + top, bottom: paneTop + region.length, left: cardLeft }
       else {
         host.dockSidePanels?.()
         side = undefined
         card = []
+        if (viewBefore) pane.restoreView(viewBefore)
         ;({ bottom, rows } = layout())
         below = belowRow()
       }
@@ -376,8 +395,9 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
 
   /**
    * The float card and the sidebar own the pointer over them: the wheel scrolls them (or the
-   * transcript when they have nothing to scroll); presses and drags never reach the transcript
-   * rows they cover, so nothing hidden is clicked or selected. Releases go on, to end a drag.
+   * transcript when they have nothing to scroll); presses on them and drags from those presses
+   * never reach the transcript rows they cover, so nothing hidden is clicked. A drag that began
+   * in the transcript goes on there, held at their left edge. Releases go on, to end a drag.
    */
   function sidePanelMouse(e: MouseInput): boolean {
     const x = e.x - geometry().left
@@ -385,7 +405,18 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     const over = floatRect
       ? y >= floatRect.top && y < floatRect.bottom && x >= floatRect.left
       : x >= sidebarLeft && y >= 0
-    if (!over || e.action === "release") return false
+    if (e.action === "press") pressOnSide = over
+    if (e.action === "release") {
+      pressOnSide = false
+      return false
+    }
+    if (e.action === "drag" && !pressOnSide) {
+      // A drag that began in the transcript goes on there, held at the panel's left edge.
+      if (!over) return false
+      const edge = (floatRect ? floatRect.left : sidebarLeft) - 1
+      return mouseHandlers.mouse({ ...e, x: geometry().left + Math.max(0, edge) })
+    }
+    if (!over) return false
     if (e.action === "wheel") return host.scrollSidePanels?.(e.button === "up" ? -3 : 3) ?? false
     return true
   }
