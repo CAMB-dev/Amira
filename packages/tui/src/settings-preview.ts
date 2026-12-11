@@ -3,15 +3,16 @@
 import {
   bold,
   chromeGlyphs,
-  inverse,
   type RenderContext,
   Spinner,
   themeToken,
   truncateToWidth,
   visibleWidth,
+  wrapText,
 } from "@amira/tui-kit"
 import { paintShimmer } from "./app/shimmer.ts"
 import { glyphs, viewEllipsis } from "./glyphs.ts"
+import { fitHint, type HintItem, styleHint } from "./hint.ts"
 import { contentGeometry } from "./margins.ts"
 import type { EditableTuiKey, EditableTuiSettings, SettingsField } from "./settings-schema.ts"
 
@@ -54,9 +55,38 @@ function boxBorder(
   return style(`${left}${fill} `) + head + style(` ${fill.repeat(tail)}${right}`)
 }
 
+/** A key hint item that can also be clicked: `key` is the bold first word of `text`. */
+export interface ClickableHint<A> extends HintItem {
+  action?: A
+  id?: string
+}
+
+/**
+ * Fits `items` into `width` as a bold-key hint line ("enter save · esc cancel") and reports a
+ * click target for every kept item that carries an action. Target x is relative to the line.
+ */
+export function renderKeyHints<A>(
+  items: readonly ClickableHint<A>[],
+  width: number,
+  ctx: RenderContext,
+  rowY: number,
+  addTarget?: (hit: PreviewHit<A>) => void,
+): { line: string; width: number } {
+  const plain = fitHint([...items], Math.max(1, width))
+  const separator = ` ${glyphs.separator} `
+  let x = 0
+  for (const part of plain.split(separator)) {
+    const item = items.find((i) => i.text === part)
+    if (item?.action !== undefined && addTarget) {
+      addTarget({ id: item.id ?? `hint:${part}`, x, y: rowY, width: visibleWidth(part), action: item.action })
+    }
+    x += visibleWidth(part) + visibleWidth(separator)
+  }
+  return { line: styleHint(plain, ctx.theme), width: visibleWidth(plain) }
+}
+
 function renderStageHeader<A>(
   label: string,
-  buttonLabel: string,
   buttonAction: A,
   width: number,
   ctx: RenderContext,
@@ -64,27 +94,24 @@ function renderStageHeader<A>(
   addTarget: (hit: PreviewHit<A>) => void,
 ): string {
   const { theme } = ctx
-  const rawBtn = `[ ${buttonLabel} ]`
-  const btnWidth = visibleWidth(rawBtn)
-  const styledBtn = ctx.color ? inverse(bold(theme.accent(rawBtn))) : bold(theme.accent(rawBtn))
-  const leftText = bold(theme.fg2(label))
-  const leftWidth = visibleWidth(leftText)
-  if (leftWidth + btnWidth + 3 <= width) {
-    const gap = width - leftWidth - btnWidth
-    addTarget({ id: "preview:open", x: leftWidth + gap, y: rowY, width: btnWidth, action: buttonAction })
-    return leftText + " ".repeat(gap) + styledBtn
-  }
-  const cutLeft = truncateToWidth(leftText, Math.max(1, width - btnWidth - 2), viewEllipsis())
-  const gap = Math.max(1, width - visibleWidth(cutLeft) - btnWidth)
-  addTarget({
-    id: "preview:open",
-    x: visibleWidth(cutLeft) + gap,
-    y: rowY,
-    width: btnWidth,
+  const hint: ClickableHint<A> = {
+    text: "p live preview on chat",
+    priority: 1,
     action: buttonAction,
-  })
-  return cutLeft + " ".repeat(gap) + styledBtn
+    id: "preview:open",
+  }
+  const hintWidth = visibleWidth(hint.text)
+  if (visibleWidth(label) + hintWidth + 3 > width) {
+    return theme.text(truncateToWidth(label, width, viewEllipsis()))
+  }
+  const gap = width - visibleWidth(label) - hintWidth
+  const right = renderKeyHints([hint], hintWidth, ctx, rowY, (hit) =>
+    addTarget({ ...hit, x: hit.x + visibleWidth(label) + gap }),
+  )
+  return theme.text(label) + " ".repeat(gap) + right.line
 }
+
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`
 
 /** Inline visual layout mini-map showing outer margin cells and live conversation dimensions. */
 export function renderLayoutPreviewStage<A>(opts: {
@@ -105,25 +132,14 @@ export function renderLayoutPreviewStage<A>(opts: {
     marginRows: draft.marginRows,
   })
   const lines: string[] = []
-  const icon = ascii ? "*" : "◐"
-  lines.push(
-    renderStageHeader(
-      "Layout Preview",
-      `${icon} Live preview on chat (P)`,
-      openAction,
-      width,
-      ctx,
-      startY,
-      addTarget,
-    ),
-  )
+  lines.push(renderStageHeader("Layout Preview", openAction, width, ctx, startY, addTarget))
 
   const boxWidth = Math.max(24, width)
   const inner = boxWidth - 2
-  const tl = ascii ? "+" : "┌"
-  const tr = ascii ? "+" : "┐"
-  const bl = ascii ? "+" : "└"
-  const br = ascii ? "+" : "┘"
+  const tl = ascii ? "+" : "╭"
+  const tr = ascii ? "+" : "╮"
+  const bl = ascii ? "+" : "╰"
+  const br = ascii ? "+" : "╯"
   const h = ascii ? "-" : "─"
   const v = ascii ? "|" : "│"
   const shadeChar = ascii ? "." : "░"
@@ -139,7 +155,7 @@ export function renderLayoutPreviewStage<A>(opts: {
   const padRow = (content: string) => theme.border(v) + padCell(content, inner) + theme.border(v)
 
   if (!compact && draft.marginRows > 0) {
-    const label = ` top padding: ${draft.marginRows} row${draft.marginRows === 1 ? "" : "s"} `
+    const label = ` top padding: ${plural(draft.marginRows, "row")} `
     const fillLeft = Math.max(0, Math.floor((inner - label.length) / 2))
     const fillRight = Math.max(0, inner - fillLeft - label.length)
     lines.push(
@@ -151,7 +167,8 @@ export function renderLayoutPreviewStage<A>(opts: {
 
   const innerTop = marginPad + theme.accent(tl + h.repeat(contentInner) + tr) + marginPad
   const dimLine = `Conversation ${geom.width}×${geom.height} (terminal ${viewport.columns}×${viewport.rows})`
-  const infoLine = `Side margin: ${draft.margin} cells · Top/bottom: ${draft.marginRows} rows · Shell tail: ${draft.shellOutputLines}`
+  const sep = ` ${glyphs.separator} `
+  const infoLine = `Side margin: ${plural(draft.margin, "cell")}${sep}Top/bottom: ${plural(draft.marginRows, "row")}${sep}Shell tail: ${draft.shellOutputLines}`
   const innerMid1 =
     marginPad +
     theme.accent(v) +
@@ -176,7 +193,7 @@ export function renderLayoutPreviewStage<A>(opts: {
   }
 
   if (!compact && draft.marginRows > 0) {
-    const label = ` bottom padding: ${draft.marginRows} row${draft.marginRows === 1 ? "" : "s"} `
+    const label = ` bottom padding: ${plural(draft.marginRows, "row")} `
     const fillLeft = Math.max(0, Math.floor((inner - label.length) / 2))
     const fillRight = Math.max(0, inner - fillLeft - label.length)
     lines.push(
@@ -205,11 +222,9 @@ export function renderThemePreviewStage<A>(opts: {
   const { draft, width, compact, ctx, ascii, nowMs, openAction, addTarget } = opts
   const { theme } = ctx
   const lines: string[] = []
-  const icon = ascii ? "*" : "◐"
   lines.push(
     renderStageHeader(
-      `Theme Preview · ${draft.theme} (${draft.themeVariant})`,
-      `${icon} Live preview on chat (P)`,
+      `Theme Preview ${glyphs.separator} ${draft.theme} (${draft.themeVariant})`,
       openAction,
       width,
       ctx,
@@ -220,10 +235,10 @@ export function renderThemePreviewStage<A>(opts: {
 
   const boxWidth = Math.max(24, width)
   const inner = boxWidth - 2
-  const tl = ascii ? "+" : "┌"
-  const tr = ascii ? "+" : "┐"
-  const bl = ascii ? "+" : "└"
-  const br = ascii ? "+" : "┘"
+  const tl = ascii ? "+" : "╭"
+  const tr = ascii ? "+" : "╮"
+  const bl = ascii ? "+" : "╰"
+  const br = ascii ? "+" : "╯"
   const h = ascii ? "-" : "─"
   const v = ascii ? "|" : "│"
   const padRow = (content: string) => theme.border(v) + padCell(content, inner) + theme.border(v)
@@ -292,17 +307,24 @@ export function renderFloatingPreviewCard<A>(opts: {
   const h = ascii ? "-" : "─"
   const v = ascii ? "|" : "│"
 
-  // Build centered [ OK ]   [ Cancel ] button bar
-  const okRaw = "[ OK ]"
-  const cancelRaw = "[ Cancel ]"
-  const okStyled = ctx.color ? inverse(bold(theme.accent(okRaw))) : bold(theme.accent(okRaw))
-  const cancelStyled = theme.fg2(cancelRaw)
-  const gap = "    "
-  const totalBtnWidth = visibleWidth(okRaw) + gap.length + visibleWidth(cancelRaw)
-  const btnLead = Math.max(0, Math.floor((inner - totalBtnWidth) / 2))
-  const btnLine = " ".repeat(btnLead) + okStyled + gap + cancelStyled
+  // Bold-key hint bar in place of buttons; "enter ok" and "esc cancel" stay clickable.
+  const hintTargets: PreviewHit<A>[] = []
+  const lr = ascii ? "left/right" : `${glyphs.arrowLeft}${glyphs.arrowRight}`
+  const ud = ascii ? "up/down" : `${glyphs.arrowUp}${glyphs.arrowDown}`
+  const hint = renderKeyHints<A>(
+    [
+      { text: `${ud} field`, priority: 1 },
+      { text: `${lr} change`, priority: 2 },
+      { text: "enter ok", priority: 4, action: okAction, id: "floating:ok" },
+      { text: "esc cancel", priority: 3, action: cancelAction, id: "floating:cancel" },
+    ],
+    inner,
+    ctx,
+    0,
+    (hit) => hintTargets.push(hit),
+  )
 
-  const contentLines: string[] = ["", ...bodyLines, "", theme.border(h.repeat(inner)), btnLine]
+  const contentLines: string[] = ["", ...bodyLines, "", theme.border(h.repeat(inner)), hint.line]
   const btnRowIdx = contentLines.length - 1
 
   const framed: string[] = []
@@ -330,25 +352,46 @@ export function renderFloatingPreviewCard<A>(opts: {
   }
   const btnY = top + 1 + btnRowIdx
   if (btnY >= 0 && btnY < ctx.rows) {
-    targets.push({
-      id: "floating:ok",
-      x: left + 2 + btnLead,
-      y: btnY,
-      width: visibleWidth(okRaw),
-      action: okAction,
-    })
-    targets.push({
-      id: "floating:cancel",
-      x: left + 2 + btnLead + visibleWidth(okRaw) + gap.length,
-      y: btnY,
-      width: visibleWidth(cancelRaw),
-      action: cancelAction,
-    })
+    for (const hit of hintTargets) targets.push({ ...hit, x: left + 2 + hit.x, y: btnY })
   }
   return { rows: output, targets }
 }
 
-/** Renders clickable GUI pill-button controls for a list of settings fields. */
+/**
+ * One-line descriptions of individual choice values, shown after the value on the focused row.
+ * Kept beside the renderer (not in the schema) so schema entries stay plain data.
+ */
+const CHOICE_HINTS: Partial<Record<EditableTuiKey, Record<string, string>>> = {
+  panelLayout: {
+    auto: "float on wide terminals, tabs under 120 cols",
+    float: "card over the transcript's top-right corner",
+    dock: "one box above the input",
+    tabbed: "one tab at a time above the input",
+    sidebar: "right-hand column on wide terminals",
+  },
+}
+
+/** The focused field's description, wrapped under the field rows. */
+export function renderFieldHelp(
+  field: SettingsField | undefined,
+  inner: number,
+  ctx: RenderContext,
+): string[] {
+  if (!field) return []
+  const fallback = field.kind === "toggle" ? (field.defaultValue ? "on" : "off") : String(field.defaultValue)
+  const text = `${field.description} (Default: ${fallback})`
+  const room = Math.max(8, inner - 2)
+  const rows = wrapText(text, room)
+  const shown = rows.slice(0, 3)
+  if (rows.length > 3)
+    shown[2] = truncateToWidth(`${shown[2]!} ${rows.slice(3).join(" ")}`, room, viewEllipsis())
+  return shown.map((row) => `  ${ctx.theme.muted(row)}`)
+}
+
+/**
+ * Renders settings fields as `label  ‹ value ›`: only the current value shows; left/right (or a
+ * click on an arrow) cycles it. The focused row carries the pointer and accent bold.
+ */
 export function renderSettingsFieldRows(opts: {
   fields: readonly SettingsField[]
   draft: EditableTuiSettings
@@ -361,14 +404,14 @@ export function renderSettingsFieldRows(opts: {
   ctx: RenderContext
   ascii: boolean
   startY: number
-  allowWrap?: boolean
   addTarget: (target: PreviewHit<FieldControlAction>) => void
 }): string[] {
-  const { fields, draft, fieldFocus, optionsOf, inner, vp, ctx, ascii, startY, allowWrap, addTarget } = opts
+  const { fields, draft, fieldFocus, optionsOf, inner, vp, ctx, ascii, startY, addTarget } = opts
   const { theme } = ctx
   const lines: string[] = []
   const labelCol = Math.min(20, Math.max(12, ...fields.map((f) => visibleWidth(f.label) + 4)))
-  const controlRoom = Math.max(12, inner - labelCol - 1)
+  const prevGlyph = ascii ? "<" : "‹"
+  const nextGlyph = ascii ? ">" : "›"
 
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i]!
@@ -379,116 +422,51 @@ export function renderSettingsFieldRows(opts: {
     const rawLabel = `${field.label}${modified ? "*" : ""}`
     const pad = " ".repeat(Math.max(1, labelCol - 2 - visibleWidth(rawLabel)))
     const labelPart = `${mark} ${focused ? bold(theme.accent(rawLabel)) : theme.text(rawLabel)}${pad}`
+    const rowY = startY + lines.length
 
-    const pill = (text: string, active: boolean, disabled = false): string => {
-      const raw = `[ ${text} ]`
-      if (disabled) return theme.dim(raw)
-      if (active) {
-        return focused && ctx.color ? inverse(bold(theme.accent(raw))) : bold(theme.accent(raw))
-      }
-      return focused ? theme.fg2(raw) : theme.muted(raw)
-    }
-
-    const controls: { text: string; raw: string; action: FieldControlAction }[] = []
-    let suffix = ""
+    let shown: string
+    let prev: FieldControlAction
+    let next: FieldControlAction
+    let atMin = false
+    let atMax = false
+    let tail = ""
+    let hint = ""
     if (field.kind === "number") {
       const current = value as number
-      const presets = field.presets.includes(current)
-        ? field.presets
-        : [...field.presets, current].sort((a, b) => a - b)
-      const needStepper = field.max - field.min > 2
-      const fullWidth = (needStepper ? 12 : 0) + presets.reduce((sum, n) => sum + `[ ${n} ]`.length + 1, 0)
-      if (fullWidth <= controlRoom || (allowWrap && fullWidth <= inner - 4)) {
-        if (needStepper) {
-          controls.push({
-            text: pill("-", false, current <= field.min),
-            raw: "[ - ]",
-            action: { kind: "step", index: i, key: field.key, delta: -1 },
-          })
-        }
-        for (const preset of presets) {
-          controls.push({
-            text: pill(String(preset), preset === current),
-            raw: `[ ${preset} ]`,
-            action: { kind: "set", index: i, key: field.key, value: preset },
-          })
-        }
-        if (needStepper) {
-          controls.push({
-            text: pill("+", false, current >= field.max),
-            raw: "[ + ]",
-            action: { kind: "step", index: i, key: field.key, delta: 1 },
-          })
-        }
-      } else {
-        controls.push(
-          {
-            text: pill("-", false, current <= field.min),
-            raw: "[ - ]",
-            action: { kind: "step", index: i, key: field.key, delta: -1 },
-          },
-          { text: pill(String(current), true), raw: `[ ${current} ]`, action: { kind: "focus", index: i } },
-          {
-            text: pill("+", false, current >= field.max),
-            raw: "[ + ]",
-            action: { kind: "step", index: i, key: field.key, delta: 1 },
-          },
-        )
-      }
-      if (field.liveSuffix) suffix = ` ${theme.muted(field.liveSuffix(draft, vp))}`
+      shown = String(current)
+      atMin = current <= field.min
+      atMax = current >= field.max
+      prev = { kind: "step", index: i, key: field.key, delta: -1 }
+      next = { kind: "step", index: i, key: field.key, delta: 1 }
+      if (field.liveSuffix) tail = field.liveSuffix(draft, vp)
     } else if (field.kind === "toggle") {
       const on = value === true
-      controls.push(
-        {
-          text: pill("On", on),
-          raw: "[ On ]",
-          action: { kind: "set", index: i, key: field.key, value: true },
-        },
-        {
-          text: pill("Off", !on),
-          raw: "[ Off ]",
-          action: { kind: "set", index: i, key: field.key, value: false },
-        },
-      )
+      shown = on ? "on" : "off"
+      prev = { kind: "set", index: i, key: field.key, value: !on }
+      next = prev
     } else {
-      const optionsList = optionsOf(field)
-      const current = String(value)
-      const allWidth = optionsList.reduce((sum, o) => sum + `[ ${o.label} ]`.length + 1, 0)
-      if (allWidth <= controlRoom) {
-        for (const opt of optionsList) {
-          controls.push({
-            text: pill(opt.label, String(opt.value) === current),
-            raw: `[ ${opt.label} ]`,
-            action: { kind: "set", index: i, key: field.key, value: opt.value },
-          })
-        }
-      } else {
-        const idx = Math.max(
-          0,
-          optionsList.findIndex((o) => String(o.value) === current),
-        )
-        const chosen = optionsList[idx]?.label ?? current
-        const prev = optionsList[(idx - 1 + optionsList.length) % optionsList.length]!
-        const next = optionsList[(idx + 1) % optionsList.length]!
-        controls.push(
-          {
-            text: pill(ascii ? "<" : "‹", false),
-            raw: `[ ${ascii ? "<" : "‹"} ]`,
-            action: { kind: "set", index: i, key: field.key, value: prev.value },
-          },
-          { text: pill(chosen, true), raw: `[ ${chosen} ]`, action: { kind: "focus", index: i } },
-          {
-            text: pill(ascii ? ">" : "›", false),
-            raw: `[ ${ascii ? ">" : "›"} ]`,
-            action: { kind: "set", index: i, key: field.key, value: next.value },
-          },
-        )
-      }
+      const options = optionsOf(field)
+      const idx = Math.max(
+        0,
+        options.findIndex((o) => String(o.value) === String(value)),
+      )
+      shown = options[idx]?.label ?? String(value)
+      const before = options[(idx - 1 + options.length) % options.length]!
+      const after = options[(idx + 1) % options.length]!
+      prev = { kind: "set", index: i, key: field.key, value: before.value }
+      next = { kind: "set", index: i, key: field.key, value: after.value }
+      if (focused) hint = CHOICE_HINTS[field.key]?.[String(value)] ?? ""
     }
 
-    const controlsRawWidth = controls.reduce((s, c, idx) => s + visibleWidth(c.raw) + (idx ? 1 : 0), 0)
-    const inline = labelCol + controlsRawWidth <= inner
-    const rowY = startY + lines.length
+    const arrow = (glyph: string, disabled: boolean) =>
+      disabled ? theme.dim(glyph) : focused ? theme.accent(glyph) : theme.dim(glyph)
+    const valueText = focused ? bold(theme.accent(shown)) : theme.text(shown)
+    const control = `${arrow(prevGlyph, atMin)} ${valueText} ${arrow(nextGlyph, atMax)}`
+    const controlWidth = visibleWidth(prevGlyph) + visibleWidth(shown) + visibleWidth(nextGlyph) + 2
+    const inline = labelCol + controlWidth <= inner
+    const baseX = inline ? labelCol : 4
+    const controlY = inline ? rowY : rowY + 1
+
     addTarget({
       id: `row:${i}`,
       x: 0,
@@ -496,29 +474,39 @@ export function renderSettingsFieldRows(opts: {
       width: Math.min(inner, labelCol),
       action: { kind: "focus", index: i },
     })
-
-    let controlLine = ""
-    const baseX = inline ? visibleWidth(labelPart) : 2
-    const controlY = inline ? rowY : rowY + 1
-    for (let c = 0; c < controls.length; c++) {
-      const item = controls[c]!
-      if (c > 0) controlLine += " "
-      const x = baseX + visibleWidth(controlLine)
-      const w = visibleWidth(item.raw)
-      if (x + w <= inner) {
-        addTarget({ id: `ctrl:${i}:${c}`, x, y: controlY, width: w, action: item.action })
-      }
-      controlLine += item.text
+    const fits = (x: number, w: number) => x + w <= inner
+    if (fits(baseX, 1)) addTarget({ id: `ctrl:${i}:prev`, x: baseX, y: controlY, width: 1, action: prev })
+    const valueX = baseX + visibleWidth(prevGlyph) + 1
+    if (fits(valueX, visibleWidth(shown))) {
+      addTarget({
+        id: `ctrl:${i}:value`,
+        x: valueX,
+        y: controlY,
+        width: visibleWidth(shown),
+        action: field.kind === "number" ? { kind: "focus", index: i } : next,
+      })
     }
-    const controlWithSuffix =
-      suffix && baseX + visibleWidth(controlLine) + visibleWidth(suffix) <= inner
-        ? controlLine + suffix
-        : controlLine
+    const nextX = valueX + visibleWidth(shown) + 1
+    if (fits(nextX, 1)) addTarget({ id: `ctrl:${i}:next`, x: nextX, y: controlY, width: 1, action: next })
 
-    if (inline) lines.push(labelPart + controlWithSuffix)
+    let line = control
+    let used = baseX + controlWidth
+    for (const [extra, style] of [
+      [tail, theme.dim],
+      [hint, theme.muted],
+    ] as const) {
+      if (!extra) continue
+      const room = inner - used - 3
+      if (room < Math.min(12, visibleWidth(extra))) break
+      const cut = truncateToWidth(extra, room, viewEllipsis())
+      line += `   ${style(cut)}`
+      used += 3 + visibleWidth(cut)
+    }
+
+    if (inline) lines.push(labelPart + line)
     else {
       lines.push(labelPart.trimEnd())
-      lines.push(`  ${controlWithSuffix}`)
+      lines.push(`    ${line}`)
     }
   }
   return lines

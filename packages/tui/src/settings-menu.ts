@@ -5,13 +5,13 @@ import {
   type HitRect,
   HitRegions,
   type InputEvent,
-  inverse,
   type MouseInput,
   matchesKey,
   type RenderContext,
   Spinner,
   themeToken,
   truncateToWidth,
+  underline,
   visibleWidth,
 } from "@amira/tui-kit"
 import type { LocalOverlay } from "./app/overlays.ts"
@@ -19,10 +19,13 @@ import { paintShimmer, SHIMMER_INTERVAL_MS } from "./app/shimmer.ts"
 import { asciiGlyphs, glyphs, viewEllipsis } from "./glyphs.ts"
 import { contentGeometry } from "./margins.ts"
 import {
+  type ClickableHint,
   type FieldControlAction,
   floatingPreviewCardWidth,
   type PreviewHit,
+  renderFieldHelp,
   renderFloatingPreviewCard,
+  renderKeyHints,
   renderLayoutPreviewStage,
   renderSettingsFieldRows,
   renderThemePreviewStage,
@@ -62,6 +65,9 @@ type MouseAction =
   | { kind: "preview-ok" }
   | { kind: "preview-cancel" }
   | { kind: "action"; action: "save" | "reset-tab" | "defaults" | "cancel" }
+
+/** Below this width the inline Layout/Theme preview stage is hidden; the fields need the rows. */
+const NARROW_PREVIEW_WIDTH = 56
 
 const FLOATING_KEYS: Record<FloatingPreviewKind, readonly EditableTuiKey[]> = {
   layout: ["margin", "marginRows"],
@@ -388,9 +394,10 @@ export class SettingsView implements LocalOverlay {
       matchesKey(event, "space")
     ) {
       this.#adjustFocused(1)
-    } else if (matchesKey(event, "r") || matchesKey(event, "r", { ctrl: true })) {
-      const field = fields[this.#fieldFocus]
-      if (field) this.#setValue(field.key, field.defaultValue)
+    } else if (matchesKey(event, "r")) {
+      this.#resetTab()
+    } else if (matchesKey(event, "d")) {
+      this.#resetAll()
     }
     return true
   }
@@ -478,7 +485,6 @@ export class SettingsView implements LocalOverlay {
     ascii: boolean,
     startY: number,
     addTarget: (target: PreviewHit<MouseAction>) => void,
-    options?: { allowWrap?: boolean },
   ): string[] {
     return renderSettingsFieldRows({
       fields,
@@ -490,7 +496,6 @@ export class SettingsView implements LocalOverlay {
       ctx,
       ascii,
       startY,
-      allowWrap: options?.allowWrap,
       addTarget,
     })
   }
@@ -510,11 +515,7 @@ export class SettingsView implements LocalOverlay {
     const fields = this.#activeFields()
     const bodyLines: string[] = []
     const bodyTargets: PreviewHit<MouseAction>[] = []
-    bodyLines.push(
-      ...this.#renderFieldRows(fields, inner, vp, ctx, ascii, 0, (hit) => bodyTargets.push(hit), {
-        allowWrap: true,
-      }),
-    )
+    bodyLines.push(...this.#renderFieldRows(fields, inner, vp, ctx, ascii, 0, (hit) => bodyTargets.push(hit)))
 
     bodyLines.push("")
     if (kind === "layout") {
@@ -568,7 +569,6 @@ export class SettingsView implements LocalOverlay {
   ): string[] {
     const { theme } = ctx
     const inner = Math.max(12, width - 4)
-    const tl = ascii ? "+" : "╭"
     const bl = ascii ? "+" : "╰"
     const br = ascii ? "+" : "╯"
     const h = ascii ? "-" : "─"
@@ -579,168 +579,132 @@ export class SettingsView implements LocalOverlay {
     const row = (content: string) => `${theme.border(v)} ${padCell(content, inner)} ${theme.border(v)}`
     const rule = theme.border(`${ml}${h.repeat(Math.max(0, width - 2))}${mr}`)
 
-    const geom = contentGeometry(vp.columns, vp.rows, {
-      margin: this.#draft.margin,
-      marginRows: this.#draft.marginRows,
-    })
-    const statusRight =
-      this.#tab === "appearance"
-        ? theme.muted(`${this.#draft.theme} (${this.#draft.themeVariant})${sep}${this.#draft.colorDepth}`)
-        : theme.muted(
-            `${geom.width}×${geom.height}${sep}margin ${this.#draft.margin}, rows ${this.#draft.marginRows}`,
-          )
     const dirtyTag = this.dirty ? ` ${theme.accent(`${glyphs.separator} unsaved`)}` : ""
-    const topLine = topBorder(bold(theme.text("Settings")) + dirtyTag, statusRight, width, ctx, ascii)
+    const topLine = topBorder(bold(theme.text("Settings")) + dirtyTag, "", width, ctx, ascii)
 
     const allTargets: PreviewHit<MouseAction>[] = []
-    // Top Tab Bar (row index 1)
-    let tabLine = " "
+    // Tab bar (row 1): plain words, the active one accent bold underlined.
     const tabY = 1
+    let tabLine = ""
     for (const sec of SETTINGS_SECTIONS) {
       const active = sec.id === this.#tab
-      const short = sec.label.split(" ")[0]!
-      const raw = `[ ${short}${this.#tabDirty(sec.id) ? "*" : ""} ]`
-      const styled = active
-        ? ctx.color
-          ? inverse(bold(theme.accent(raw)))
-          : bold(theme.accent(raw))
-        : theme.fg2(raw)
-      const x = visibleWidth(tabLine)
-      if (x + visibleWidth(raw) <= inner) {
-        allTargets.push({
-          id: `tab:${sec.id}`,
-          x: 2 + x,
-          y: tabY,
-          width: visibleWidth(raw),
-          action: { kind: "tab", section: sec.id },
-        })
-        tabLine += `${styled}  `
-      }
+      const raw = `${sec.label.split(" ")[0]!}${this.#tabDirty(sec.id) ? "*" : ""}`
+      const lead = tabLine ? sep : ""
+      if (visibleWidth(tabLine) + visibleWidth(lead) + visibleWidth(raw) > inner) break
+      tabLine += lead ? theme.dim(lead) : ""
+      allTargets.push({
+        id: `tab:${sec.id}`,
+        x: 2 + visibleWidth(tabLine),
+        y: tabY,
+        width: visibleWidth(raw),
+        action: { kind: "tab", section: sec.id },
+      })
+      tabLine += active ? underline(bold(theme.accent(raw))) : theme.muted(raw)
     }
-    const tabHint = theme.muted("1-4 / Tab switch")
+    const tabHint = `${bold(theme.fg2("1-4"))}${theme.muted(sep)}${bold(theme.fg2("tab"))}${theme.muted(" switch")}`
     const tabGap = inner - visibleWidth(tabLine) - visibleWidth(tabHint)
     if (tabGap >= 2) tabLine += " ".repeat(tabGap) + tabHint
 
-    // Content area starts at y = 3 (0: topBorder, 1: tabBar, 2: rule)
+    // Body starts at row 3 (0: top border, 1: tabs, 2: rule); the footer takes 4 rows.
     const bodyStartY = 3
-    const bodyLines: string[] = []
-    const bodyTargets: PreviewHit<MouseAction>[] = []
-    const compact = ctx.rows < 26
-    if (!compact) bodyLines.push("")
-
-    if (this.#tab === "layout") {
-      bodyLines.push(
-        ...renderLayoutPreviewStage<MouseAction>({
-          draft: this.#draft,
-          viewport: vp,
-          width: inner,
-          compact,
-          ctx,
-          ascii,
-          startY: bodyLines.length,
-          openAction: { kind: "open-preview", preview: "layout" },
-          addTarget: (hit) => bodyTargets.push(hit),
-        }),
-      )
-      bodyLines.push("")
-    } else if (this.#tab === "appearance") {
-      bodyLines.push(
-        ...renderThemePreviewStage<MouseAction>({
-          draft: this.#draft,
-          width: inner,
-          compact,
-          ctx,
-          ascii,
-          nowMs,
-          startY: bodyLines.length,
-          openAction: { kind: "open-preview", preview: "appearance" },
-          addTarget: (hit) => bodyTargets.push(hit),
-        }),
-      )
-      bodyLines.push("")
-    } else {
-      const meta = SETTINGS_SECTIONS.find((s) => s.id === this.#tab)
-      if (meta) {
-        bodyLines.push(bold(theme.fg2(meta.label)))
-        bodyLines.push(theme.muted(truncateToWidth(meta.description, inner, viewEllipsis())))
-        bodyLines.push("")
-      }
-    }
-
-    const fields = this.#activeFields()
-    bodyLines.push(
-      ...this.#renderFieldRows(fields, inner, vp, ctx, ascii, bodyLines.length, (hit) =>
-        bodyTargets.push(hit),
-      ),
-    )
-
-    const focusedField = fields[this.#fieldFocus]
-    if (focusedField) {
-      bodyLines.push("")
-      bodyLines.push(
-        theme.muted(
-          truncateToWidth(
-            `  ${focusedField.description} (Default: ${String(focusedField.defaultValue)})`,
-            inner,
-            viewEllipsis(),
-          ),
-        ),
-      )
-    }
-
-    // Footer: rule + action buttons + hint + bottom border (4 rows)
     const footerRows = 4
     const bodyRoom = Math.max(1, ctx.rows - bodyStartY - footerRows)
-    const visibleBody = bodyLines.slice(0, bodyRoom)
-    for (const hit of bodyTargets) {
+    const fields = this.#activeFields()
+
+    const buildBody = (stage: "full" | "compact" | "none") => {
+      const lines: string[] = []
+      const targets: PreviewHit<MouseAction>[] = []
+      const add = (hit: PreviewHit<MouseAction>) => targets.push(hit)
+      lines.push("")
+      if (this.#tab === "layout" && stage !== "none") {
+        lines.push(
+          ...renderLayoutPreviewStage<MouseAction>({
+            draft: this.#draft,
+            viewport: vp,
+            width: inner,
+            compact: stage === "compact",
+            ctx,
+            ascii,
+            startY: lines.length,
+            openAction: { kind: "open-preview", preview: "layout" },
+            addTarget: add,
+          }),
+          "",
+        )
+      } else if (this.#tab === "appearance" && stage !== "none") {
+        lines.push(
+          ...renderThemePreviewStage<MouseAction>({
+            draft: this.#draft,
+            width: inner,
+            compact: stage === "compact",
+            ctx,
+            ascii,
+            nowMs,
+            startY: lines.length,
+            openAction: { kind: "open-preview", preview: "appearance" },
+            addTarget: add,
+          }),
+          "",
+        )
+      } else if (this.#tab === "behavior" || this.#tab === "alerts") {
+        const meta = SETTINGS_SECTIONS.find((s) => s.id === this.#tab)
+        if (meta) {
+          lines.push(theme.text(truncateToWidth(meta.label, inner, viewEllipsis())))
+          lines.push(theme.muted(truncateToWidth(meta.description, inner, viewEllipsis())))
+          lines.push("")
+        }
+      }
+      lines.push(...this.#renderFieldRows(fields, inner, vp, ctx, ascii, lines.length, add))
+      const help = renderFieldHelp(fields[this.#fieldFocus], inner, ctx)
+      if (help.length) lines.push("", ...help)
+      return { lines, targets }
+    }
+    // The preview stage is the first thing to give up room: full, then compact, then hidden
+    // (also hidden outright on narrow terminals, where it would only be a cut-off stub).
+    const hasStage = this.#tab === "layout" || this.#tab === "appearance"
+    const stages: ("full" | "compact" | "none")[] = !hasStage
+      ? ["none"]
+      : width < NARROW_PREVIEW_WIDTH
+        ? ["none"]
+        : ["full", "compact", "none"]
+    let body = buildBody(stages[0]!)
+    for (const stage of stages.slice(1)) {
+      if (body.lines.length <= bodyRoom) break
+      body = buildBody(stage)
+    }
+    const visibleBody = body.lines.slice(0, bodyRoom)
+    for (const hit of body.targets) {
       if (hit.y >= 0 && hit.y < visibleBody.length) {
         allTargets.push({ ...hit, x: 2 + hit.x, y: bodyStartY + hit.y })
       }
     }
     while (visibleBody.length < bodyRoom) visibleBody.push("")
 
-    const actionY = bodyStartY + bodyRoom + 1
-    const actionButtons: {
-      id: "save" | "reset-tab" | "defaults" | "cancel"
-      label: string
-      primary?: boolean
-    }[] = [
-      { id: "save", label: this.dirty ? "Save changes" : "Save", primary: true },
-      { id: "reset-tab", label: "Reset tab" },
-      { id: "defaults", label: "Defaults" },
-      { id: "cancel", label: this.dirty ? "Cancel (restore)" : "Close" },
+    // Footer: rule, blank row, bold-key hints (save/cancel/reset/defaults clickable), bottom border.
+    const hintY = bodyStartY + bodyRoom + 2
+    const ud = ascii ? "up/down" : `${glyphs.arrowUp}${glyphs.arrowDown}`
+    const lr = ascii ? "left/right" : `${glyphs.arrowLeft}${glyphs.arrowRight}`
+    const footerItems: (ClickableHint<MouseAction> | false)[] = [
+      { text: `${ud} field`, priority: 3 },
+      { text: `${lr} change`, priority: 3 },
+      hasStage && {
+        text: "p preview on chat",
+        priority: 1,
+        action: { kind: "open-preview", preview: this.#tab as FloatingPreviewKind },
+      },
+      { text: "r reset tab", priority: 2, action: { kind: "action", action: "reset-tab" } },
+      { text: "d defaults", priority: 1, action: { kind: "action", action: "defaults" } },
+      { text: "enter save", priority: 5, action: { kind: "action", action: "save" } },
+      { text: "esc cancel", priority: 4, action: { kind: "action", action: "cancel" } },
     ]
-    let actionRow = " "
-    for (const btn of actionButtons) {
-      const raw = `[ ${btn.label} ]`
-      const styled =
-        btn.primary && this.dirty
-          ? ctx.color
-            ? inverse(bold(theme.accent(raw)))
-            : bold(theme.accent(raw))
-          : btn.primary
-            ? bold(theme.accent(raw))
-            : theme.fg2(raw)
-      const x = visibleWidth(actionRow)
-      if (x + visibleWidth(raw) <= inner) {
-        allTargets.push({
-          id: `action:${btn.id}`,
-          x: 2 + x,
-          y: actionY,
-          width: visibleWidth(raw),
-          action: { kind: "action", action: btn.id },
-        })
-        actionRow += `${styled}  `
-      }
-    }
-
-    const arrows = ascii ? "up/down" : "↑↓"
-    const lr = ascii ? "left/right" : "←→"
-    const previewHint =
-      this.#tab === "layout" || this.#tab === "appearance" ? `p live preview on chat${sep}` : ""
-    const hintText = ` click tabs/buttons${sep}${previewHint}${arrows} field${sep}${lr} adjust${sep}enter save${sep}esc cancel`
+    const hint = renderKeyHints<MouseAction>(
+      footerItems.filter((item): item is ClickableHint<MouseAction> => !!item),
+      inner,
+      ctx,
+      hintY,
+      (hit) => allTargets.push({ ...hit, x: 2 + hit.x }),
+    )
     const bottomLine = theme.border(`${bl}${h.repeat(Math.max(0, width - 2))}${br}`)
-    void tl
 
     const frame = [
       topLine,
@@ -748,8 +712,8 @@ export class SettingsView implements LocalOverlay {
       rule,
       ...visibleBody.map(row),
       rule,
-      row(actionRow.trimEnd()),
-      row(theme.muted(truncateToWidth(hintText, inner, viewEllipsis()))),
+      row(""),
+      row(hint.line),
       bottomLine,
     ].slice(0, ctx.rows)
 
