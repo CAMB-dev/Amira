@@ -26,10 +26,12 @@ interface SubmissionDeps {
   notice?: string
   focusedSubmit?: (text: string, parts: EditorPart[], display?: string) => boolean
   /** A full-screen view's claim on the input: then every send key gives the text to the view. */
-  viewInput?: () => ViewInput | undefined
-  viewInputSent?: (claim: ViewInput) => void
-  /** A send the view refused: `text` is what it was given, undefined when nothing was sent. */
-  viewInputFailed?: (claim: ViewInput, text: string | undefined, error: unknown) => void
+  viewInput?: {
+    claim(): ViewInput | undefined
+    sent(claim: ViewInput): void
+    /** A send the view refused: `text` is what it was given, undefined when nothing was sent. */
+    failed(claim: ViewInput, text: string | undefined, error: unknown): void
+  }
   context: Parameters<CommandHost["runSkill"]>[1]
 }
 
@@ -75,7 +77,7 @@ export function createSubmission(deps: SubmissionDeps) {
   function submit(text: string, parts: EditorPart[] = [text], display?: string, how = currentEnterDoes()) {
     const trimmed = text.trim()
     const hasImages = parts.some((p) => typeof p !== "string" && "image" in p)
-    const claim = composer.clipboardPending ? undefined : deps.viewInput?.()
+    const claim = composer.clipboardPending ? undefined : deps.viewInput?.claim()
     if (claim) {
       submitToView(claim, trimmed, parts, hasImages)
       view.requestRender()
@@ -120,15 +122,15 @@ export function createSubmission(deps: SubmissionDeps) {
   function submitToView(claim: ViewInput, trimmed: string, parts: EditorPart[], hasImages: boolean) {
     if (hasImages) {
       editor.setParts(parts)
-      deps.viewInputFailed?.(claim, undefined, "Images cannot be sent here: remove them first.")
+      deps.viewInput?.failed(claim, undefined, "Images cannot be sent here: remove them first.")
       return
     }
     if (!trimmed) return
     editor.clear()
     if (claim.history) history.add(parts)
     composer.resetHistory()
-    deps.viewInputSent?.(claim)
-    const failed = (error: unknown) => deps.viewInputFailed?.(claim, trimmed, error)
+    deps.viewInput?.sent(claim)
+    const failed = (error: unknown) => deps.viewInput?.failed(claim, trimmed, error)
     try {
       const result = claim.submit(trimmed)
       if (result && typeof (result as Promise<void>).then === "function")

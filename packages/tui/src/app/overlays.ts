@@ -1,104 +1,30 @@
 // Owns dialogs, full-screen viewers, waiting forms and their input and lifecycle.
+import { type AnyEvent, type EventMap, type FrontendView, isSubagentView, type ViewInput } from "@amira/api"
+import { createUiFormBackend, type UiResponseAck } from "@amira/host"
 import {
-  type AnyEvent,
-  type EventMap,
-  type FrontendView,
-  isSubagentView,
-  type ToolDetailLevel,
-  type ViewInput,
-} from "@amira/api"
-import { createUiFormBackend, type UiRequests, type UiResponseAck } from "@amira/host"
-import {
-  type Component,
   formCardWidth,
-  type ImageStore,
   type InputEvent,
-  type MouseInput,
   matchesKey,
   type RenderContext,
   Spinner,
   type Theme,
   translateMouse,
   truncateToWidth,
-  visibleWidth,
 } from "@amira/tui-kit"
 import { Dialog, type DialogAnswer, dialogEchoLines } from "../dialog.ts"
-import {
-  type ExtensionSettingsRequest,
-  ExtensionSettingsView,
-  type ExtensionSettingsViewOptions,
-  type SettingsPageBackend,
-  uiExtensionSettingsBackend,
-} from "../extension-settings-view.ts"
-import { ExtensionViewer, type ViewSource } from "../extension-view.ts"
+import type { ExtensionSettingsRequest } from "../extension-settings-view.ts"
+import { ExtensionSettingsView, uiExtensionSettingsBackend } from "../extension-settings-view.ts"
+import { ExtensionViewer } from "../extension-view.ts"
 import { operationFormBackend } from "../form-operation-backend.ts"
-import { type FormBackend, type FormRequest, FormView } from "../form-view.ts"
+import { type FormRequest, FormView } from "../form-view.ts"
 import { KeyReference } from "../key-reference.ts"
-import type { Keybindings, KeySpec } from "../keybindings.ts"
-import type { PresenterSource } from "../tool-view.ts"
-import type { OverlayCardSpec, TranscriptView } from "../view.ts"
-import type { CommandRunner } from "./command-runner.ts"
+import type { OverlayCardSpec } from "../view.ts"
 import { DockedView } from "./dock.ts"
+import type { LocalOverlay, OverlayManagerDeps, OverlayRequestBackend } from "./overlay-deps.ts"
 import { overlayKeys } from "./startup.ts"
+import { viewFooter } from "./view-input.ts"
 
-/** A TUI-owned full-screen overlay (e.g. /settings) hosted in the viewer slot. */
-export interface LocalOverlay extends Component {
-  handleInput(e: InputEvent): boolean
-  readonly pointer?: boolean
-  readonly refreshIntervalMs?: number
-  overlayCardSpec?(width: number, ctx: Pick<RenderContext, "rows">): OverlayCardSpec | undefined
-  dispose?(): void
-}
-
-/** Cached request lifecycle plus acknowledged mutations; no host callbacks reach remote editors. */
-export interface OverlayRequestBackend {
-  requestState(requestId: string): "pending" | "settled" | "unknown"
-  respond(requestId: string, value: unknown): UiResponseAck | Promise<UiResponseAck>
-  form(request: FormRequest): FormBackend
-  settings(request: ExtensionSettingsRequest): SettingsPageBackend
-}
-
-export interface OverlayManagerDeps {
-  ui?: UiRequests
-  requests?: OverlayRequestBackend
-  views?: ViewSource
-  keys: Keybindings
-  theme: Theme
-  presenters?: PresenterSource
-  hyperlinks?: boolean | "web"
-  images?: () => ImageStore | undefined
-  previewTheme?: ExtensionSettingsViewOptions["previewTheme"]
-  toolDetail?: () => ToolDetailLevel
-  env: Record<string, string | undefined>
-  reaches: (spec: KeySpec) => boolean
-  view: () => TranscriptView
-  /** Emits on the active session's bus, which can change while the UI is open. */
-  emitWaiting: (data: EventMap["ui.waiting"]) => void
-  working: () => boolean
-  interrupt: () => void
-  approvalCancelled?: (request: EventMap["ui.request"]) => void
-  /** Captures the owning turn when a dialog is first announced, not when it is answered. */
-  approvalCancellation?: (request: EventMap["ui.request"]) => () => void
-  conversationChrome?: (width: number, ctx: RenderContext) => string[]
-  pointerHint?: () => string | undefined
-  quitting: () => boolean
-  editorEmpty: () => boolean
-  searchActive: () => boolean
-  searchHint: (theme: Theme, width: number) => string | undefined
-  inputFocused: (focused: boolean) => void
-  renderInput: (width: number, ctx: RenderContext, budget: number) => string[]
-  handleInputPointer?: (event: MouseInput) => boolean
-  /**
-   * The main status (model, mode) fitted to `width`, for the footer of a full-screen view that
-   * hides the input; empty when there is none.
-   */
-  footerStatus?: (width: number, ctx: RenderContext) => string
-  /** A completion list or history search is open in the input: Esc is theirs. */
-  inputListOpen?: () => boolean
-  /** A full-screen view claimed the input (ViewControl.setInput), changed its claim or released it. */
-  inputClaimChanged?: (claim: ViewInput | undefined, previous: ViewInput | undefined) => void
-  commandActivity?: () => Pick<CommandRunner, "animationActive" | "tickAnimation">
-}
+export type { LocalOverlay, OverlayManagerDeps, OverlayRequestBackend } from "./overlay-deps.ts"
 
 /** Dialogs and full-screen views over the conversation, including forms waiting for their turn. */
 export class OverlayManager {
@@ -119,7 +45,7 @@ export class OverlayManager {
   private readonly settledRequests = new Set<string>()
   private bottomVisible = true
   private commandRowVisible = true
-  /** The claim last reported through inputClaimChanged. */
+  /** The claim last reported through viewInput.changed. */
   private claim: ViewInput | undefined
   /**
    * Forms (ui.form) waiting to be shown full screen, oldest first; the first one is open while
@@ -189,7 +115,7 @@ export class OverlayManager {
     if (claim === this.claim) return
     const previous = this.claim
     this.claim = claim
-    this.deps.inputClaimChanged?.(claim, previous)
+    this.deps.viewInput?.changed(claim, previous)
     if (!claim && !this.form && this.viewer instanceof ExtensionViewer && !this.viewer.focused)
       this.focusView(this.viewer, true)
   }
@@ -289,7 +215,8 @@ export class OverlayManager {
       const rows = this.viewer.render(width, { ...ctx, rows: this.inputTop })
       while (rows.length < this.inputTop) rows.push("")
       this.syncAnimation()
-      return [...rows, this.viewFooter(this.viewer, width, ctx)]
+      const viewer = this.viewer
+      return [...rows, viewFooter(width, ctx, (w) => viewer.focusHint(ctx.theme, w), this.deps.footerStatus)]
     }
     if (this.viewer instanceof ExtensionViewer) {
       const budget = Math.max(1, Math.min(Math.floor(ctx.rows / 3), ctx.rows - 2))
@@ -308,17 +235,6 @@ export class OverlayManager {
     const rows = this.viewer?.render(width, ctx) ?? []
     this.syncAnimation()
     return rows
-  }
-
-  /** `  keys ··· model · mode`: the view's hint, with the main status at the right when it fits. */
-  private viewFooter(viewer: ExtensionViewer, width: number, ctx: RenderContext): string {
-    const room = Math.max(1, width - 3)
-    const status = this.deps.footerStatus?.(Math.max(0, Math.min(48, Math.floor(room / 2))), ctx) ?? ""
-    const statusWidth = visibleWidth(status)
-    const hint = viewer.focusHint(ctx.theme, Math.max(1, room - (statusWidth ? statusWidth + 2 : 0)))
-    if (!statusWidth) return `  ${hint}`
-    const gap = Math.max(2, room - visibleWidth(hint) - statusWidth)
-    return `  ${hint}${" ".repeat(gap)}${status}`
   }
 
   waitingChanged(change: EventMap["ui.waiting"]["change"]) {
@@ -460,7 +376,7 @@ export class OverlayManager {
     }
     if (!viewer.focused) {
       // A claimed input belongs to its page: Esc always goes back to it, keeping the draft.
-      const claimed = viewer === this.viewer && !this.deps.inputListOpen?.()
+      const claimed = viewer === this.viewer && !this.deps.viewInput?.listOpen()
       if (!this.deps.searchActive() && matchesKey(e, "escape") && (claimed || this.deps.editorEmpty())) {
         this.focusView(viewer, true)
         return true

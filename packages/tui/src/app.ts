@@ -7,13 +7,11 @@ import {
   DEFAULT_TUI_SUBMIT_WHILE_WORKING,
   type EventMap,
   type ToolDetailLevel,
-  type ViewInput,
 } from "@amira/api"
 import { type Agent, MODE_SUMMARY } from "@amira/core"
 import {
   chooseImageSupport,
   detectEnv,
-  type EditorPart,
   type InputEvent,
   InputReader,
   ProcessTerminal,
@@ -22,7 +20,6 @@ import {
   supportsHyperlinks,
   type Terminal,
 } from "@amira/tui-kit"
-import { swapEditorDraft } from "../../tui-kit/src/internal/editor-state.ts"
 import { createTurnActivity, statusRetryLabel } from "./app/activity.ts"
 import { createBottomArea } from "./app/bottom-area.ts"
 import { createCommandRunner } from "./app/command-runner.ts"
@@ -56,9 +53,9 @@ import {
 import { createSubmission } from "./app/submission.ts"
 import { createTerminalStatus, interactiveBanner, withFullscreenTerminal } from "./app/terminal.ts"
 import { RuntimeThemes } from "./app/themes.ts"
+import { createViewInput } from "./app/view-input.ts"
 import { copyLastReply } from "./clipboard.ts"
 import { displayHistory, displayOutput } from "./display-history.ts"
-import { oneLine } from "./extension-view-rendering.ts"
 import { compactionNotice } from "./format.ts"
 import { createFullscreenView } from "./fullscreen-view.ts"
 import { glyphs } from "./glyphs.ts"
@@ -121,10 +118,6 @@ async function runFullscreen(
   const activity = createTurnActivity()
   // Turn display state: provider tool rows and transient hint notes.
   const hint = createHintNote(() => view.requestRender())
-  /** The main draft, set aside while a full-screen view claims the input (ViewControl.setInput). */
-  let mainDraft: EditorPart[] | undefined
-  /** What the claimed input's last send failed with, shown in its border until the next. */
-  let claimError: { claim: ViewInput; text: string } | undefined
   const showNote = hint.show
   const keys = opts.keybindings ?? new Keybindings(defaultKeys(detectEnv(env)))
   /** What Enter does with a message while a turn runs; the queue key does the other. */
@@ -178,7 +171,6 @@ async function runFullscreen(
     changed: suggestion.changed,
     runPopup: (line) => {
       suggestion.clear()
-      // A claimed input sends a picked command to its view as text, like any other line.
       if (overlays.inputClaim) return submission.submit(line)
       if (focus.guardCommand(line)) return
       if (line.startsWith("$")) submission.runSkill(line)
@@ -240,16 +232,7 @@ async function runFullscreen(
     },
     conversationFocused: () => !!focus.conversation,
     themePreview: () => themes.previewing,
-    inputClaim: () => {
-      const claim = overlays.inputClaim
-      if (!claim) return undefined
-      const hint = oneLine(claim.hint ?? "") || "this view"
-      return {
-        placeholder: oneLine(claim.placeholder),
-        label: `${glyphs.goesTo} ${hint}`,
-        error: claimError?.claim === claim ? claimError.text : undefined,
-      }
-    },
+    inputClaim: () => viewInput.border(),
     activityVisible: (visible, ctx) => shimmerClock.visibility(visible, ctx),
     commandVisible: (visible) => overlays.syncAnimation(undefined, visible),
     view: () => view,
@@ -279,6 +262,7 @@ async function runFullscreen(
     filePicker: composer.filePicker,
     suggestion: suggestion.visible,
   })
+  const viewInput = createViewInput({ editor, composer, suggestion, ui: () => overlays, view: () => view })
   const overlays = new OverlayManager({
     ui: opts.ui,
     requests: opts.requests,
@@ -318,26 +302,7 @@ async function runFullscreen(
     },
     renderInput: bottomArea.overlayInput,
     footerStatus: (width, ctx) => bottomArea.overlayStatus(width, ctx),
-    inputListOpen: () =>
-      composer.search.active || composer.popups.some((popup) => popup.visible) || composer.filePicker.visible,
-    inputClaimChanged: (claim, previous) => {
-      claimError = undefined
-      // The main draft waits while a view owns the input, and the view's draft goes with it.
-      if (claim && !previous) {
-        composer.search.cancel()
-        mainDraft = editor.getParts()
-        swapEditorDraft(editor, [])
-      } else if (!claim && previous) {
-        composer.search.cancel()
-        swapEditorDraft(editor, mainDraft ?? [])
-        mainDraft = undefined
-      } else return
-      composer.cancelClipboard()
-      composer.resetHistory()
-      for (const popup of composer.popups) popup.update("")
-      composer.filePicker.update("")
-      suggestion.changed()
-    },
+    viewInput,
     handleInputPointer: (event) => bottomArea.handleOverlayPointer(event, composer.handleCompletionKey),
   })
   // Turn display state: the detail level read by the transcript view.
@@ -383,12 +348,7 @@ async function runFullscreen(
   const mainView = createFullscreenView(host)
   let view: TranscriptView = mainView
   const focus = createNativeFocus({
-    // A switch saves the editor as the outgoing draft: the main one, not a view's.
-    releaseInput: () => {
-      if (mainDraft === undefined) return
-      swapEditorDraft(editor, mainDraft)
-      mainDraft = undefined
-    },
+    releaseInput: () => viewInput.release(),
     ui: opts.ui,
     editor,
     mainView,
@@ -476,18 +436,7 @@ async function runFullscreen(
     editor,
     history: focus.history,
     focusedSubmit: (text, parts, display) => focus.submit(text, parts, display),
-    viewInput: () => overlays.inputClaim,
-    viewInputSent: () => {
-      claimError = undefined
-    },
-    viewInputFailed: (claim, text, error) => {
-      const message = error instanceof Error ? error.message : String(error)
-      if (text !== undefined) view.notice("warning", `View input: ${message}`)
-      if (overlays.inputClaim !== claim) return
-      claimError = { claim, text: `${glyphs.error} ${oneLine(message)}` }
-      if (text !== undefined && editor.isEmpty) editor.setText(text)
-      view.requestOverlayRender()
-    },
+    viewInput,
     commands,
     composer,
     commandRunner,
@@ -840,10 +789,8 @@ async function runFullscreen(
       submission.submitDraft("queue")
     } else if (keys.is(e, "cancel")) {
       composer.cancelClipboard()
-      if (overlays.inputClaim) {
-        // Never the main turn from a view's input: clear its draft, then give the view the keys.
-        if (!editor.isEmpty) suggestion.clearDraft()
-        else overlays.focusInputView()
+      if (viewInput.cancel()) {
+        // A view's input: its draft, then the view, never the main turn.
       } else if (focus.conversation) {
         if (focus.busy) focus.interrupt()
         else if (focus.conversation && !editor.isEmpty) suggestion.clearDraft()
