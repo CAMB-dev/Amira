@@ -66,6 +66,7 @@ test("a dock containing only an input retains mouse focus across fitting redraws
 test("fullscreen extension composer completion and confirmation accept SGR clicks", async () => {
   const answers: boolean[] = []
   let ran = 0
+  const sent: string[] = []
   const s = await setup([], {
     cols: 100,
     rows: 36,
@@ -74,6 +75,12 @@ test("fullscreen extension composer completion and confirmation accept SGR click
       (api) => {
         api.registerView({
           kind: "pointer-view",
+          onOpen: (_data, view) =>
+            view.setInput?.({
+              placeholder: "Message the view",
+              submit: (text) => void sent.push(text),
+              completions: true,
+            }),
           title: () => "Pointer view",
           render: () => [{ kind: "text", text: "View body" }],
           keys: [
@@ -106,7 +113,8 @@ test("fullscreen extension composer completion and confirmation accept SGR click
   try {
     s.terminal.send("/pointer-view\r")
     await waitFor(() => s.live().includes("View body"), "extension view")
-    s.terminal.send("x")
+    // The claim took the keyboard to the composer; Esc gives it back to the view's keys.
+    s.terminal.send("\x1b[27ux")
     await waitFor(() => s.live().includes("y proceed"), "view confirmation")
     click(s, "View body")
     await Bun.sleep(30)
@@ -118,7 +126,10 @@ test("fullscreen extension composer completion and confirmation accept SGR click
     await waitFor(() => s.live().includes("Mouse action candidate"), "overlay completion")
     click(s, "Mouse action candidate")
     click(s, "Mouse action candidate")
-    await waitFor(() => ran === 1, "overlay completion runs")
+    // The view claimed the input: the picked command goes to it as text and never runs in main.
+    await waitFor(() => sent.length === 1, "overlay completion sent to the view")
+    expect(sent).toEqual(["/mouse-run"])
+    expect(ran).toBe(0)
     s.terminal.send("\x1b[<2;5;5M")
     await waitFor(() => s.live().includes("Clicks go to Amira here:"), "paste hint over fullscreen view")
   } finally {

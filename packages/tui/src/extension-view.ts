@@ -1,11 +1,10 @@
 import type {
-  CommandOutputLevel,
-  FrontendView,
   ToolDetailLevel,
   UiControl,
   UiState,
   ViewControl,
   ViewDefinition,
+  ViewInput,
   ViewLine,
   ViewRenderOptions,
 } from "@amira/api"
@@ -25,6 +24,7 @@ import {
 } from "@amira/tui-kit"
 import { terminalText } from "./diff-view.ts"
 import { oneLine, viewReplyRows, wrapViewLines } from "./extension-view-rendering.ts"
+import type { ExtensionViewerOptions, ViewPage } from "./extension-view-types.ts"
 import { glyphs, viewEllipsis } from "./glyphs.ts"
 import { fitViewHint, styleHint } from "./hint.ts"
 import {
@@ -60,49 +60,7 @@ import { confirmationText, ViewPromptHits } from "./view-pointer.ts"
 
 export { wrapViewLines } from "./extension-view-rendering.ts"
 
-/** Where the TUI finds the view kinds extensions registered. */
-export interface ViewSource {
-  get(kind: string): ViewDefinition | undefined
-  /** Host lifecycle support; simple standalone view sources may omit it. */
-  owner?(view: FrontendView): object | undefined
-  canOpen?(view: FrontendView): boolean
-  watch?(view: FrontendView, close: () => void): () => void
-}
-
-interface ViewPage {
-  title?: string
-  data?: unknown
-  ui?: UiRuntime
-  scrolls: Map<string | undefined, { scroll: ScrollView; placed: boolean }>
-}
-
-export interface ExtensionViewerOptions {
-  /** OSC 8 policy for host-rendered replies; remote views allow only web targets. */
-  hyperlinks?: boolean | "web"
-  /** A dock initially leaves keyboard focus in the main composer. */
-  placement?: "fullscreen" | "dock"
-  /** The host supplies a shared focus hint below the composer. */
-  hostFocus?: boolean
-  /** Host navigation and scrolling; extension-defined shortcuts remain the extension's. */
-  keys?: Keybindings
-  /** Initial root-page widget state, applied before lifecycle hooks and the first render. */
-  state?: Partial<UiState>
-  /** Titles of main-session dialogs waiting for an answer; shown as a banner. */
-  waiting?: () => string[]
-  now?: () => number
-  /** Called when the user (or the view) asks to leave it. */
-  onClose?: () => void
-  /** Asks for a redraw, for key handlers that changed the data. */
-  requestRender?: () => void
-  /** Reports a view that threw, e.g. as an extension error; the view shows a line instead. */
-  onError?: (error: string) => void
-  /** Prints view output into the conversation. */
-  onPrint?: (text: string, level?: CommandOutputLevel) => void
-  /** Presents finished calls with the same registry as the main transcript. */
-  presenters?: PresenterSource
-  /** The transcript's current tool-output level, until changed within this view. */
-  toolDetail?: () => ToolDetailLevel
-}
+export type { ExtensionViewerOptions, ViewSource } from "./extension-view-types.ts"
 
 /**
  * A full-screen view an extension registered (ViewDefinition), over the data a command
@@ -209,8 +167,10 @@ export class ExtensionViewer implements Component {
     if (this.#disposed) return
     this.#answer(undefined)
     this.#confirmed(false)
+    const claimed = !!this.input
     this.#pages.push(this.#newPage(page))
     this.#uiDirty = true
+    if (claimed) this.#opts.onInputChange?.()
     this.#opts.requestRender?.()
   }
 
@@ -218,8 +178,10 @@ export class ExtensionViewer implements Component {
     if (this.#disposed || this.#pages.length === 1) return
     this.#answer(undefined)
     this.#confirmed(false)
+    const before = this.input
     this.#pages.pop()!.ui?.dispose()
     this.#uiDirty = true
+    if (this.input !== before) this.#opts.onInputChange?.()
     this.#opts.requestRender?.()
   }
 
@@ -250,19 +212,32 @@ export class ExtensionViewer implements Component {
     return !!this.#ui?.selectable
   }
 
+  /** What the main input does for this page, when the view claims it; never for a dock. */
+  get input(): ViewInput | undefined {
+    return this.#disposed || this.#opts.placement === "dock" ? undefined : this.#page.input
+  }
+
   /**
    * Shared bottom hint, including a host-owned route out even with hidden view chrome. A view
    * that draws its own footer (hostKeys "none") gets only the route out, not the host keys again.
    */
   focusHint(theme: Theme, width: number, inputEmpty = true): string {
-    const toggle = this.needsTab ? (this.#keys.label("view.focus") ?? "") : "tab"
-    if (!this.focused) return viewInputHint(theme, width, toggle, inputEmpty, this.#opts.placement === "dock")
+    // A full-screen view without a claim on the input hides it: there is nothing to switch to.
+    const toggle =
+      this.#opts.placement !== "dock" && !this.input
+        ? ""
+        : this.needsTab
+          ? (this.#keys.label("view.focus") ?? "")
+          : "tab"
+    // A claimed input belongs to the page: Esc returns there even with a draft.
+    if (!this.focused)
+      return viewInputHint(theme, width, toggle, inputEmpty || !!this.input, this.#opts.placement === "dock")
     return fitViewHint(
       [
         !this.#prompt &&
           !this.#confirm &&
           this.#view.hostKeys !== "none" && {
-            text: this.#keyBar(theme, Math.max(1, width - toggle.length - 11)),
+            text: this.#keyBar(theme, Math.max(1, width - (toggle ? toggle.length + 11 : 0))),
             priority: 1,
           },
         toggle && { text: styleHint(`${toggle} ${glyphs.goesTo} input`, theme), priority: 10 },
@@ -282,8 +257,10 @@ export class ExtensionViewer implements Component {
     }
     this.#data = data
     if (state !== undefined) {
+      const claimed = !!this.input
       for (const page of this.#pages) page.ui?.dispose()
       this.#pages = [this.#newPage({ state })]
+      if (claimed) this.#opts.onInputChange?.()
     }
     this.#uiDirty = true
   }
@@ -462,6 +439,14 @@ export class ExtensionViewer implements Component {
           this.#opts.requestRender?.()
         })
       },
+      setInput: (input) => {
+        if (this.#disposed || this.#opts.placement === "dock") return
+        const page = this.#page
+        if (page.input === input) return
+        page.input = input
+        this.#opts.onInputChange?.()
+        this.#opts.requestRender?.()
+      },
       confirm: (question, opts) => {
         if (this.#opts.placement === "dock") return Promise.resolve(false)
         this.#answer(undefined)
@@ -505,7 +490,9 @@ export class ExtensionViewer implements Component {
       page.ui?.dispose()
     }
     this.#uiFrame = undefined
+    const claimed = this.#opts.placement !== "dock" && !!this.#page.input
     if (this.#mounted) this.#call("onClose", () => this.#view.onClose?.(this.#data))
+    if (claimed) this.#opts.onInputChange?.()
   }
 
   render(width: number, ctx: RenderContext): string[] {

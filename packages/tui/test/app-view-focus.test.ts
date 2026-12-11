@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { UiContext, ViewDefinition } from "@amira/api"
 import { CURSOR_MARKER, defaultTheme, Editor } from "@amira/tui-kit"
 import { InputBox } from "../src/input-box.ts"
-import { closeImageApp, setup, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, setup, waitFor } from "./app-harness.ts"
 
 test("composer focus uses accent beside a view, muted when inactive, and restores the usual border", () => {
   const editor = new Editor()
@@ -28,6 +28,7 @@ for (const mode of ["fullscreen"] as const) {
       let selected: string | undefined
       const definition: ViewDefinition = {
         kind: "focus-test",
+        onOpen: claimInput,
         title: () => "Focus test",
         follow: false,
         keys: [{ key: "m", label: "message", run: () => actions++ }],
@@ -83,6 +84,10 @@ for (const mode of ["fullscreen"] as const) {
       const hint = (text: string) => waitFor(() => s.live().includes(text), text)
       try {
         s.terminal.send("/focus-test\r")
+        // The claim made on open takes the keyboard to the composer; Esc gives it to the view.
+        await hint("esc → view")
+        expect(focused).toBe(false)
+        s.terminal.send("\x1b[27u")
         await hint("tab → input")
         expect(focused).toBe(true)
         s.terminal.send("m")
@@ -117,17 +122,16 @@ for (const mode of ["fullscreen"] as const) {
         s.terminal.send("\t")
         await hint("tab → input")
 
-        // Unhandled printable keys go through the real editor. Esc keeps the draft intact.
+        // Unhandled printable keys go through the real editor. Esc in the view's own input
+        // returns to the view even with a draft, and keeps the draft intact.
         s.terminal.send("z")
         await waitFor(() => s.live().includes("│ › z"), "printable in composer")
         expect(focused).toBe(false)
-        expect(s.screen.lines.at(-1)).not.toContain("esc → view")
+        expect(s.screen.lines.at(-1)).toContain("esc → view")
         s.terminal.send("\x1b[27u")
-        await s.idle()
-        expect(s.live()).toContain("│ › z")
-        expect(focused).toBe(false)
-        s.terminal.send("\t")
         await hint("tab → input")
+        expect(s.live()).toContain("│ › z")
+        expect(focused).toBe(true)
         s.terminal.send("\t")
         await hint("tab → view")
         expect(s.live()).toContain("│ › z")
@@ -163,7 +167,12 @@ for (const mode of ["fullscreen"] as const) {
               answered = true
             })
           }
-          api.registerView({ kind: "hidden-dialog", title: () => "Hidden dialog view", render: () => [] })
+          api.registerView({
+            kind: "hidden-dialog",
+            title: () => "Hidden dialog view",
+            render: () => [],
+            onOpen: claimInput,
+          })
           api.registerCommand({
             name: "hidden-dialog",
             description: "Open",
@@ -174,10 +183,11 @@ for (const mode of ["fullscreen"] as const) {
     })
     try {
       s.terminal.send("/hidden-dialog\r")
-      await waitFor(() => s.live().includes("tab → input"), "view opened")
+      // The claim made on open has the composer focused.
+      await waitFor(() => s.live().includes("esc → view"), "view opened")
       ask()
       await waitFor(() => s.host.ui.pending.length === 1, "confirmation waiting behind view")
-      s.terminal.send("\tn")
+      s.terminal.send("n")
       await waitFor(() => s.live().includes("│ › n"), "visible composer receives n")
       expect(answered).toBe(false)
       expect(s.host.ui.pending).toHaveLength(1)
@@ -247,6 +257,7 @@ for (const mode of ["fullscreen"] as const) {
         (api) => {
           api.registerView({
             kind: "local-input",
+            onOpen: claimInput,
             title: () => "Local input",
             needsTab: true,
             keys: [{ key: "p", label: "prompt" }],
@@ -281,6 +292,10 @@ for (const mode of ["fullscreen"] as const) {
     try {
       s.terminal.send("/local-input\r")
       await waitFor(() => !!context, "local editor")
+      // The claim made on open has the composer focused; Esc gives the keys to the view.
+      await waitFor(() => context.focused === false, "claimed composer focused")
+      s.terminal.send("\x1b[27u")
+      await waitFor(() => context.focused === true, "view focused")
       s.terminal.send("/iq")
       await waitFor(() => context.state.inputValues.local === "/iq", "view editor owns printable keys")
       expect(context.focused).toBe(true)
@@ -380,6 +395,7 @@ for (const mode of ["fullscreen"] as const) {
         (api) => {
           api.registerView({
             kind: "tab-test",
+            onOpen: claimInput,
             title: () => "Tab test",
             needsTab: true,
             keys: [
@@ -398,6 +414,8 @@ for (const mode of ["fullscreen"] as const) {
     })
     try {
       s.terminal.send("/tab-test\r")
+      await waitFor(() => s.live().includes("f6 → view"), "claimed composer focused")
+      s.terminal.send("\x1b[27u")
       await waitFor(() => s.live().includes("f6 → input"), "fallback hint")
       s.terminal.send("\t")
       await waitFor(() => switches === 1, "view Tab")

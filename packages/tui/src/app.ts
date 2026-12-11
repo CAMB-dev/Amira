@@ -53,6 +53,7 @@ import {
 import { createSubmission } from "./app/submission.ts"
 import { createTerminalStatus, interactiveBanner, withFullscreenTerminal } from "./app/terminal.ts"
 import { RuntimeThemes } from "./app/themes.ts"
+import { createViewInput } from "./app/view-input.ts"
 import { copyLastReply } from "./clipboard.ts"
 import { displayHistory, displayOutput } from "./display-history.ts"
 import { compactionNotice } from "./format.ts"
@@ -157,6 +158,7 @@ async function runFullscreen(
     commands,
     files,
     commandsEnabled: () => !focus.conversation,
+    claim: () => overlays.inputClaim,
     agent: () => focus.conversation ?? agent,
     env,
     terminal,
@@ -169,6 +171,7 @@ async function runFullscreen(
     changed: suggestion.changed,
     runPopup: (line) => {
       suggestion.clear()
+      if (overlays.inputClaim) return submission.submit(line)
       if (focus.guardCommand(line)) return
       if (line.startsWith("$")) submission.runSkill(line)
       else commandRunner.run(line)
@@ -229,6 +232,7 @@ async function runFullscreen(
     },
     conversationFocused: () => !!focus.conversation,
     themePreview: () => themes.previewing,
+    inputClaim: () => viewInput.border(),
     activityVisible: (visible, ctx) => shimmerClock.visibility(visible, ctx),
     commandVisible: (visible) => overlays.syncAnimation(undefined, visible),
     view: () => view,
@@ -258,6 +262,7 @@ async function runFullscreen(
     filePicker: composer.filePicker,
     suggestion: suggestion.visible,
   })
+  const viewInput = createViewInput({ editor, composer, suggestion, ui: () => overlays, view: () => view })
   const overlays = new OverlayManager({
     ui: opts.ui,
     requests: opts.requests,
@@ -296,6 +301,8 @@ async function runFullscreen(
       suggestion.changed()
     },
     renderInput: bottomArea.overlayInput,
+    footerStatus: (width, ctx) => bottomArea.overlayStatus(width, ctx),
+    viewInput,
     handleInputPointer: (event) => bottomArea.handleOverlayPointer(event, composer.handleCompletionKey),
   })
   // Turn display state: the detail level read by the transcript view.
@@ -341,6 +348,7 @@ async function runFullscreen(
   const mainView = createFullscreenView(host)
   let view: TranscriptView = mainView
   const focus = createNativeFocus({
+    releaseInput: () => viewInput.release(),
     ui: opts.ui,
     editor,
     mainView,
@@ -428,6 +436,7 @@ async function runFullscreen(
     editor,
     history: focus.history,
     focusedSubmit: (text, parts, display) => focus.submit(text, parts, display),
+    viewInput,
     commands,
     composer,
     commandRunner,
@@ -765,6 +774,7 @@ async function runFullscreen(
     } else if (
       keys.is(e, "history.prev") &&
       editor.isEmpty &&
+      !overlays.inputClaim &&
       (focus.conversation ? focus.popQueuedToEditor() : outbox.popQueuedToEditor())
     ) {
       // Empty-editor Up recalls the latest queued message back into the input for editing.
@@ -779,7 +789,9 @@ async function runFullscreen(
       submission.submitDraft("queue")
     } else if (keys.is(e, "cancel")) {
       composer.cancelClipboard()
-      if (focus.conversation) {
+      if (viewInput.cancel()) {
+        // A view's input: its draft, then the view, never the main turn.
+      } else if (focus.conversation) {
         if (focus.busy) focus.interrupt()
         else if (focus.conversation && !editor.isEmpty) suggestion.clearDraft()
         else if (focus.conversation) showNote(`Press ${keys.label("view.focus") ?? "F6"} to return to main.`)
@@ -788,7 +800,7 @@ async function runFullscreen(
       } else if (activity.working) outbox.interrupt()
       else if (!editor.isEmpty) suggestion.clearDraft()
       else return quitOrWarn("cancel")
-    } else if (keys.is(e, "exit") && !activity.working && editor.isEmpty) {
+    } else if (keys.is(e, "exit") && !activity.working && editor.isEmpty && !overlays.inputClaim) {
       if (focus.unfocus()) return redraw()
       return quitOrWarn("exit")
     } else if (keys.is(e, "copy.reply")) {
@@ -800,15 +812,15 @@ async function runFullscreen(
       bottomArea.togglePanels()
     } else if (keys.is(e, "panels.next-tab") && bottomArea.nextPanelTab()) {
       // Shows the next live panel of the tabbed dock.
-    } else if (keys.is(e, "permissions.mode")) {
-      // The user's choice for the whole session tree, sub-agents included; the border shows it.
+    } else if (keys.is(e, "permissions.mode") && !overlays.inputClaim) {
+      // The whole session tree's mode, shown in the border; a view's claim hides it there.
       if (focus.conversation)
         return showNote(`Return to main with ${keys.label("view.focus") ?? "F6"} to change permission mode.`)
       const mode = agent.permissions.cycleMode()
       agent.bus.emit("ui.render", {}, { sessionId: agent.sessionId })
       showNote(`Permission mode: ${mode} — ${MODE_SUMMARY[mode]}`)
-    } else if (keys.is(e, "help") && editor.isEmpty) {
-      // Lists open only on text, so an empty input has none; a dialog took the key above.
+    } else if (keys.is(e, "help") && editor.isEmpty && !overlays.inputClaim) {
+      // Lists open only on text, so an empty input has none; a view's claim types the key.
       return overlays.openKeyReference()
     } else if (composer.editKey(e)) {
       // An editing key of the input (cut, paste back, undo, the external editor).

@@ -354,7 +354,7 @@ the terminal, wrapping, scrolling, prompts and confirmations. The `subagent` kin
 opening a child from a transcript block reports that the live view is unavailable.
 
 When the terminal delivers it, F6 toggles focus between the view and the composer in all
-views, including default views. The configurable
+views that show the composer (see below), including default views. The configurable
 `view.focus` action defaults to `["f6", "ctrl+tab"]`; Ctrl+Tab is an alias where delivered, but
 Windows Terminal may intercept it and legacy terminals may report it as plain Tab. F6 avoids
 those Ctrl+Tab issues, but VS Code's integrated terminal intercepts F6 by default because
@@ -369,6 +369,27 @@ its default focus hints show `f6→input/view`, not Ctrl+Tab. Host focus switchi
 Shift+Tab. The built-in sub-agent view declares this option. See
 [Extension views](keybindings.md#extension-views) for `/`, `i`, printable-key routing, Esc and
 focus styling. Active view-local inputs and prompts keep their own input.
+
+A full-screen view hides the main composer unless it claims it, so nothing typed on a view's
+page reaches the main conversation by mistake. Without a claim the view keeps the keyboard,
+its footer shows its keys with the main model and permission mode at the right, and the
+`→ input` hints go; Esc or q closes the page and brings the composer back. To take text on a
+page, for example a message for a chat thread, call
+`view.setInput?.({ placeholder, hint?, submit, history?, completions? })` from `onOpen`,
+`onEvent` or a key handler. The composer then shows `placeholder`, its border reads
+`→ <hint>` instead of the model and mode, and Enter (or any send key) clears it and calls
+`submit(text)` with the trimmed text, never the main conversation. A new claim takes the
+keyboard to the composer, so a message starting with a view key such as `q` is text. There `?`
+is text too, and Shift+Tab and the exit key leave the hidden main session alone. A throw or rejection shows
+in the border and as a warning, and the text comes back into an empty composer. Prompt
+history and the `/`, `$` and `@` lists stay off unless `history: true` or `completions: true`;
+a command picked from the list is sent as text. Esc in the composer returns to the view and
+keeps the draft; Ctrl+C clears the draft, then returns to the view. The main draft is set
+aside while a claim is active and comes back when it ends. A claim belongs to the current
+page: a pushed page starts without one, popping restores the previous page's, and
+`setInput(undefined)` releases it. Docks never hide or claim the composer, and built-in
+full-screen pages such as `/settings` hide it too. `setInput` and `ViewInput` arrived in API
+0.1.74.
 
 `title(data, opts)` returns `string | ViewLine` for the first line. A string keeps the
 default `◆` marker; a semantic `ViewLine` supplies the whole title without an automatic

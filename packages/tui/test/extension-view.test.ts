@@ -161,7 +161,11 @@ test("a command opens an extension's view over its data; it follows changes, run
   expect(lines[1]).toBe("1/2 done")
   expect(lines[2]).toBe("─".repeat(80))
   expect(lines.slice(3, 5)).toEqual(["✓ read the diff", "… check the tests"])
-  expect(lines.at(-1)).toBe("  x cancel · c close · ↑↓ pgup pgdn home end scroll · esc close · tab → input")
+  // No claim on the input: it is hidden, and the footer ends with the main model and mode instead.
+  expect(lines.at(-1)).toBe(
+    `  x cancel · c close · ↑↓ pgup pgdn home end scroll · esc close${" ".repeat(7)}m1 · auto`,
+  )
+  expect(s.view()).not.toContain("Message Amira")
 
   // The extension changes its data and asks for a redraw: the view shows it.
   s.data.steps.push({ title: "write the summary", state: "running" })
@@ -204,9 +208,9 @@ test("a long body starts at its top unless the view follows its end; the body sc
   top.terminal.send("/progress\r")
   await waitFor(() => top.view().includes("read the diff"), "the top")
   expect(top.screen.lines[2]).toBe("read the diff")
-  expect(top.screen.lines.at(-1)).toMatch(/^ {2}1–6 of 42 · /)
+  expect(top.screen.lines.at(-1)).toMatch(/^ {2}1–9 of 42 · /)
   top.terminal.send("\x1b[B")
-  await waitFor(() => top.screen.lines.at(-1)!.startsWith("  2–7 of 42"), "scrolled a row")
+  await waitFor(() => top.screen.lines.at(-1)!.startsWith("  2–10 of 42"), "scrolled a row")
   // Ctrl+C leaves the view, not Amira.
   top.terminal.send("\x03")
   await waitFor(() => top.view().includes("│ › Message Amira"), "closed")
@@ -309,8 +313,8 @@ test("a key can ask to confirm first: y goes ahead, any other key does not", asy
   await waitFor(() => s.view().includes("check the tests"), "the view")
   s.terminal.send("x")
   const question = "  Stop the run? y stops it · any other key keeps it running"
-  await waitFor(() => s.screen.lines.at(-5) === question, "the question")
-  expect(s.screen.lines.slice(-5, -3)).toEqual([question, `╭${"─".repeat(78)}╮`])
+  await waitFor(() => s.screen.lines.at(-2) === question, "the question")
+  expect(s.screen.lines.at(-1)).toBe(`${" ".repeat(70)}m1 · auto`)
   // Any other key keeps it running, and is used up: "q" does not close the view.
   s.terminal.send("q")
   await waitFor(() => answers.length === 1, "no")
@@ -834,7 +838,9 @@ test("a key can ask for a line of text at the bottom of the view; Esc cancels it
   // Keys go to the prompt: "q" and "m" are typed, not run.
   s.terminal.send("q m\r")
   await waitFor(() => s.view().includes("sent: hi q m"), "the answer")
-  expect(s.screen.lines.at(-1)).toBe("  m message · ↑↓ pgup pgdn home end scroll · esc close · tab → input")
+  expect(s.screen.lines.at(-1)).toBe(
+    `  m message · ↑↓ pgup pgdn home end scroll · esc close${" ".repeat(16)}m1 · auto`,
+  )
   s.terminal.send("m")
   await waitFor(
     () => s.screen.lines.some((line) => line.startsWith("  Message to writer:")),

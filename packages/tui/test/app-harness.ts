@@ -14,6 +14,7 @@ import {
   type SkillDefinition,
   type TuiSettings,
   textResult,
+  type ViewControl,
 } from "@amira/api"
 import type { SessionStore } from "@amira/core"
 import { Agent, EventBus, InterceptorRegistry, ToolRegistry } from "@amira/core"
@@ -344,4 +345,12 @@ export async function skillSetup(steps: MockStep[], o: SetupOptions = {}) {
   })
   agent = s.agent
   return s
+}
+
+/**
+ * A full-screen view's onOpen that claims the composer as it used to work under every view:
+ * the placeholder, history and completion lists of the main input, its text going nowhere.
+ */
+export function claimInput(_data: unknown, view: ViewControl): void {
+  view.setInput?.({ placeholder: "Message Amira", submit: () => {}, history: true, completions: true })
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { UiContext } from "@amira/api"
 import { defaultKeys, parseKeybindings } from "../src/keybindings.ts"
-import { closeImageApp, setup, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, setup, waitFor } from "./app-harness.ts"
 
 const encodings = {
   legacy: "\x1b[17~",
@@ -26,6 +26,7 @@ async function fixture(
       (api) => {
         api.registerView({
           kind: "acceptance-focus",
+          onOpen: claimInput,
           title: () => "Acceptance focus",
           needsTab: options.needsTab,
           ui: (_data, ctx) => {
@@ -66,12 +67,19 @@ async function fixture(
   s.terminal.send("/acceptance-focus\r")
   await waitFor(() => !!context, "acceptance view")
   // Inline frames can end above the viewport's last row; the hint is the last nonblank frame row.
+  const hint = () => s.screen.lines.findLast((line) => line.trim().length > 0) ?? ""
+  if (!options.dock) {
+    // The claim took the keyboard to the composer; Esc gives it to the view to start from there.
+    await waitFor(() => hint().includes("esc → view"), "claimed composer focused")
+    s.terminal.send("\x1b[27u")
+    await waitFor(() => !hint().includes("→ view"), "view focused")
+  }
   return {
     ...s,
     bindings,
     context: () => context,
     activations: () => activations,
-    hint: () => s.screen.lines.findLast((line) => line.trim().length > 0) ?? "",
+    hint,
   }
 }
 
@@ -118,8 +126,12 @@ for (const mode of ["fullscreen"] as const) {
       s.terminal.send(encodings.legacy)
       await waitFor(() => s.context().focused === false, "valid default focus binding retained")
       expect(s.hint()).toContain("f6 → view")
+      // In the view's claimed composer Shift+Tab neither switches focus nor changes the hidden
+      // main session's mode.
       s.terminal.send("draft\x1b[Z")
-      await waitFor(() => s.agent.permissions.mode !== "auto", "Shift+Tab remains the mode key")
+      await waitFor(() => s.live().includes("│ › draft"), "draft typed")
+      await s.idle()
+      expect(s.agent.permissions.mode).toBe("auto")
       expect(s.context().focused).toBe(false)
       s.terminal.send(encodings.legacy)
       await waitFor(() => s.context().focused === true, "F6 returns despite invalid configured binding")
@@ -171,8 +183,10 @@ for (const mode of ["fullscreen"] as const) {
       expect(s.agent.permissions.mode).toBe("auto")
       s.terminal.send(encodings.legacy)
       await waitFor(() => s.context().focused === false, "F6 to input")
+      // A claimed composer leaves the hidden main session's mode alone.
       s.terminal.send("\x1b[Z")
-      await waitFor(() => s.agent.permissions.mode !== "auto", "global mode key")
+      await s.idle()
+      expect(s.agent.permissions.mode).toBe("auto")
       expect(s.context().focused).toBe(false)
     } finally {
       await close(s)

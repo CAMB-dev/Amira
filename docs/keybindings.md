@@ -183,7 +183,7 @@ is no hidden Esc or Ctrl+C fallback, so keep a way to leave the view bound.
 
 | Action | Default | What it does |
 | --- | --- | --- |
-| `view.focus` | `f6`, `ctrl+tab` | Toggle focus between the view and the composer, including default views; return to main from a natively focused owned conversation. Ctrl+Tab is an alias where delivered |
+| `view.focus` | `f6`, `ctrl+tab` | Toggle focus between the view and the composer, including default views, when the view shows the composer (`ViewControl.setInput`); return to main from a natively focused owned conversation. Ctrl+Tab is an alias where delivered |
 | `view.back` | `escape` | Release an activated text field, go back one page, or close the root page; cancel a view's prompt |
 | `view.close` | `q`, `ctrl+c` | Close the whole view, including any nested pages |
 | `view.scroll-up` | `up` | Scroll view text up a line |
@@ -196,7 +196,7 @@ changing how arrows recall prompt history. To disable all line scrolling in view
 both the view and shared line-scroll actions.
 
 When the terminal delivers it, F6 (`view.focus`) toggles focus between the extension view
-and the composer in all views, including default views. Ctrl+Tab is an alias where the terminal delivers it. Windows Terminal may
+and the composer in all views that claim the composer, including default views. A view without a claim hides the composer and keeps every key. Ctrl+Tab is an alias where the terminal delivers it. Windows Terminal may
 intercept Ctrl+Tab, and legacy terminals may report it as plain Tab. F6 avoids those
 Ctrl+Tab issues, but VS Code's integrated terminal intercepts F6 by default because
 `workbench.action.focusNextPart` is in `terminal.integrated.commandsToSkipShell`. Add

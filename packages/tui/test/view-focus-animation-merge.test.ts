@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { ViewDefinition } from "@amira/api"
-import { closeImageApp, setup, waitFor } from "./app-harness.ts"
+import { claimInput, closeImageApp, setup, waitFor } from "./app-harness.ts"
 
 for (const mode of ["fullscreen"] as const) {
   for (const widgets of [false, true]) {
@@ -11,6 +11,7 @@ for (const mode of ["fullscreen"] as const) {
       let requestRender = () => {}
       const definition: ViewDefinition = {
         kind: "merge-focus-clock",
+        onOpen: claimInput,
         title: () => "Merge focus clock",
         keys: [{ key: "m", label: "action", run: () => {} }],
         ...(widgets
@@ -55,7 +56,10 @@ for (const mode of ["fullscreen"] as const) {
       try {
         app.terminal.send("/merge-focus-clock\r")
         await waitFor(() => app.live().includes("Visible clock body"), "view body")
-        expect(focused).toBe(true)
+        // The claim made on open has the composer focused; Esc gives the keys to the view.
+        await waitFor(() => !focused, "claimed composer focused")
+        app.terminal.send("\x1b[27u")
+        await waitFor(() => focused, "view focused")
         const bodyRow = app.screen.lines.findIndex((row) => row.includes("Visible clock body"))
         const inputRow = app.screen.lines.findIndex((row) => row.includes("Message Amira"))
         expect(inputRow).toBeGreaterThan(bodyRow)

@@ -1141,7 +1141,9 @@ test("/agents view shows a running sub-agent live; main-session output returns a
   expect(s.view()).not.toContain("└ running")
   expect(s.view()).not.toContain("… working")
   expect(lines.at(-1)).toMatch(/^ {2}following · /)
-  expect(lines.at(-1)).toMatch(/ · f6 → input$/)
+  // The viewer does not claim the input: it is hidden, and the main model and mode end the footer.
+  expect(lines.at(-1)).toMatch(/ {2}m1 · auto$/)
+  expect(s.view()).not.toContain("Message Amira")
   const atOpen = s.screen.mainText
   expect(atOpen).toBe(before)
   expect(atOpen).toBe("")
@@ -1216,28 +1218,27 @@ test("x in the viewer stops the running sub-agent after y confirms; another key 
   await waitFor(() => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] wait +\d+s$/m.test(s.view()), "the viewer")
   // The generic footer lists a view's keys before the scroll keys (dropped first when narrow).
   expect(s.screen.lines.at(-1)).toContain("following · x stop · p print · ")
-  expect(s.screen.lines.at(-1)).toMatch(/ · esc close · f6 → input$/)
+  expect(s.screen.lines.at(-1)).toMatch(/ · esc close +m1 · auto$/)
   const child = s.control.subagents()[0]!
   const question = `  Stop Check explorer (explorer ${child.id})? y stops it · any other key keeps it running`
   s.terminal.send("x")
-  await waitFor(() => s.screen.lines.at(-5) === question, "the question")
-  expect(s.screen.lines.slice(-5, -3)).toEqual([question, `╭${"─".repeat(88)}╮`])
+  await waitFor(() => s.screen.lines.at(-2) === question, "the question")
+  expect(s.screen.lines.at(-1)).toMatch(/^ +m1 · auto$/)
   s.terminal.send("n")
   await waitFor(() => s.screen.lines.at(-1)!.includes("x stop"), "kept")
   expect(s.control.subagents()[0]?.status).toBe("running")
   s.terminal.send("x")
-  await waitFor(() => s.screen.lines.at(-5) === question, "asked again")
-  expect(s.screen.lines.slice(-5, -3)).toEqual([question, `╭${"─".repeat(88)}╮`])
+  await waitFor(() => s.screen.lines.at(-2) === question, "asked again")
   s.terminal.send("y")
   s.release()
   await waitFor(() => s.view().includes("‖ stopped by the user"), "stopped")
   expect(s.control.subagents()[0]?.status).toBe("aborted")
   expect(s.screen.lines.at(-1)).not.toContain("x stop")
-  // Once the stop shortcut is gone, x reaches the composer instead.
+  // Once the stop shortcut is gone, x does nothing: no composer is under the viewer to take it.
   s.terminal.send("x")
-  await waitFor(() => s.screen.lines.at(-1) === "  f6 → view", "unhandled key in composer")
+  await s.idle()
   expect(s.view()).not.toContain("Stop Check explorer")
-  s.terminal.send("\x15\x1b[9;5u")
+  expect(s.view()).not.toContain("│ › x")
   s.terminal.send(ESC)
   await waitForMain(s)
   await s.idle()
@@ -1287,7 +1288,7 @@ test("the viewer scrolls, follows the tail again at the end, and redraws on resi
   await s.idle()
   s.terminal.send("/agents view 1\r")
   await waitFor(() => s.view().includes("── done ──"), "the viewer")
-  expect(s.screen.lines.at(-5)).toBe("── done ──")
+  expect(s.screen.lines.at(-2)).toBe("── done ──")
   expect(s.screen.lines.at(-1)).toContain("following")
   s.terminal.send("\x1b[5~") // PgUp
   await waitFor(() => !s.screen.lines.at(-1)!.includes("following"), "scrolled up")
@@ -1295,7 +1296,7 @@ test("the viewer scrolls, follows the tail again at the end, and redraws on resi
   expect(s.view()).not.toContain("── done ──")
   s.terminal.send("\x1b[H") // Home
   await waitFor(() => s.screen.lines[3] === "" && s.screen.lines[4] === "› task for the explorer", "the top")
-  expect(s.screen.lines.at(-1)).toMatch(/^ {2}1–13 of 46 · /)
+  expect(s.screen.lines.at(-1)).toMatch(/^ {2}1–16 of 46 · /)
   s.terminal.send("\x1b[B") // ↓
   await waitFor(
     () => s.screen.lines[3] === "› task for the explorer" && s.screen.lines[4] === "",
@@ -1307,9 +1308,9 @@ test("the viewer scrolls, follows the tail again at the end, and redraws on resi
   await waitFor(() => s.screen.lines.at(-1)!.includes("following") && s.screen.lines.length === 12, "resized")
   await Bun.sleep(60)
   expect(s.screen.lines[0]).toMatch(/^✓ done Check explorer/)
-  expect(s.screen.lines.at(-5)).toBe("── done ──")
-  expect(s.screen.lines.at(-6)).toBe("")
-  expect(s.screen.lines.at(-7)).toBe("  answer line 40")
+  expect(s.screen.lines.at(-2)).toBe("── done ──")
+  expect(s.screen.lines.at(-3)).toBe("")
+  expect(s.screen.lines.at(-4)).toBe("  answer line 40")
   s.terminal.send("q")
   await waitForMain(s)
   s.terminal.send("\x03")
@@ -1358,11 +1359,11 @@ test("a main-session dialog shows as a banner in the viewer, rings once, and is 
   // Bells only: a BEL ending an OSC string (a title, the progress indicator) is not one.
   expect(s.screen.bells - bells).toBe(1)
   expect(s.screen.inAltScreen).toBe(true)
-  // Unhandled y goes to the visible composer, never to the hidden dialog.
+  // Unhandled y stays with the viewer: there is no composer under it, and the dialog is hidden.
   s.terminal.send("y")
-  await waitFor(() => s.view().includes("│ › y"), "composer input")
+  await s.idle()
+  expect(s.view()).not.toContain("│ › y")
   expect(s.host.ui.pending).toHaveLength(1)
-  s.terminal.send("\x15\x1b[9;5u")
   s.terminal.send(ESC)
   await waitFor(() => s.view().includes("╭─ Allow bash? ─"), "the main dialog")
   expect(s.screen.altSwitches).toEqual([true])
