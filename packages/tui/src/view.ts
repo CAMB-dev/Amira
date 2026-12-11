@@ -28,6 +28,7 @@ import { chromeText } from "./glyphs.ts"
 import type { SessionBoundary } from "./history.ts"
 import type { Keybindings } from "./keybindings.ts"
 import type { ReplyRenderers } from "./markdown-nodes.ts"
+import type { SidePanels } from "./panel-layout.ts"
 import type { PresenterSource } from "./tool-view.ts"
 import type { NoticeLevel } from "./transcript.ts"
 
@@ -109,14 +110,15 @@ export interface ViewHost {
   bottom(width: number, ctx: RenderContext, budget: number): string[]
   /** The fixed header above the transcript. */
   header?(width: number, ctx: RenderContext): string[]
-  /** Optional right-hand floating overlay card or sidebar rail on wide terminals; undefined when inactive. */
-  sidebar?(
-    width: number,
-    height: number,
-    ctx: RenderContext,
-  ): { width: number; gap: number; lines: string[]; floating: boolean } | undefined
-  /** Scroll the right-hand sidebar by `delta` rows; true when handled. */
-  scrollSidebar?(delta: number): boolean
+  /**
+   * Live panels at the right edge this frame (a float card or a sidebar column), asked before
+   * `bottom`, which then leaves them out.
+   */
+  sidePanels?(width: number, ctx: RenderContext): SidePanels | undefined
+  /** The float card would cover transcript text: `bottom` docks the panels for this frame. */
+  dockSidePanels?(): void
+  /** Scroll the float card or sidebar by `delta` rows; false when it has nothing to scroll. */
+  scrollSidePanels?(delta: number): boolean
   /** The full-screen view open over the conversation: a form or the sub-agent viewer. */
   overlay: Component
   /** Opts into terminal-sized overlay geometry, leaving the last margined transcript frame behind a card. */

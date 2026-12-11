@@ -3,6 +3,7 @@ import {
   type AnyEvent,
   DEFAULT_TUI_IMAGES,
   DEFAULT_TUI_PANEL_LAYOUT,
+  DEFAULT_TUI_PANEL_STYLE,
   DEFAULT_TUI_SUBMIT_WHILE_WORKING,
   type EventMap,
   type ToolDetailLevel,
@@ -254,6 +255,7 @@ async function runFullscreen(
     status: opts.status,
     panels: opts.panels,
     panelLayout: () => settings.panelLayout ?? DEFAULT_TUI_PANEL_LAYOUT,
+    panelStyle: () => settings.panelStyle ?? DEFAULT_TUI_PANEL_STYLE,
     editor,
     keys,
     reaches,
@@ -326,8 +328,9 @@ async function runFullscreen(
       return rows
     },
     header,
-    sidebar: (width, height, ctx) => bottomArea.sidebar(width, height, ctx),
-    scrollSidebar: (delta) => bottomArea.scrollSidebar(delta),
+    sidePanels: (width, ctx) => bottomArea.sidePanels(width, ctx),
+    dockSidePanels: () => bottomArea.dockSidePanels(),
+    scrollSidePanels: (delta) => bottomArea.scrollSidePanels(delta),
     overlay: new View((width, ctx) => overlays.render(width, ctx)),
     overlayCard: (width, ctx) => overlays.overlayCard(width, ctx),
     overlayCardSpec: (width, ctx) => overlays.overlayCardSpec(width, ctx),
@@ -803,6 +806,8 @@ async function runFullscreen(
       showNote(setDetail(toggleDetail(detail)))
     } else if (keys.is(e, "panels.toggle") && bottomArea.panelsShown) {
       bottomArea.togglePanels()
+    } else if (keys.is(e, "panels.next-tab") && bottomArea.nextPanelTab()) {
+      // Shows the next live panel of the tabbed dock.
     } else if (keys.is(e, "permissions.mode")) {
       // The user's choice for the whole session tree, sub-agents included; the border shows it.
       if (focus.conversation)

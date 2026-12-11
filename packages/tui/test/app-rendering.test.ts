@@ -350,11 +350,14 @@ test("live panels sit above the input in fullscreen, fold with Ctrl+T and follow
     expect(live()).not.toContain("fold panels")
     terminal.send("\x14")
     await waitFor(() => !live().includes("› test it"), `${mode}: folded`)
-    expect(live()).toContain("Todos 1/3")
-    // Folded, the hint says how to unfold them.
-    expect(live()).toMatch(
-      /^ {2}shift\+tab mode {2}· {2}ctrl\+o detail {2}· {2}\? keys {2}· {2}ctrl\+t unfold panels$/m,
-    )
+    // Folded to one summary line in the dock's place, which says how to unfold it.
+    const folded = live().split("\n")
+    const summary = folded.findIndex((r) => r.startsWith("▸ Todo 1/3"))
+    expect(summary).toBeGreaterThan(-1)
+    expect(folded[summary]).toMatch(/ctrl\+t expand$/)
+    expect(folded.findIndex((r, i) => i > summary && r.startsWith("╭"))).toBe(summary + 2)
+    // The footer does not say it again.
+    expect(live()).toMatch(/^ {2}shift\+tab mode {2}· {2}ctrl\+o detail {2}· {2}\? keys$/m)
     terminal.send("\x14")
     items = ["✓ write the parser", "✓ test it", "› ship it"]
     // A change shows at the next redraw the extension asks for.
@@ -385,13 +388,14 @@ test("live panels give way on a short screen: folded, then cut, the input box al
         },
       ],
     })
-    await waitFor(() => live().includes("Todos 0/9"), `${mode}: the panel`)
+    await waitFor(() => live().includes("▸ Todo 0/9"), `${mode}: the panel`)
     const rows = live().split("\n")
-    // Folded to its header, since the whole list does not fit; the input box and hints stay.
+    // Folded to its summary, since the whole list does not fit; the input box and hints stay.
+    // The fold key cannot unfold it here, so the line does not offer it.
     expect(live()).not.toContain("step 1")
-    const panel = rows.indexOf("  Todos 0/9")
+    const panel = rows.indexOf("▸ Todo 0/9")
     const top = rows.findIndex((r) => r.startsWith("╭"))
-    expect(rows.slice(panel, top)).toEqual(mode === "fullscreen" ? ["  Todos 0/9"] : ["  Todos 0/9", ""])
+    expect(rows.slice(panel, top)).toEqual(["▸ Todo 0/9"])
     expect(rows.some((r) => r.startsWith("╰"))).toBe(true)
     expect(rows).toContain("  shift+tab mode  ·  ctrl+o detail  ·  ? keys")
     terminal.send("\x04")

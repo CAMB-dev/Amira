@@ -65,7 +65,8 @@ from `terminal.integrated.commandsToSkipShell`.
 | `history.next` | `down` | Recall the next prompt (from the input's last line) |
 | `history.search` | `ctrl+r` | Search the prompt history |
 | `tool-output` | `ctrl+o` | Toggle tool output between summary and full; collapsed returns to summary |
-| `panels.toggle` | `ctrl+t` | Fold the live panels above the activity line (such as the running background jobs, or an extension's todo list) to one line each, or unfold them |
+| `panels.toggle` | `ctrl+t` | Fold the live panels (such as the running background jobs, or an extension's todo list) to one summary line, or unfold them. With `tui.panelStyle` `"collapsed"` they start folded |
+| `panels.next-tab` | `alt+t` | Show the next live panel in the tabbed panel dock (`tui.panelLayout` `"tabbed"`, or `"auto"` below 120 columns). A panel that appears or starts failing comes to the front by itself |
 | `permissions.mode` | `shift+tab` | Cycle the [permission mode](usage.md#permissions): `auto`, `edits` (changes files, asks before shell commands), `plan` (read-only). The hint line says what the new mode does; a mode other than `auto` shows next to the model in the input box's border. It applies to the whole session, sub-agents included |
 | `copy.reply` | `alt+c` | Copy the last reply of the session, as Markdown, to the clipboard |
 | `help` | `?` | Open the key reference, while the input is empty and no dialog or list is open (with text, `?` is typed). It scrolls with ↑↓, PgUp/PgDn, Home/End; Esc, `q` or `?` close it |

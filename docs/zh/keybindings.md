@@ -44,7 +44,8 @@
 | `history.next` | `down` | 光标在输入末行时调出下一条提示词 |
 | `history.search` | `ctrl+r` | 搜索提示词历史 |
 | `tool-output` | `ctrl+o` | 在摘要和完整工具输出之间切换；折叠级别返回摘要 |
-| `panels.toggle` | `ctrl+t` | 把活动行上方的实时面板折叠为一行，或展开 |
+| `panels.toggle` | `ctrl+t` | 把实时面板折叠为一行摘要，或展开。`tui.panelStyle` 为 `"collapsed"` 时默认折叠 |
+| `panels.next-tab` | `alt+t` | 在标签式面板区（`tui.panelLayout` 为 `"tabbed"`，或 `"auto"` 且不足 120 列）切换到下一个面板。新出现或开始失败的面板会自动切到前面 |
 | `permissions.mode` | `shift+tab` | 依次切换[权限模式](usage.md#权限)：`auto`、`edits`（修改文件不询问，运行 shell 命令前询问）、`plan`（只读）。提示栏会说明新模式的作用；非 `auto` 模式显示在输入框边框中的模型名旁边。对整个会话生效，包括子 agent |
 | `copy.reply` | `alt+c` | 将会话最后一条回复按 Markdown 复制到剪贴板，两种界面模式都可用 |
 | `help` | `?` | 输入为空且没有对话框或列表时打开按键参考；输入有文本时作为普通字符输入 |
