@@ -909,9 +909,9 @@ export const annotations: Record<string, Annotation> = {
   },
   "tui.panelStyle": {
     default: documentedDefault("tui.panelStyle"),
-    en: 'How live panels show: `"frame"` draws them in full in a hairline frame; `"collapsed"` folds them to one summary line (`▸ Todo 2/5 · Tasks ⠋1`) until `ctrl+t` unfolds them, in the same place.',
-    zh: '实时面板的显示方式：`"frame"` 用细框完整显示；`"collapsed"` 折叠为一行摘要（`▸ Todo 2/5 · Tasks ⠋1`），按 `ctrl+t` 在原位置展开。',
-    ja: 'ライブパネルの表示方法です。`"frame"` は細枠で全体を表示し、`"collapsed"` は 1 行の要約（`▸ Todo 2/5 · Tasks ⠋1`）に折りたたみ、`ctrl+t` で同じ位置に展開します。',
+    en: 'How live panels show: `"frame"` draws them in full in a hairline frame; `"collapsed"` folds them to one summary line (`▸ Todo 2/5 · Tasks ⠋1`) until the fold key (`panels.toggle`, `ctrl+t` by default) unfolds them, in the same place.',
+    zh: '实时面板的显示方式：`"frame"` 用细框完整显示；`"collapsed"` 折叠为一行摘要（`▸ Todo 2/5 · Tasks ⠋1`），按折叠键（`panels.toggle`，默认 `ctrl+t`）在原位置展开。',
+    ja: 'ライブパネルの表示方法です。`"frame"` は細枠で全体を表示し、`"collapsed"` は 1 行の要約（`▸ Todo 2/5 · Tasks ⠋1`）に折りたたみ、折りたたみキー（`panels.toggle`、既定は `ctrl+t`）で同じ位置に展開します。',
   },
   "tui.theme": {
     default: documentedDefault("tui.theme"),

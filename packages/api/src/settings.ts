@@ -340,7 +340,8 @@ export interface TuiSettings {
   panelLayout?: TuiPanelLayout
   /**
    * How live panels show: "frame" draws them in full; "collapsed" folds them to one summary line
-   * (`Todo 2/5 · Tasks 1`) until the fold key (Ctrl+T) unfolds them. See DEFAULT_TUI_PANEL_STYLE.
+   * (`Todo 2/5 · Tasks 1`) until the fold key (`panels.toggle`, Ctrl+T by default) unfolds them.
+   * See DEFAULT_TUI_PANEL_STYLE.
    */
   panelStyle?: TuiPanelStyle
 }

@@ -331,7 +331,7 @@ Settings for the `web_search` and `web_fetch` tools. Hide either tool with `tool
 | `tui.images` | `"auto" \| "on" \| "off"` | `"auto"` | Draw images in replies (with the `images` extension): `"auto"` where the terminal supports it, `"on"` everywhere, `"off"` never. |  |
 | `tui.shellOutputLines` | `number` | `3` | Last output lines shown under a shell command that succeeded; `0` shows none. |  |
 | `tui.panelLayout` | `"auto" \| "float" \| "dock" \| "tabbed" \| "sidebar"` | `"auto"` | Where live panels (background tasks, todo, swarm, workflow) sit: `"float"` puts a card at the bottom right just above the input on wide terminals (`>=120` columns), only over blank transcript rows, and docks the panels otherwise; `"dock"` stacks them in one hairline card above the input; `"tabbed"` shows one panel at a time in a height-capped card with a tab per panel (`alt+t` shows the next); `"sidebar"` gives them a full-height right column on wide terminals when they have at least 6 rows, and docks them otherwise; `"auto"` uses `"float"` on wide terminals and `"tabbed"` when narrow. |  |
-| `tui.panelStyle` | `"frame" \| "collapsed"` | `"frame"` | How live panels show: `"frame"` draws them in full in a hairline frame; `"collapsed"` folds them to one summary line (`▸ Todo 2/5 · Tasks ⠋1`) until `ctrl+t` unfolds them, in the same place. |  |
+| `tui.panelStyle` | `"frame" \| "collapsed"` | `"frame"` | How live panels show: `"frame"` draws them in full in a hairline frame; `"collapsed"` folds them to one summary line (`▸ Todo 2/5 · Tasks ⠋1`) until the fold key (`panels.toggle`, `ctrl+t` by default) unfolds them, in the same place. |  |
 
 ## Sub-agents
 

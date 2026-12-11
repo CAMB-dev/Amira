@@ -172,7 +172,7 @@ export const SETTINGS_FIELDS: readonly SettingsField[] = [
     section: "layout",
     label: "Panel style",
     description:
-      "How live panels show: frame draws them in full; collapsed folds them to one summary line until Ctrl+T unfolds them.",
+      "How live panels show: frame draws them in full; collapsed folds them to one summary line until the fold key (panels.toggle, Ctrl+T by default) unfolds them.",
     defaultValue: DEFAULT_TUI_PANEL_STYLE,
     options: [
       { value: "frame", label: "frame" },

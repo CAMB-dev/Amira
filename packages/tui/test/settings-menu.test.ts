@@ -506,3 +506,9 @@ test("/settings fullscreen tabs + translucent centered Layout preview updates re
     await app.exited
   }
 })
+
+test("the panel style help names the fold key by its action, not a fixed key", () => {
+  const field = SETTINGS_FIELDS.find((f) => f.key === "panelStyle")!
+  expect(field.description).toContain("panels.toggle")
+  expect(field.description).not.toMatch(/until Ctrl\+T/)
+})
