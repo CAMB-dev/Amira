@@ -66,14 +66,21 @@ test("↑↓ move the selection, wrapping; Tab completes the name with a space",
   expect(popup.handleKey(key("tab"))).toEqual({ type: "replace", text: "/compact " })
 })
 
-test("Enter runs the selected command; a bare slash preselects the first one", async () => {
+test("Enter runs the selected command; a bare slash preselects the first one but Enter waits", async () => {
   expect((await popupFor("/mo")).popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/model" })
+  // One letter typed is enough for Enter to run the marked row.
+  expect((await popupFor("/c")).popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/clear" })
   const { popup, lines } = await popupFor("/")
-  expect(popup.canAccept).toBe(true)
+  // The first row is marked, but nothing is typed or picked yet: Enter does nothing.
+  expect(popup.canAccept).toBe(false)
   expect(lines()[0]).toStartWith("› /clear")
-  expect(popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/clear" })
-  // ↓ moves on from the preselected first row.
+  expect(popup.handleKey(key("enter"))).toEqual({ type: "handled" })
+  expect(popup.open).toBe(true)
+  // Tab still completes the marked row.
+  expect(popup.handleKey(key("tab"))).toEqual({ type: "replace", text: "/clear " })
+  // ↓ moves on from the preselected first row, and a picked row runs.
   popup.handleKey(key("down"))
+  expect(popup.canAccept).toBe(true)
   expect(popup.handleKey(key("enter"))).toEqual({ type: "run", line: "/compact" })
 })
 

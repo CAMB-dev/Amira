@@ -136,7 +136,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     if (filePicker.visible)
       return {
         lines: (w, ctx, maxRows) => filePicker.render(w, ctx, maxRows),
-        hint: () => fileHint(keys, filePicker.open),
+        hint: () => fileHint(keys, filePicker.open, filePicker.canAccept),
       }
     return undefined
   }

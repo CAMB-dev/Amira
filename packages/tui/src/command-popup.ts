@@ -174,8 +174,9 @@ export class CommandPopup implements Component {
     }
     if (!this.keys.is(e, "popup.accept")) return undefined
     if (!r.command) {
-      // A bare "$" names nothing yet; Enter only runs a skill once one is picked or typed.
-      if (this.#pickedNothing(r)) return { type: "handled" }
+      // A bare sigil names nothing yet; Enter only runs a command or skill once one is picked or
+      // a letter typed. A bare "/" still marks its first row, for ↓ and Tab to start from.
+      if (this.#bare(r)) return { type: "handled" }
       // Text that is not the start of the skill's name, case included, is prose ("$HOME" next
       // to home-assistant): the editor sends it. The list still ranks without case.
       if (sigil === "$" && !this.#navigated && !chosen.startsWith(r.text.slice(1))) return undefined
@@ -230,9 +231,14 @@ export class CommandPopup implements Component {
     return (this.#shown?.candidates.length ?? 0) > 0
   }
 
-  /** Whether pressing accept now will actually run a command or skill (false on a bare "$"). */
+  /** Whether pressing accept now will actually run a command or skill (false on a bare "/" or "$"). */
   get canAccept(): boolean {
-    return this.hasCandidates && !(this.#shown && this.#pickedNothing(this.#shown))
+    return this.hasCandidates && !(this.#shown && this.#bare(this.#shown))
+  }
+
+  /** Nothing typed after the sigil and nothing picked: Enter does nothing. */
+  #bare(r: Result): boolean {
+    return !r.command && r.text === this.sigil && !this.#navigated
   }
 
   /**

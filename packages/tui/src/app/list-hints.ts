@@ -21,8 +21,11 @@ export function searchHint(keys: Keybindings): HintItems {
 }
 
 /** The file list takes the command popup's keys; Tab and Enter both insert. */
-export function fileHint(keys: Keybindings, open: boolean): HintItems {
-  const insert = [keys.label("popup.complete"), keys.label("popup.accept")].filter(Boolean).join("/")
+export function fileHint(keys: Keybindings, open: boolean, canAccept = open): HintItems {
+  // On a bare "@" Enter inserts nothing yet: only Tab is named.
+  const insert = [keys.label("popup.complete"), canAccept && keys.label("popup.accept")]
+    .filter(Boolean)
+    .join("/")
   const close = keys.label("popup.close")
   // Nothing to choose yet (the project is still listed, or the query still searched).
   if (!open) return [close && { text: `${close} close`, priority: 4 }]

@@ -409,6 +409,16 @@ export class FilePicker implements Component {
     this.#hits.reset()
   }
 
+  /** Nothing typed after the "@" and nothing picked, so Enter does not insert the first path. */
+  get #bare(): boolean {
+    return this.#query === "" && !this.#navigated
+  }
+
+  /** Whether Enter inserts the marked path now (not on a bare "@"; Tab still does). */
+  get canAccept(): boolean {
+    return this.open && !this.#bare
+  }
+
   /** Whether it takes the list keys: there are matches of the query to choose from. */
   get open(): boolean {
     return !this.#dismissed && this.#query !== undefined && this.#results.length > 0 && !this.#stale
@@ -446,6 +456,8 @@ export class FilePicker implements Component {
     const chosen = this.#results[this.#selected]
     if (chosen === undefined || !(keys.is(e, "popup.complete") || keys.is(e, "popup.accept")))
       return undefined
+    // A bare "@" names nothing yet: Enter inserts only a path that was picked or typed for.
+    if (this.#bare && keys.is(e, "popup.accept") && !keys.is(e, "popup.complete")) return { type: "handled" }
     const quoted = /\s/.test(chosen) ? `"${chosen}"` : chosen
     const text = `@${quoted}${chosen.endsWith("/") ? "" : " "}`
     return { type: "insert", replace: 1 + (this.#query ?? "").length, text }

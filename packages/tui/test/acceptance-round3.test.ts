@@ -101,8 +101,8 @@ for (const mode of ["fullscreen"] as const) {
         const app = await setup([], { cols, rows: 12, commands, settings: { mode, margin, marginRows: 0 } })
         try {
           app.terminal.send("/")
-          // The first command is preselected: Enter would run it, so the hint says so.
-          await waitFor(() => app.live().includes("enter run"), "command popup")
+          // The first command is marked, but Enter waits for a letter or a pick: the hint offers ↑↓.
+          await waitFor(() => app.live().includes("select · tab complete"), "command popup")
           for (let i = 0; i < 12; i++) {
             if (i) {
               app.terminal.send("\x1b[B")
@@ -121,7 +121,8 @@ for (const mode of ["fullscreen"] as const) {
             expect(option).toBeLessThan(composer - 1)
             expect(rows[option]!.indexOf(selected.slice(2))).toBe(left + 4)
             expect(rows.at(-1)).toContain("tab complete")
-            expect(rows.at(-1)).toContain("enter run")
+            // Once ↓ picked a row, Enter runs it.
+            expect(rows.at(-1)).toContain(i ? "enter run" : "select")
             expect(rows.at(-1)).toContain("esc close")
             expect(app.screen.y).toBe(composer)
             expect(app.screen.x).toBe(left + 4 + "/".length)
