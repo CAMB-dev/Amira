@@ -266,8 +266,12 @@ export function extensionCommand(api: ExtensionAPI): { command: CommandDefinitio
       if (!parsed.sub && ctx.openExtensionManager) {
         running = true
         try {
-          if (!(await ctx.openExtensionManager()))
-            throw new Error("Close the current dialog or view before opening the extension manager.")
+          // It also declines when the command was cancelled meanwhile, or when the terminal is
+          // focused on another conversation, not only over an open dialog.
+          if (!(await ctx.openExtensionManager()) && !ctx.signal.aborted)
+            throw new Error(
+              "Close the current dialog or view, or go back to the main conversation, to open the extension manager.",
+            )
         } finally {
           running = false
         }

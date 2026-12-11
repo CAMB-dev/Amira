@@ -339,10 +339,19 @@ const nestedMethods = {
     "remove",
     "setKey",
   ],
-  extensionAdmin: ["list", "settings", "search", "install", "update", "remove", "setEnabled"],
-} satisfies {
-  [K in "data" | "artifacts" | "providerAdmin" | "extensionAdmin"]: (keyof NonNullable<SessionControl[K]>)[]
+  extensionAdmin: ["list", "settings", "contents", "search", "install", "update", "remove", "setEnabled"],
+} as const satisfies {
+  [K in "data" | "artifacts" | "providerAdmin" | "extensionAdmin"]: readonly (keyof NonNullable<
+    SessionControl[K]
+  >)[]
 }
+// A method added to one of these capabilities must be listed above, or this stops compiling.
+type Unlisted<K extends keyof typeof nestedMethods> = Exclude<
+  keyof NonNullable<SessionControl[K]>,
+  (typeof nestedMethods)[K][number]
+>
+const everyMethodListed: [Unlisted<keyof typeof nestedMethods>] extends [never] ? true : false = true
+void everyMethodListed
 
 for (const kind of kinds) {
   for (const [capability, methods] of Object.entries(nestedMethods)) {
