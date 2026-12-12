@@ -8,7 +8,29 @@ Amira is a lightweight, extensible coding agent for the terminal, built with Typ
 
 ## Install
 
-Install the prebuilt executable with one of these package managers (Node.js ≥18 for the npm/pnpm launcher; Bun is not required):
+Install the latest stable release with the one-line installer:
+
+```sh
+# macOS / Linux
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
+```
+
+The script installs the latest stable release, verifies its signed manifest, and the installed `amira update` updates it later. For the nightly channel:
+
+```sh
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1))) -Channel next
+```
+
+Alternatively, install the prebuilt executable with a package manager (Node.js ≥18 for the npm/pnpm launcher; Bun is not required):
 
 ```sh
 npm i -g amira
@@ -16,7 +38,7 @@ pnpm add -g amira
 bun add -g amira
 ```
 
-Or use the single-file installer from [GitHub Releases](https://github.com/CAMB-dev/Amira/releases). See [installation and verification](docs/install.md) for install scripts, supported platforms, signed manifests, `amira update`, rollback and offline switches. Only installer-managed single-file installs self-update; package-manager installs use their own upgrade command.
+See [installation and verification](docs/install.md) for install scripts, supported platforms, signed manifests, `amira update`, rollback and offline switches. Only installer-managed single-file installs self-update; package-manager installs use their own upgrade command.
 
 ### Install from source
 
@@ -31,7 +53,7 @@ cd ../..
 
 The CLI package provides the global `amira` command; make sure Bun's executable directory is on your PATH. You can also run `bun run amira` from the repository root.
 
-Nightly executable prereleases are available on [GitHub Releases](https://github.com/CAMB-dev/Amira/releases). See [building Amira](docs/building.md) for local builds and diagnostics.
+To get a nightly, install with `--channel next` as shown above, or run `amira update --channel next` on an installer-managed install. Nightly prereleases are also on [GitHub Releases](https://github.com/CAMB-dev/Amira/releases). See [building Amira](docs/building.md) for local builds and diagnostics.
 
 ## First run
 

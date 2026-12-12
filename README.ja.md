@@ -8,7 +8,29 @@ Amira は、TypeScript と Bun で構築された、端末向けの軽量で拡�
 
 ## インストール
 
-次のいずれかのパッケージマネージャーで、ビルド済みの実行ファイルをインストールしてください（npm/pnpm のランチャーには Node.js 18 以降が必要です。Bun は不要です）。
+最新安定版は、1 行のインストーラーでインストールできます。
+
+```sh
+# macOS / Linux
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
+```
+
+このスクリプトは最新安定版をインストールし、その署名付きマニフェストを検証します。以後の更新は、インストールされた `amira update` が行います。ナイトリー版チャネルでインストールするには：
+
+```sh
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1))) -Channel next
+```
+
+代わりに、パッケージマネージャーでビルド済みの実行ファイルをインストールすることもできます（npm/pnpm のランチャーには Node.js 18 以降が必要です。Bun は不要です）。
 
 ```sh
 npm i -g amira
@@ -16,7 +38,7 @@ pnpm add -g amira
 bun add -g amira
 ```
 
-または、[GitHub Releases](https://github.com/CAMB-dev/Amira/releases) の単一実行ファイル用インストーラーを使ってください。スクリプト、対応プラットフォーム、署名付きマニフェスト、`amira update`、ロールバック、オフライン設定については、[インストールと検証](docs/ja/install.md)を参照してください。自己更新するのはインストーラー管理の単一実行ファイル版だけです。パッケージマネージャー版は対応する更新コマンドを使います。
+スクリプト、対応プラットフォーム、署名付きマニフェスト、`amira update`、ロールバック、オフライン設定については、[インストールと検証](docs/ja/install.md)を参照してください。自己更新するのはインストーラー管理の単一実行ファイル版だけです。パッケージマネージャー版は対応する更新コマンドを使います。
 
 ### ソースからのインストール
 
@@ -31,7 +53,7 @@ cd ../..
 
 CLI パッケージはグローバルな `amira` コマンドを提供します。Bun の実行ファイルがあるディレクトリを PATH に追加してください。リポジトリのルートから `bun run amira` を実行することもできます。
 
-ナイトリー版の実行ファイルは、プレリリースとして [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) で入手できます。ローカルでのビルドと診断については、[Amira のビルド](docs/ja/building.md)を参照してください。
+ナイトリー版を入手するには、上記のとおり `--channel next` でインストールするか、インストーラー管理のインストールで `amira update --channel next` を実行してください。ナイトリー版のプレリリースは [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) でも入手できます。ローカルでのビルドと診断については、[Amira のビルド](docs/ja/building.md)を参照してください。
 
 ## 初回の起動
 

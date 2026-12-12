@@ -2,6 +2,32 @@
 
 [English](../install.md) · [简体中文](../zh/install.md) · [ドキュメント](../../README.ja.md)
 
+## 1 行インストーラー
+
+最新安定版をインストールします。
+
+```sh
+# macOS / Linux
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
+```
+
+このスクリプトは最新安定版をインストールし、その署名付きマニフェストを検証します。以後の更新は、インストールされた `amira update` が行います。ナイトリー版チャネルでインストールするには：
+
+```sh
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1))) -Channel next
+```
+
+実行する前にインストーラーをダウンロードして確認したい場合は、[単一実行ファイルのインストーラー](#単一実行ファイルのインストーラー) の慎重な手順を使ってください。
+
 ## パッケージマネージャー
 
 次のいずれかを選んでください。
@@ -18,7 +44,7 @@ npm と pnpm のランチャーは、Node.js **18 以降**で動作します。�
 
 `amira --version` を実行すると、バージョン、チャネル、ターゲット、検出されたインストール元を確認できます。パッケージマネージャーでインストールした Amira は、自己更新を行いません。更新するには、そこに表示されるコマンド（`npm i -g amira`、`pnpm add -g amira`、`bun add -g amira` のいずれか）を実行してください。インストール元の検出には、実行ファイルのパスを使います。pnpm のストアまたはグローバルディレクトリと、Bun の `.bun/install/global` ディレクトリから、それぞれのパッケージマネージャーを識別します。それ以外の `node_modules` 内のインストールは npm として表示されます。そのため、npm 互換のディレクトリ構造を使う Bun の非グローバルインストールは、npm として表示される場合があります。
 
-リリース候補版は、`npm i -g amira@next` のように `next` dist-tag を使います。ナイトリー版は GitHub Releases のアーカイブでのみ提供され、npm には公開されません。
+リリース候補版は、`npm i -g amira@next` のように `next` dist-tag を使います。ナイトリー版は GitHub Releases のアーカイブでのみ提供され、npm には公開されません。インストーラー管理のインストールは、`amira update --channel next` でナイトリー版チャネルに切り替えることもできます（または上記の `--channel next` で直接インストールできます）。
 
 ## 単一実行ファイルのインストーラー
 
@@ -42,7 +68,7 @@ Invoke-WebRequest https://github.com/CAMB-dev/Amira/releases/latest/download/ins
 # Try release candidates: ./install.ps1 -Channel next
 ```
 
-スクリプトはアーカイブの SHA-256 とサイズをマニフェストと照合し、信頼済み公開鍵と検証ツールがあれば Ed25519 署名も検証します。署名を検証しない場合、チェックサムは破損を検出しますが発行者を認証しません。リポジトリのリリース公開鍵は初期状態では空です。インストーラーは警告し、Amira はメンテナーが新しいビルドに公開鍵を埋め込むまで更新確認を無効にします。
+スクリプトはアーカイブの SHA-256 とサイズをマニフェストと照合し、OpenSSL で Ed25519 署名を検証できる場合は検証します。検証できない場合は警告し、SHA-256 のみを照合します。リリース版のインストーラーにはリリース公開鍵が含まれています。公開前に `bun scripts/stage-installers.ts` を実行すると、コンパイル済みアップデーターと同じ公開鍵（`packages/cli/src/update/public-key.ts`）が `install.sh` と `install.ps1` に書き込まれます。署名を検証しない場合、チェックサムは破損を検出しますが発行者を認証しません。埋め込み公開鍵が空の場合、インストーラーは警告し、自己更新の確認は無効になります。
 
 Windows では `%LOCALAPPDATA%\Amira\versions\<version>` に各バージョンを配置し、有効な実行ファイルを `bin\amira.exe` にコピーして、その `bin` をユーザー PATH に追加します。インストール後は新しい端末を開いてください。Unix では `~/.local/share/amira/versions/<version>` に配置し、`~/.local/bin/amira` を有効なバージョンへのシンボリックリンクにします。必要に応じて `~/.local/bin` を PATH に追加してください。`install.json` マーカーで自己管理インストールを識別します。設定、認証情報、セッションデータは引き続き `~/.amira` に保存します。
 
@@ -73,6 +99,23 @@ amira rollback                     # Switch to the previous kept version
 
 同じ [GitHub Release](https://github.com/CAMB-dev/Amira/releases) から、対応するアーカイブ、`SHA256SUMS`、`manifest.json`、`manifest.json.sig` をダウンロードしてください。古い CPU では x64 baseline のアーカイブを選んでください。展開した `amira`（Windows では `amira.exe`）を PATH に追加します。展開した実行ファイルの実行に、Node.js や Bun のインストールは必要ありません。
 
+リリースアーカイブは `amira-bun-<os>-<arch>[-baseline].tar.gz|zip` という名前です。
+
+| アセット | プラットフォーム |
+| --- | --- |
+| `amira-bun-windows-x64.zip` | Windows x64 |
+| `amira-bun-windows-x64-baseline.zip` | Windows x64（baseline、AVX2 をサポートしない古い CPU 向け） |
+| `amira-bun-linux-x64.tar.gz` | Linux x64 |
+| `amira-bun-linux-x64-baseline.tar.gz` | Linux x64（baseline、AVX2 をサポートしない古い CPU 向け） |
+| `amira-bun-linux-arm64.tar.gz` | Linux ARM64 |
+| `amira-bun-darwin-x64.tar.gz` | macOS x64 |
+| `amira-bun-darwin-arm64.tar.gz` | macOS ARM64 |
+| `SHA256SUMS` | 各アーカイブの SHA-256 チェックサム |
+| `manifest.json` | 署名付きマニフェスト |
+| `manifest.json.sig` | `manifest.json` の Ed25519 署名 |
+| `install.sh` | macOS / Linux インストーラー |
+| `install.ps1` | Windows（PowerShell）インストーラー |
+
 展開する前に、アーカイブの SHA-256 を `SHA256SUMS` と照合してください。Linux で、リリースのすべてのアーカイブが現在のディレクトリにある場合は、次のコマンドを使います。
 
 ```sh
@@ -81,7 +124,7 @@ sha256sum --check SHA256SUMS
 
 アーカイブを 1 つだけダウンロードした場合は、その項目だけを照合してください。macOS では `shasum -a 256 <archive>` を使います。Windows では PowerShell で `Get-FileHash <archive> -Algorithm SHA256` を実行し、結果を対応する項目と比較してください。チェックサムで検出できるのは破損であり、両方のファイルを差し替えられる攻撃者による改ざんではありません。
 
-安定版とリリース候補版には、バージョン、チャネル、アーカイブ名、バイト単位のサイズ、SHA-256 ダイジェストを記載した、Ed25519 署名付きマニフェストも含まれます。信頼できる経路で取得した公開鍵を使って署名を検証し、その後でアーカイブのサイズとダイジェストを署名済みの項目と比較してください。信頼できないダウンロードと一緒に提供された公開鍵を信用しないでください。署名スクリプトのコマンドは以下を参照してください。Amira は `packages/cli/src/update/public-key.ts` の信頼済み公開鍵を埋め込みます。空の場合、自己更新の確認は無効です。既存のナイトリー版にはチェックサムが含まれますが、署名付きマニフェストは含まれません。
+安定版、リリース候補版、ナイトリー版には、バージョン、チャネル、アーカイブ名、バイト単位のサイズ、SHA-256 ダイジェストを記載した、Ed25519 署名付きマニフェストが含まれます。ナイトリー版は `manifest.json` と `manifest.json.sig` 付きで公開され、リリース鍵が設定されている場合は署名されます。`next` 更新チャネルは最新のナイトリー版を指し、その署名付きマニフェストは `update-channels/next` メタデータブランチに公開されます。信頼できる経路で取得した公開鍵を使って署名を検証し、その後でアーカイブのサイズとダイジェストを署名済みの項目と比較してください。信頼できないダウンロードと一緒に提供された公開鍵を信用しないでください。署名スクリプトのコマンドは以下を参照してください。Amira は `packages/cli/src/update/public-key.ts` の信頼済み公開鍵を埋め込みます（[メンテナー向けの初期設定](#メンテナー向けの初期設定初回のみ)を参照）。埋め込み公開鍵が空の場合、自己更新の確認は無効です。
 
 ## メンテナー向けの初期設定（初回のみ）
 

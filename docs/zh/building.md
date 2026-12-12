@@ -51,7 +51,7 @@ Nightly 可从 [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) 下
 
 ## 稳定版标签发布与 npm
 
-标签发布工作流增加了签名 manifest 和分平台的 npm 包。支持的平台、验证方法和维护者检查清单见[安装与发布配置](install.md)。Nightly 工作流仍然只提供压缩包。安装脚本和 `amira update` 留待后续批次实现。
+标签发布工作流增加了签名 manifest 和分平台的 npm 包。支持的平台、验证方法和维护者检查清单见[安装与发布配置](install.md)。Nightly 工作流也会发布签名 manifest，并将 `next` 渠道推进到最新 nightly。安装脚本和 `amira update` 随发布版本一同提供；安装命令、自行更新、回退和离线开关见[安装与验证](install.md)。
 
 执行 `build:all` 后，为全部五个平台包和启动器生成暂存目录：
 
