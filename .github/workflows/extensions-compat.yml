@@ -1,0 +1,189 @@
+name: Extensions compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Daily, off-hour, so breakage in the public extensions repo is caught even when
+    # this repo has no commits that day (for example a published-API change upstream).
+    - cron: '23 5 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extensions-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    name: List official extensions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      extensions: ${{ steps.list.outputs.extensions }}
+      count: ${{ steps.list.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: CAMB-dev/amira-extensions
+          path: amira-extensions
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: amira
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: List extensions with a package.json
+        id: list
+        run: bun amira/scripts/extensions-compat.ts list amira-extensions/extensions
+
+  extension:
+    name: Check ${{ matrix.extension }}
+    needs: list
+    if: needs.list.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        extension: ${{ fromJSON(needs.list.outputs.extensions) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: CAMB-dev/amira-extensions
+          path: amira-extensions
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Install Amira dependencies
+        run: bun install --frozen-lockfile
+      - name: Install extension dependencies and link Amira
+        id: install
+        env:
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          set -uo pipefail
+          dir="$GITHUB_WORKSPACE/amira-extensions/extensions/$EXTENSION"
+          cd "$dir"
+          status=pass
+          if bun install; then
+            echo "install: pass" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "install: fail" >> "$GITHUB_STEP_SUMMARY"
+            status=fail
+          fi
+          if bun -e 'const p = require("./package.json"); process.exit(p.scripts?.["link-amira"] ? 0 : 1)'; then
+            if bun run link-amira "$GITHUB_WORKSPACE"; then
+              echo "link-amira: pass" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "link-amira: fail" >> "$GITHUB_STEP_SUMMARY"
+              status=fail
+            fi
+          else
+            echo "link-amira: skip (no link-amira script)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          bun "$GITHUB_WORKSPACE/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" install "$status" || true
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" = fail ]; then exit 1; fi
+      - name: Typecheck
+        id: typecheck
+        if: steps.install.outcome == 'success'
+        env:
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          set -uo pipefail
+          dir="$GITHUB_WORKSPACE/amira-extensions/extensions/$EXTENSION"
+          cd "$dir"
+          status=skip
+          if bun -e 'const p = require("./package.json"); process.exit(p.scripts?.typecheck ? 0 : 1)'; then
+            if bun run typecheck; then
+              echo "typecheck: pass" >> "$GITHUB_STEP_SUMMARY"
+              status=pass
+            else
+              echo "typecheck: fail" >> "$GITHUB_STEP_SUMMARY"
+              status=fail
+            fi
+          else
+            echo "typecheck: skip (no typecheck script)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          bun "$GITHUB_WORKSPACE/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" typecheck "$status" || true
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" = fail ]; then exit 1; fi
+      - name: Test
+        id: test
+        if: steps.install.outcome == 'success' && steps.typecheck.outcome != 'failure'
+        env:
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          set -uo pipefail
+          dir="$GITHUB_WORKSPACE/amira-extensions/extensions/$EXTENSION"
+          cd "$dir"
+          status=skip
+          case "$EXTENSION" in
+            computer-use-uia|browser|lsp)
+              echo "test: skip ($EXTENSION needs a desktop, a browser or language servers)" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              if bun -e 'const p = require("./package.json"); process.exit(p.scripts?.test ? 0 : 1)'; then
+                if bun test; then
+                  echo "test: pass" >> "$GITHUB_STEP_SUMMARY"
+                  status=pass
+                else
+                  echo "test: fail" >> "$GITHUB_STEP_SUMMARY"
+                  status=fail
+                fi
+              else
+                echo "test: skip (no test script)" >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+          esac
+          bun "$GITHUB_WORKSPACE/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" test "$status" || true
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" = fail ]; then exit 1; fi
+      - name: Upload step results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extensions-compat-${{ matrix.extension }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  summary:
+    name: Summarize extension results
+    needs: [list, extension]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Download step results
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/results
+          pattern: extensions-compat-*
+          merge-multiple: true
+      - name: Write summary
+        env:
+          TOTAL: ${{ needs.list.outputs.count }}
+        run: bun scripts/extensions-compat.ts summarize "${{ runner.temp }}/results" "$TOTAL" || echo "Extensions compatibility summary could not be written." >> "$GITHUB_STEP_SUMMARY"
