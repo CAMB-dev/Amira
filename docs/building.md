@@ -51,7 +51,7 @@ Download nightlies from [GitHub Releases](https://github.com/CAMB-dev/Amira/rele
 
 ## Tagged stable releases and npm
 
-The tagged release workflow adds signed manifests and platform-specific npm packages. See [installation and release setup](install.md) for supported platforms, verification and the maintainer checklist. The nightly workflow remains archive-only. Install scripts and `amira update` are deferred to a later batch.
+The tagged release workflow adds signed manifests and platform-specific npm packages. See [installation and release setup](install.md) for supported platforms, verification and the maintainer checklist. The nightly workflow also publishes signed manifests and advances the `next` channel to the newest nightly. Install scripts and `amira update` ship with releases; see [installation and verification](install.md) for the install commands, self-update, rollback and offline switches.
 
 Stage all five platform packages plus the launcher after `build:all`:
 

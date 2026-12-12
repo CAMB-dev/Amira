@@ -8,7 +8,29 @@ Amira 是用 TypeScript 和 Bun 开发的轻量终端编程 agent。它可以读
 
 ## 安装
 
-使用以下任意一个包管理器安装预构建的可执行文件（npm/pnpm 启动器需要 Node.js ≥18；不需要安装 Bun）：
+使用一行安装命令安装最新稳定版：
+
+```sh
+# macOS / Linux
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
+```
+
+该脚本会安装最新稳定版，在 OpenSSL 3 支持 Ed25519 时验证其签名 manifest（否则仅校验 SHA-256）；此后可用已安装的 `amira update` 更新。安装 `next` 渠道版本（最新的候选发布版或 nightly）：
+
+```sh
+curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1))) -Channel next
+```
+
+或者，使用任一包管理器安装预构建的可执行文件（npm/pnpm 启动器需要 Node.js ≥18；不需要安装 Bun）：
 
 ```sh
 npm i -g amira
@@ -16,7 +38,7 @@ pnpm add -g amira
 bun add -g amira
 ```
 
-也可以使用 [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) 中的单文件安装脚本。安装脚本、支持的平台、签名 manifest、`amira update`、回退和离线开关见[安装与验证](docs/zh/install.md)。只有安装脚本管理的单文件安装会自行更新；包管理器安装使用对应的升级命令。
+安装脚本、支持的平台、签名 manifest、`amira update`、回退和离线开关见[安装与验证](docs/zh/install.md)。只有安装脚本管理的单文件安装会自行更新；包管理器安装使用对应的升级命令。
 
 ### 从源码安装
 
@@ -31,7 +53,7 @@ cd ../..
 
 CLI 包提供全局 `amira` 命令；请确认 Bun 的可执行文件目录已加入 PATH。在仓库根目录也可以用 `bun run amira` 启动。
 
-Nightly 可执行程序预发布版本可从 [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) 下载。本地构建和诊断方法见[构建 Amira](docs/zh/building.md)。
+获取最新的候选发布版或 nightly：按上文使用 `--channel next` 安装，或在安装脚本管理的安装上运行 `amira update --channel next`。预发布版本也可从 [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) 下载。本地构建和诊断方法见[构建 Amira](docs/zh/building.md)。
 
 ## 第一次使用
 
