@@ -1,10 +1,17 @@
 import { createHash } from "node:crypto"
-import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import pkg from "../packages/cli/package.json" with { type: "json" }
 import { type Target, targets, validateBuildMetadata } from "./build-metadata.ts"
 
 export { targets } from "./build-metadata.ts"
+
+/** Archive filenames a build's SHA256SUMS may list: exactly its declared targets, sorted. */
+export function archiveNames(buildTargets: readonly Target[]): string[] {
+  return [...buildTargets]
+    .map((target) => `amira-${target}.${target.startsWith("bun-windows-") ? "zip" : "tar.gz"}`)
+    .sort()
+}
 
 export function buildOptions(argv: string[]) {
   let target = `bun-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`
@@ -109,13 +116,10 @@ async function build(argv: string[]) {
     if (!windows) await chmod(outfile, 0o755)
     await archive(target, outfile)
   }
-  const archives = (await readdir("dist"))
-    .filter((name) =>
-      targets.some(
-        (target) => name === `amira-${target}.${target.startsWith("bun-windows-") ? "zip" : "tar.gz"}`,
-      ),
-    )
-    .sort()
+  // Scope SHA256SUMS to this build's targets (like the signed manifest in
+  // sign-manifest.ts): a stale archive from an earlier --all build must not
+  // leak into this build's sums.
+  const archives = archiveNames(options.targets)
   const sums: string[] = []
   for (const name of archives) {
     const digest = createHash("sha256")
@@ -123,9 +127,13 @@ async function build(argv: string[]) {
       .digest("hex")
     sums.push(`${digest}  ${name}\n`)
   }
-  await writeFile("dist/SHA256SUMS", sums.join(""))
+  // Write-temp-then-rename so a crash mid-write never leaves a torn sums/metadata
+  // pair for consumers to pick up.
+  await writeFile("dist/SHA256SUMS.tmp", sums.join(""))
+  await rename("dist/SHA256SUMS.tmp", "dist/SHA256SUMS")
   // Consumers must use this build's version/targets, not infer them from the source checkout.
-  await writeFile("dist/build.json", `${JSON.stringify(options, null, 2)}\n`)
+  await writeFile("dist/build.json.tmp", `${JSON.stringify(options, null, 2)}\n`)
+  await rename("dist/build.json.tmp", "dist/build.json")
 }
 
 if (import.meta.main) await build(process.argv.slice(2))

@@ -69,11 +69,17 @@ export class StdioTransport implements Transport {
         }
       }
       const open = this.#opts.openPipe ?? openPipe
-      this.#pipe = open(this.#spec.argv, {
-        cwd: this.#spec.cwd,
-        env: this.#spec.env,
-        onEvent,
-      })
+      try {
+        this.#pipe = open(this.#spec.argv, {
+          cwd: this.#spec.cwd,
+          env: this.#spec.env,
+          onEvent,
+        })
+      } catch (error) {
+        // A bridge that throws synchronously instead of emitting an exit event
+        // must reject start(), not leave the connect hanging until its timeout.
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
     })
   }
 

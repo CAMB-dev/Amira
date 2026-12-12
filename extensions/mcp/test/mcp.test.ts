@@ -237,6 +237,18 @@ function toolResults(agent: Agent): ToolResultMessage[] {
   return agent.messages.filter((m): m is ToolResultMessage => m.role === "toolResult")
 }
 
+test("stdio: start() rejects when the process bridge throws synchronously", async () => {
+  const t = new StdioTransport(
+    { argv: ["server"], cwd: import.meta.dir, env: {} },
+    {
+      openPipe: () => {
+        throw new Error("bridge boom")
+      },
+    },
+  )
+  await expect(t.start()).rejects.toThrow("bridge boom")
+})
+
 test(
   "stdio: handshake, paginated listing, calls and server pings, off the main thread",
   async () => {

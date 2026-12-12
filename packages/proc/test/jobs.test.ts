@@ -151,6 +151,41 @@ test.each([null, "SIGKILL"] as const)(
   SPAWN_TEST_TIMEOUT_MS,
 )
 
+// Regression: a throwing output consumer used to kill the job's stdout pump on the
+// first chunk, losing the rest of the output (and the log file) while the exit still
+// arrived. The log is the independent witness: it is written before emit, per chunk,
+// so a surviving pump leaves all 200 lines there even though the consumer threw.
+test(
+  "a failing job output consumer does not truncate inline job output or its log",
+  async () => {
+    const dir = tempDir()
+    const logPath = join(dir, "job.log")
+    const events: JobEvent[] = []
+    const exit = await waitForSpawnWork(
+      "inline job with failing consumer",
+      new Promise<JobEvent>((resolve) => {
+        startJobInline(
+          {
+            argv: script("for (let i = 0; i < 200; i++) console.log('jline' + i); process.exit(3)"),
+            cwd,
+            logPath,
+          },
+          (event) => {
+            events.push(event)
+            if (event.type === "output") throw new Error("consumer boom")
+            if (event.type === "exit") resolve(event)
+          },
+        )
+      }),
+    )
+    expect(exit).toMatchObject({ type: "exit", code: 3, signal: null })
+    const logged = readFileSync(logPath, "utf8")
+    expect(logged.split("\n").filter(Boolean)).toHaveLength(200)
+    expect(logged).toContain("jline199")
+  },
+  SPAWN_TEST_TIMEOUT_MS,
+)
+
 test(
   "a job runs detached from its caller; its output is read incrementally",
   async () => {

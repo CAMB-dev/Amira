@@ -98,7 +98,18 @@ async function pump(
   if (rest) onData(rest)
 }
 
-/** Launchers such as npx.cmd leave the real server as a grandchild, so kill the whole tree. */
+/**
+ * Launchers such as npx.cmd leave the real server as a grandchild, so kill the whole tree.
+ *
+ * Order matters on Windows: the parent must stay alive while its descendants are
+ * enumerated, or the tree is unfindable and grandchildren are orphaned. Killing the
+ * parent the instant taskkill starts races taskkill's own enumeration the same way
+ * (measured: grandchild survives even with a 1s delay — enumeration takes longer).
+ * So snapshot the descendants of the still-live parent (WMI, off this thread),
+ * kill them deepest-first, then the parent. A snapshot failure falls back to
+ * taskkill /T, which does its own enumeration under a live parent.
+ * Not spawnSync: it would hold up every other command on this thread.
+ */
 function killTree(proc: Bun.Subprocess) {
   if (process.platform !== "win32") {
     try {
@@ -106,24 +117,66 @@ function killTree(proc: Bun.Subprocess) {
     } catch {}
     return
   }
-  // taskkill needs the parent alive to find its children, so kill the parent afterwards.
-  // Not spawnSync: it would hold up every other command on this thread.
-  try {
-    const tk = Bun.spawn(["taskkill", "/PID", String(proc.pid), "/T", "/F"], {
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-      windowsHide: true,
-    })
-    const after = () => {
+  void killTreeWindows(proc)
+}
+
+async function killTreeWindows(proc: Bun.Subprocess): Promise<void> {
+  const descendants = await descendantPids(proc.pid).catch(() => undefined)
+  if (descendants === undefined) {
+    // No snapshot: let taskkill enumerate the tree under the live parent, then finish.
+    try {
+      const tk = Bun.spawn(["taskkill", "/PID", String(proc.pid), "/T", "/F"], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+        windowsHide: true,
+      })
+      await tk.exited.catch(() => {})
+    } catch {}
+  } else {
+    for (const pid of descendants) {
       try {
-        proc.kill("SIGKILL")
+        process.kill(pid, "SIGKILL")
       } catch {}
     }
-    tk.exited.then(after, after)
-  } catch {
-    try {
-      proc.kill("SIGKILL")
-    } catch {}
   }
+  try {
+    proc.kill("SIGKILL")
+  } catch {}
+}
+
+/**
+ * Every descendant of `root` (deepest first), from one WMI process snapshot taken
+ * while the parent is alive. Throws when the snapshot cannot be read, so the
+ * caller can fall back to taskkill instead of killing only the parent.
+ */
+async function descendantPids(root: number): Promise<number[]> {
+  const ps = Bun.spawn(
+    [
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId | ConvertTo-Json -Compress",
+    ],
+    { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true },
+  )
+  const text = await new Response(ps.stdout).text()
+  if ((await ps.exited) !== 0 || !text.trim()) throw new Error("process snapshot failed")
+  const parsed: unknown = JSON.parse(text)
+  const rows = (Array.isArray(parsed) ? parsed : [parsed]) as { ProcessId: number; ParentProcessId: number }[]
+  const children = new Map<number, number[]>()
+  for (const row of rows) {
+    const siblings = children.get(row.ParentProcessId)
+    if (siblings) siblings.push(row.ProcessId)
+    else children.set(row.ParentProcessId, [row.ProcessId])
+  }
+  const out: number[] = []
+  const walk = (pid: number) => {
+    for (const child of children.get(pid) ?? []) {
+      walk(child)
+      out.push(child)
+    }
+  }
+  walk(root)
+  return out
 }

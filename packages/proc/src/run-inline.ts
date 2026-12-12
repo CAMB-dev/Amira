@@ -168,7 +168,14 @@ function spawnCommand(
   const emit = (chunk: string) => {
     output += chunk
     if (cap !== undefined) output = tail(2 * cap)
-    if (chunk) onChunk?.(chunk)
+    if (!chunk) return
+    try {
+      onChunk?.(chunk)
+    } catch {
+      // A failing output callback must not stop collection: the pump would die here and
+      // silently truncate `output` while the run still reports success (same guard as
+      // the worker path in index.ts).
+    }
   }
   const readers: { cancel(): Promise<void> }[] = []
   const pump = async (stream: ReadableStream<Uint8Array>) => {
@@ -241,7 +248,14 @@ function spawnCommand(
         throw new Error("gateLine cannot be combined with viaCmd")
       state = "released"
       onChunk = release.onChunk
-      if (output) onChunk?.(output)
+      if (output) {
+        try {
+          onChunk?.(output)
+        } catch {
+          // Buffered output replayed to a throwing callback must not fail the release;
+          // collection continues through emit() regardless.
+        }
+      }
       // cmd's `set /p` fails on an empty line, which would end the command with 125.
       if (gated) releaseGate(proc.stdin, wrapped ? "go" : (release.gateLine ?? ""))
       return collect(

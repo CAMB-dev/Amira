@@ -5,7 +5,7 @@ import {
   waitForSpawnExit,
   waitForSpawnWork,
 } from "../../../scripts/spawn-test.ts"
-import { commandWorkerStatus, resetCommandWorker } from "../src/index.ts"
+import { commandWorkerStatus, resetCommandWorker, runCommandInline } from "../src/index.ts"
 
 import { ownSpawn, runCommand, stopCommands } from "./spawn-fixture.ts"
 
@@ -181,6 +181,61 @@ test(
       },
     })
     expect(run.exitCode).toBe(0)
+  },
+  SPAWN_TEST_TIMEOUT_MS,
+)
+
+// Regression: on the inline path a throwing onChunk used to kill the output pump on
+// the first chunk, silently truncating `output` while the run reported success.
+test(
+  "a failing chunk callback does not truncate inline output",
+  async () => {
+    const run = await runCommandInline([bun, "-e", "for (let i = 0; i < 2000; i++) console.log('line' + i)"], {
+      ...opts(),
+      onChunk: () => {
+        throw new Error("boom")
+      },
+    })
+    expect(run.exitCode).toBe(0)
+    expect(run.output.split("\n").filter(Boolean)).toHaveLength(2000)
+    expect(run.output.endsWith("line1999\n")).toBe(true)
+  },
+  SPAWN_TEST_TIMEOUT_MS,
+)
+
+// Missing coverage (core-tests): a plain run times out and kills the tree, and a
+// signal aborted before the call is honoured at once rather than running to completion.
+test(
+  "a plain run times out and reports timedOut",
+  async () => {
+    const started = performance.now()
+    const run = await runCommand([bun, "-e", "console.log('start'); setTimeout(() => {}, 60_000)"], {
+      cwd: process.cwd(),
+      timeoutMs: 1500,
+      signal: new AbortController().signal,
+    })
+    expect(run.timedOut).toBe(true)
+    expect(run.aborted).toBe(false)
+    expect(run.output).toContain("start")
+    expect(performance.now() - started).toBeLessThan(30_000)
+  },
+  SPAWN_TEST_TIMEOUT_MS,
+)
+
+test(
+  "an already-aborted signal aborts an inline run at once",
+  async () => {
+    const abort = new AbortController()
+    abort.abort()
+    const started = performance.now()
+    const run = await runCommandInline([bun, "-e", "console.log('late'); setTimeout(() => {}, 60_000)"], {
+      cwd: process.cwd(),
+      timeoutMs: 30_000,
+      signal: abort.signal,
+    })
+    expect(run.aborted).toBe(true)
+    expect(run.timedOut).toBe(false)
+    expect(performance.now() - started).toBeLessThan(30_000)
   },
   SPAWN_TEST_TIMEOUT_MS,
 )

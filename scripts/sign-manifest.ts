@@ -7,7 +7,7 @@ import {
   sign,
   verify,
 } from "node:crypto"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { type BuildMetadata, type Target, targets, validateBuildMetadata } from "./build-metadata.ts"
 
@@ -41,6 +41,13 @@ function privateKey(pem: string) {
 
 export function signManifest(bytes: Uint8Array, pem: string) {
   return sign(null, bytes, privateKey(pem)).toString("base64")
+}
+
+/** Write-temp-then-rename: a crash must never leave a torn manifest/signature behind. */
+async function writeAtomic(file: string, data: string) {
+  const tmp = `${file}.tmp`
+  await writeFile(tmp, data)
+  await rename(tmp, file)
 }
 
 async function signingKey(options: Map<string, string>): Promise<KeyObject> {
@@ -102,7 +109,7 @@ export async function manifestCommand(
           : options.get("--target")?.split(",")) as Target[],
       }
     }
-    await writeFile(manifest, await generateManifest(directory, metadata))
+    await writeAtomic(manifest, await generateManifest(directory, metadata))
   } else if (command === "keygen") {
     const file = options.get("--key")
     if (!file) throw new Error("keygen requires --key (private key output path)")
@@ -114,7 +121,7 @@ export async function manifestCommand(
     console.log(keys.publicKey)
   } else if (command === "sign") {
     const key = await signingKey(options)
-    await writeFile(signature, `${sign(null, await readFile(manifest), key).toString("base64")}\n`)
+    await writeAtomic(signature, `${sign(null, await readFile(manifest), key).toString("base64")}\n`)
     console.log(createPublicKey(key).export({ type: "spki", format: "pem" }).toString())
   } else if (command === "verify") {
     if (["--public-key", "--key-env"].filter((flag) => options.has(flag)).length !== 1) {

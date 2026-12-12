@@ -110,7 +110,12 @@ export function startJobInline(spec: JobSpec, emit: (e: JobEvent) => void): JobH
   }
   const out = (data: string) => {
     log.write(data)
-    emit({ type: "output", data })
+    try {
+      emit({ type: "output", data })
+    } catch {
+      // A failing consumer must not kill this stream's pump: the rest of the output
+      // (and the log) would be lost while the job still reports its exit normally.
+    }
   }
   const drained = Promise.all([pump(proc.stdout), pump(proc.stderr)])
   if (gated) releaseGate(proc.stdin as Bun.FileSink, wrapped ? "go" : (spec.gateLine ?? ""))
