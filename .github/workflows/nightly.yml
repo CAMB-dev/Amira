@@ -359,6 +359,9 @@ jobs:
             echo "$output"
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ $code -ne 0 ]]; then
-            echo "::error title=npm latest mismatch::$output"
+            escaped=${output//\%/%25}
+            escaped=${escaped//$'\r'/%0D}
+            escaped=${escaped//$'\n'/%0A}
+            echo "::error title=npm latest mismatch::$escaped"
           fi
           exit $code

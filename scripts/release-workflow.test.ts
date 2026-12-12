@@ -77,8 +77,12 @@ test("a failed npm publication is announced on the GitHub release without touchi
   expect(job).toBeDefined()
   expect(job.needs).toEqual(["plan", "npm"])
   expect(job.if).toContain("always()")
+  expect(job.if).toContain("needs.plan.result == 'success'")
   expect(job.if).toContain("dry-run != 'true'")
-  expect(job.if).toContain("needs.npm.result != 'success'")
+  expect(job.if).toContain(
+    "(needs.npm.result == 'failure' || needs.npm.result == 'cancelled' || needs.npm.result == 'success')",
+  )
+  expect(job.if).not.toContain("needs.npm.result != 'success'")
   // The step summary only exists on this job, so the write permission is scoped to it alone.
   expect(job.permissions).toEqual({ contents: "write" })
   const run = script("npm-status")
@@ -88,9 +92,14 @@ test("a failed npm publication is announced on the GitHub release without touchi
   expect(run).toContain('gh release view "$TAG" --json body')
   expect(run).toContain("⚠️ npm packages for this version are not published yet.")
   expect(run).toContain('gh release edit "$TAG" --notes-file "$notes_file"')
+  // A successful npm retry removes exactly the warning line added by a failed run.
+  expect(run).toContain('if [[ "$NPM_RESULT" == failure || "$NPM_RESULT" == cancelled ]]; then')
+  expect(run).toContain("grep -Fxv '⚠️ npm packages for this version are not published yet.'")
+  expect(run).toContain('gh release edit "$TAG" --notes-file "$RUNNER_TEMP/cleaned-notes.md"')
   expect(run).not.toContain("release upload")
   expect(run).not.toContain("--clobber")
   const step = job.steps.find((item) => item.run?.includes("gh release edit"))!
+  expect(step.env!.NPM_RESULT).toBe(`\${{ needs.npm.result }}`)
   expect(step.env!.GH_TOKEN).toBe(`\${{ github.token }}`)
   expect(step.env!.GH_REPO).toBe(`\${{ github.repository }}`)
 })
@@ -105,6 +114,12 @@ test("nightly reports an npm latest mismatch without blocking publication", () =
   expect(run).toContain('bun scripts/check-npm-latest.ts --repo "$GH_REPO"')
   expect(run).toContain("## npm latest consistency check")
   expect(run).toContain("::error title=npm latest mismatch::")
+  // Workflow commands are single-line; encode %, CR and LF so the annotation shows all lines.
+  expect(run).toContain(`escaped=\${output//\\%/%25}`)
+  expect(run).toContain(`escaped=\${escaped//$'\\r'/%0D}`)
+  expect(run).toContain(`escaped=\${escaped//$'\\n'/%0A}`)
+  expect(run).toContain('echo "::error title=npm latest mismatch::$escaped"')
+  expect(run).not.toContain("::error title=npm latest mismatch::$output")
   const step = job.steps.find((item) => item.run?.includes("check-npm-latest"))!
   expect(step.env!.GH_TOKEN).toBe(`\${{ github.token }}`)
   expect(step.env!.GH_REPO).toBe(`\${{ github.repository }}`)
