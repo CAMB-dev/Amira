@@ -328,3 +328,40 @@ jobs:
           else
             echo "::notice::No signed manifest.json.sig found; skipping update-channels/next advance."
           fi
+
+  npm-latest:
+    name: Check npm latest matches the latest GitHub release
+    # Independent of the nightly publication above: it only compares the public
+    # registries, so a failure here never blocks or alters a nightly.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Compare npm latest with the latest GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set +e
+          output=$(bun scripts/check-npm-latest.ts --repo "$GH_REPO" 2>&1)
+          code=$?
+          set -e
+          echo "$output"
+          {
+            echo "## npm latest consistency check"
+            echo
+            echo "$output"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ $code -ne 0 ]]; then
+            escaped=${output//\%/%25}
+            escaped=${escaped//$'\r'/%0D}
+            escaped=${escaped//$'\n'/%0A}
+            echo "::error title=npm latest mismatch::$escaped"
+          fi
+          exit $code

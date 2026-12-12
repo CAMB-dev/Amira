@@ -484,3 +484,53 @@ jobs:
                   finally:
                       config.write_text('registry=https://registry.npmjs.org/\n')
           PY
+
+  # Announce a failed npm publication on the immutable GitHub Release itself, and clear
+  # that note after a successful retry: editing a published release's body cannot change
+  # its tags, assets or immutable bytes.
+  npm-status:
+    name: Report npm publication status on the GitHub release
+    needs: [plan, npm]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.dry-run != 'true' && (needs.npm.result == 'failure' || needs.npm.result == 'cancelled' || needs.npm.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Announce a failed npm publication or clear its note after a successful retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          NPM_RESULT: ${{ needs.npm.result }}
+        run: |
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          if [[ "$NPM_RESULT" == failure || "$NPM_RESULT" == cancelled ]]; then
+            echo "::error title=npm publication failed::npm packages for $VERSION are not published yet. Re-run the npm job after fixing credentials."
+            {
+              echo "## npm publication failed"
+              echo
+              echo "npm publication failed for $VERSION: re-run the npm job after fixing credentials."
+              if [[ "$CHANNEL" == next ]]; then
+                echo "npm packages for this $TAG prerelease are not published yet."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            # Append one visible note to the release body only; never touch assets or tags.
+            gh release view "$TAG" --json body --jq .body > "$notes_file"
+            if ! grep -Fxq '⚠️ npm packages for this version are not published yet.' "$notes_file"; then
+              {
+                printf '\n\n⚠️ npm packages for this version are not published yet.\n'
+              } >> "$notes_file"
+              gh release edit "$TAG" --notes-file "$notes_file"
+            fi
+          else
+            # npm succeeded: remove the stale warning line an earlier failed run left behind.
+            gh release view "$TAG" --json body --jq .body > "$notes_file"
+            if grep -Fxq '⚠️ npm packages for this version are not published yet.' "$notes_file"; then
+              grep -Fxv '⚠️ npm packages for this version are not published yet.' "$notes_file" \
+                > "$RUNNER_TEMP/cleaned-notes.md" || true
+              gh release edit "$TAG" --notes-file "$RUNNER_TEMP/cleaned-notes.md"
+            fi
+          fi
