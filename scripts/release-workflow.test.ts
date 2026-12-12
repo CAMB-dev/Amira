@@ -12,6 +12,7 @@ interface Step {
 interface Job {
   needs?: string | string[]
   if?: string
+  "continue-on-error"?: boolean
   permissions?: Record<string, string>
   outputs?: Record<string, string>
   strategy?: { matrix: Record<string, unknown> }
@@ -69,6 +70,45 @@ test("canonical tag and matching source version are prerequisites for every rele
   expect(workflow.jobs.publish!.needs).toEqual(["plan", "build", "smoke"])
   expect(workflow.jobs.npm!.needs).toEqual(["plan", "publish"])
   for (const name of ["publish", "npm"]) expect(workflow.jobs[name]!.if).toContain("dry-run != 'true'")
+})
+
+test("a failed npm publication is announced on the GitHub release without touching its assets", () => {
+  const job = workflow.jobs["npm-status"]!
+  expect(job).toBeDefined()
+  expect(job.needs).toEqual(["plan", "npm"])
+  expect(job.if).toContain("always()")
+  expect(job.if).toContain("dry-run != 'true'")
+  expect(job.if).toContain("needs.npm.result != 'success'")
+  // The step summary only exists on this job, so the write permission is scoped to it alone.
+  expect(job.permissions).toEqual({ contents: "write" })
+  const run = script("npm-status")
+  expect(run).toContain("::error title=npm publication failed::")
+  expect(run).toContain('echo "## npm publication failed"')
+  expect(run).toContain("npm publication failed for $VERSION: re-run the npm job after fixing credentials.")
+  expect(run).toContain('gh release view "$TAG" --json body')
+  expect(run).toContain("⚠️ npm packages for this version are not published yet.")
+  expect(run).toContain('gh release edit "$TAG" --notes-file "$notes_file"')
+  expect(run).not.toContain("release upload")
+  expect(run).not.toContain("--clobber")
+  const step = job.steps.find((item) => item.run?.includes("gh release edit"))!
+  expect(step.env!.GH_TOKEN).toBe(`\${{ github.token }}`)
+  expect(step.env!.GH_REPO).toBe(`\${{ github.repository }}`)
+})
+
+test("nightly reports an npm latest mismatch without blocking publication", () => {
+  const job = nightly.jobs["npm-latest"]!
+  expect(job).toBeDefined()
+  expect(job.needs).toBeUndefined()
+  expect(job["continue-on-error"]).toBe(true)
+  expect(job.permissions).toBeUndefined()
+  const run = job.steps.map((step) => step.run ?? "").join("\n")
+  expect(run).toContain('bun scripts/check-npm-latest.ts --repo "$GH_REPO"')
+  expect(run).toContain("## npm latest consistency check")
+  expect(run).toContain("::error title=npm latest mismatch::")
+  const step = job.steps.find((item) => item.run?.includes("check-npm-latest"))!
+  expect(step.env!.GH_TOKEN).toBe(`\${{ github.token }}`)
+  expect(step.env!.GH_REPO).toBe(`\${{ github.repository }}`)
+  expect(JSON.stringify(job)).not.toContain("secrets.")
 })
 
 test("native smoke runs the nightly archive checks without installing Bun", () => {
