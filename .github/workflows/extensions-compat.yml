@@ -60,6 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: amira
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,7 +71,7 @@ jobs:
         with:
           bun-version: 1.4.2
       - name: Install Amira dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --cwd "$GITHUB_WORKSPACE/amira"
       - name: Install extension dependencies and link Amira
         id: install
         env:
@@ -87,7 +88,7 @@ jobs:
             status=fail
           fi
           if bun -e 'const p = require("./package.json"); process.exit(p.scripts?.["link-amira"] ? 0 : 1)'; then
-            if bun run link-amira "$GITHUB_WORKSPACE"; then
+            if bun run link-amira "$GITHUB_WORKSPACE/amira"; then
               echo "link-amira: pass" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "link-amira: fail" >> "$GITHUB_STEP_SUMMARY"
@@ -96,7 +97,7 @@ jobs:
           else
             echo "link-amira: skip (no link-amira script)" >> "$GITHUB_STEP_SUMMARY"
           fi
-          bun "$GITHUB_WORKSPACE/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" install "$status" || true
+          bun "$GITHUB_WORKSPACE/amira/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" install "$status" || true
           echo "status=$status" >> "$GITHUB_OUTPUT"
           if [ "$status" = fail ]; then exit 1; fi
       - name: Typecheck
@@ -115,17 +116,17 @@ jobs:
               status=pass
             else
               echo "typecheck: fail" >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::typecheck failed for $EXTENSION"
               status=fail
             fi
           else
             echo "typecheck: skip (no typecheck script)" >> "$GITHUB_STEP_SUMMARY"
           fi
-          bun "$GITHUB_WORKSPACE/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" typecheck "$status" || true
+          bun "$GITHUB_WORKSPACE/amira/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" typecheck "$status" || true
           echo "status=$status" >> "$GITHUB_OUTPUT"
-          if [ "$status" = fail ]; then exit 1; fi
       - name: Test
         id: test
-        if: steps.install.outcome == 'success' && steps.typecheck.outcome != 'failure'
+        if: steps.install.outcome == 'success' && steps.typecheck.outcome == 'success'
         env:
           EXTENSION: ${{ matrix.extension }}
         run: |
@@ -139,11 +140,12 @@ jobs:
               ;;
             *)
               if bun -e 'const p = require("./package.json"); process.exit(p.scripts?.test ? 0 : 1)'; then
-                if bun test; then
+                if bun run test; then
                   echo "test: pass" >> "$GITHUB_STEP_SUMMARY"
                   status=pass
                 else
                   echo "test: fail" >> "$GITHUB_STEP_SUMMARY"
+                  echo "::warning::test failed for $EXTENSION"
                   status=fail
                 fi
               else
@@ -151,9 +153,21 @@ jobs:
               fi
               ;;
           esac
-          bun "$GITHUB_WORKSPACE/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" test "$status" || true
+          bun "$GITHUB_WORKSPACE/amira/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" test "$status" || true
           echo "status=$status" >> "$GITHUB_OUTPUT"
-          if [ "$status" = fail ]; then exit 1; fi
+      - name: Record done
+        if: always()
+        env:
+          EXTENSION: ${{ matrix.extension }}
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+          TYPECHECK_STATUS: ${{ steps.typecheck.outputs.status }}
+          TEST_STATUS: ${{ steps.test.outputs.status }}
+        run: |
+          result=pass
+          if [ "$INSTALL_OUTCOME" != success ]; then result=fail; fi
+          if [ "$TYPECHECK_STATUS" = fail ]; then result=fail; fi
+          if [ "$TEST_STATUS" = fail ]; then result=fail; fi
+          bun "$GITHUB_WORKSPACE/amira/scripts/extensions-compat.ts" record-done "$RUNNER_TEMP/results" "$EXTENSION" "$result" || true
       - name: Upload step results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -172,6 +186,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: amira
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -185,5 +200,6 @@ jobs:
           merge-multiple: true
       - name: Write summary
         env:
-          TOTAL: ${{ needs.list.outputs.count }}
-        run: bun scripts/extensions-compat.ts summarize "${{ runner.temp }}/results" "$TOTAL" || echo "Extensions compatibility summary could not be written." >> "$GITHUB_STEP_SUMMARY"
+          EXTENSIONS: ${{ needs.list.outputs.extensions }}
+          LIST_RESULT: ${{ needs.list.result }}
+        run: bun "$GITHUB_WORKSPACE/amira/scripts/extensions-compat.ts" summarize "${{ runner.temp }}/results" "$EXTENSIONS" "$LIST_RESULT" || echo "Extensions compatibility summary could not be written." >> "$GITHUB_STEP_SUMMARY"

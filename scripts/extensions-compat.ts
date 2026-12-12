@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 // Helper for .github/workflows/extensions-compat.yml. That workflow checks out the
@@ -18,28 +18,70 @@ export function listExtensions(extensionsDir: string): string[] {
     .sort()
 }
 
-export function failedExtensions(resultsDir: string): string[] {
-  if (!existsSync(resultsDir)) return []
-  return readdirSync(resultsDir)
-    .filter((name) => name.endsWith(".failed"))
-    .map((name) => name.slice(0, -".failed".length))
-    .sort()
+export function completedExtensions(resultsDir: string): Map<string, string> {
+  const completed = new Map<string, string>()
+  if (!existsSync(resultsDir)) return completed
+  for (const name of readdirSync(resultsDir)) {
+    if (!name.endsWith(".done")) continue
+    let result = "fail"
+    try {
+      result = readFileSync(path.join(resultsDir, name), "utf8").trim() || result
+    } catch {
+      result = "fail"
+    }
+    completed.set(name.slice(0, -".done".length), result)
+  }
+  return completed
 }
 
-export function summaryText(total: number, failed: string[]): string {
+// Compare the extensions the `list` job found with the `done` markers the `extension`
+// legs uploaded. A leg that timed out or failed at checkout, setup or install never
+// writes its marker, so it is unfinished; a leg whose marker is not `pass` failed.
+export function compareResults(
+  expected: readonly string[],
+  completed: ReadonlyMap<string, string>,
+): { failed: string[]; unfinished: string[] } {
+  const failed: string[] = []
+  const unfinished: string[] = []
+  for (const name of new Set(expected)) {
+    const result = completed.get(name)
+    if (result === undefined) unfinished.push(name)
+    else if (result !== "pass") failed.push(name)
+  }
+  return { failed, unfinished }
+}
+
+export function summaryText(expected: readonly string[], completed: ReadonlyMap<string, string>): string {
+  const { failed, unfinished } = compareResults(expected, completed)
   const lines = [
     "## Official extensions compatibility (warn-only)",
     "",
-    `Checked ${total} extension(s) from CAMB-dev/amira-extensions against this Amira checkout.`,
+    `Checked ${expected.length} extension(s) from CAMB-dev/amira-extensions against this Amira checkout.`,
     "",
   ]
-  if (failed.length === 0) {
+  if (failed.length === 0 && unfinished.length === 0) {
     lines.push("All extensions passed.")
   } else {
-    lines.push(`Failed (${failed.length}):`)
-    for (const name of failed) lines.push(`- ${name}`)
+    if (failed.length > 0) {
+      lines.push(`Failed (${failed.length}):`)
+      for (const name of failed) lines.push(`- ${name}`)
+    }
+    if (unfinished.length > 0) {
+      lines.push(
+        `Unfinished (${unfinished.length}): legs that never reported a result (timed out, or failed before finishing)`,
+      )
+      for (const name of unfinished) lines.push(`- ${name}`)
+    }
   }
   return lines.join("\n")
+}
+
+export function listingFailedText(): string {
+  return [
+    "## Official extensions compatibility (warn-only)",
+    "",
+    "Listing the extensions failed: the list job did not succeed, so no extensions were checked.",
+  ].join("\n")
 }
 
 function appendTo(file: string | undefined, text: string): void {
@@ -58,17 +100,38 @@ function recordResult(resultsDir: string, name: string, step: string, status: st
   }
 }
 
-function summarize(resultsDir: string, total: number): void {
-  const failed = failedExtensions(resultsDir)
-  const count = Number.isInteger(total) && total >= 0 ? total : countResults(resultsDir)
-  const text = summaryText(count, failed)
+// Each leg writes its `done` marker as its last step, after the upload of the other
+// markers, so the summary can tell a leg that finished from one that did not.
+function recordDone(resultsDir: string, name: string, result: string): void {
+  mkdirSync(resultsDir, { recursive: true })
+  writeFileSync(path.join(resultsDir, `${name}.done`), `${result}\n`)
+}
+
+function summarize(
+  resultsDir: string,
+  extensionsArg: string | undefined,
+  listResult: string | undefined,
+): void {
+  const text =
+    listResult !== undefined && listResult !== "success"
+      ? listingFailedText()
+      : summaryText(expectedExtensions(extensionsArg, resultsDir), completedExtensions(resultsDir))
   console.log(text)
   appendTo(process.env.GITHUB_STEP_SUMMARY, text)
 }
 
-function countResults(resultsDir: string): number {
-  if (!existsSync(resultsDir)) return 0
-  return readdirSync(resultsDir).filter((name) => name.endsWith(".txt")).length
+// The workflow passes the list job's JSON output. Anything else (an old invocation
+// passing a count, or no argument at all) falls back to the extensions that reported.
+function expectedExtensions(extensionsArg: string | undefined, resultsDir: string): string[] {
+  if (extensionsArg !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(extensionsArg)
+      if (Array.isArray(parsed) && parsed.every((name) => typeof name === "string")) return parsed
+    } catch {
+      // Fall through to the reported extensions.
+    }
+  }
+  return [...completedExtensions(resultsDir).keys()].sort()
 }
 
 const [command, ...args] = process.argv.slice(2)
@@ -89,14 +152,21 @@ if (import.meta.main) {
       )
     }
     recordResult(resultsDir, name, step, status)
+  } else if (command === "record-done") {
+    const [resultsDir, name, result] = args
+    if (!resultsDir || !name || !result) {
+      throw new Error("Usage: extensions-compat.ts record-done <results-dir> <name> <pass|fail>")
+    }
+    recordDone(resultsDir, name, result)
   } else if (command === "summarize") {
     const resultsDir = args[0]
-    if (!resultsDir) throw new Error("Usage: extensions-compat.ts summarize <results-dir> [total]")
-    const total = args[1] === undefined ? -1 : Number(args[1])
-    summarize(resultsDir, total)
+    if (!resultsDir) {
+      throw new Error("Usage: extensions-compat.ts summarize <results-dir> [extensions-json] [list-result]")
+    }
+    summarize(resultsDir, args[1], args[2])
   } else {
     throw new Error(
-      "Usage: extensions-compat.ts list [extensions-dir] | record-result <results-dir> <name> <step> <pass|fail|skip> | summarize <results-dir> [total]",
+      "Usage: extensions-compat.ts list [extensions-dir] | record-result <results-dir> <name> <step> <pass|fail|skip> | record-done <results-dir> <name> <pass|fail> | summarize <results-dir> [extensions-json] [list-result]",
     )
   }
 }
