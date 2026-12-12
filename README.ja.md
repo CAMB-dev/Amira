@@ -20,7 +20,7 @@ curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh
 irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
 ```
 
-このスクリプトは最新安定版をインストールし、その署名付きマニフェストを検証します。以後の更新は、インストールされた `amira update` が行います。ナイトリー版チャネルでインストールするには：
+このスクリプトは最新安定版をインストールし、OpenSSL 3 で Ed25519 が利用可能な場合は署名付きマニフェストを検証します（利用できない場合は SHA-256 のみを照合します）。以後の更新は、インストールされた `amira update` が行います。最新のリリース候補版またはナイトリー版である `next` チャネルでインストールするには：
 
 ```sh
 curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
@@ -53,7 +53,7 @@ cd ../..
 
 CLI パッケージはグローバルな `amira` コマンドを提供します。Bun の実行ファイルがあるディレクトリを PATH に追加してください。リポジトリのルートから `bun run amira` を実行することもできます。
 
-ナイトリー版を入手するには、上記のとおり `--channel next` でインストールするか、インストーラー管理のインストールで `amira update --channel next` を実行してください。ナイトリー版のプレリリースは [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) でも入手できます。ローカルでのビルドと診断については、[Amira のビルド](docs/ja/building.md)を参照してください。
+最新のリリース候補版またはナイトリー版を入手するには、上記のとおり `--channel next` でインストールするか、インストーラー管理のインストールで `amira update --channel next` を実行してください。プレリリース版は [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) でも入手できます。ローカルでのビルドと診断については、[Amira のビルド](docs/ja/building.md)を参照してください。
 
 ## 初回の起動
 

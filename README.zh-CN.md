@@ -20,7 +20,7 @@ curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh
 irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
 ```
 
-该脚本会安装最新稳定版并验证其签名 manifest；此后可用已安装的 `amira update` 更新。安装 nightly 渠道版本：
+该脚本会安装最新稳定版，在 OpenSSL 3 支持 Ed25519 时验证其签名 manifest（否则仅校验 SHA-256）；此后可用已安装的 `amira update` 更新。安装 `next` 渠道版本（最新的候选发布版或 nightly）：
 
 ```sh
 curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
@@ -53,7 +53,7 @@ cd ../..
 
 CLI 包提供全局 `amira` 命令；请确认 Bun 的可执行文件目录已加入 PATH。在仓库根目录也可以用 `bun run amira` 启动。
 
-获取 nightly：按上文使用 `--channel next` 安装，或在安装脚本管理的安装上运行 `amira update --channel next`。Nightly 预发布版本也可从 [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) 下载。本地构建和诊断方法见[构建 Amira](docs/zh/building.md)。
+获取最新的候选发布版或 nightly：按上文使用 `--channel next` 安装，或在安装脚本管理的安装上运行 `amira update --channel next`。预发布版本也可从 [GitHub Releases](https://github.com/CAMB-dev/Amira/releases) 下载。本地构建和诊断方法见[构建 Amira](docs/zh/building.md)。
 
 ## 第一次使用
 

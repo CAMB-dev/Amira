@@ -20,7 +20,7 @@ curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh
 irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
 ```
 
-The script installs the latest stable release, verifies its signed manifest, and the installed `amira update` updates it later. For the nightly channel:
+The script installs the latest stable release, verifies its signed manifest when OpenSSL 3 with Ed25519 is available (otherwise it checks SHA-256 only), and the installed `amira update` updates it later. For the `next` channel, the newest release candidate or nightly:
 
 ```sh
 curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
@@ -53,7 +53,7 @@ cd ../..
 
 The CLI package provides the global `amira` command; make sure Bun's executable directory is on your PATH. You can also run `bun run amira` from the repository root.
 
-To get a nightly, install with `--channel next` as shown above, or run `amira update --channel next` on an installer-managed install. Nightly prereleases are also on [GitHub Releases](https://github.com/CAMB-dev/Amira/releases). See [building Amira](docs/building.md) for local builds and diagnostics.
+To get the newest release candidate or nightly, install with `--channel next` as shown above, or run `amira update --channel next` on an installer-managed install. Prereleases are also on [GitHub Releases](https://github.com/CAMB-dev/Amira/releases). See [building Amira](docs/building.md) for local builds and diagnostics.
 
 ## First run
 

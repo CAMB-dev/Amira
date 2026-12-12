@@ -16,7 +16,7 @@ curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh
 irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
 ```
 
-该脚本会安装最新稳定版并验证其签名 manifest；此后可用已安装的 `amira update` 更新。安装 nightly 渠道版本：
+该脚本会安装最新稳定版，在 OpenSSL 3 支持 Ed25519 时验证其签名 manifest（否则仅校验 SHA-256）；此后可用已安装的 `amira update` 更新。安装 `next` 渠道版本（最新的候选发布版或 nightly）：
 
 ```sh
 curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
@@ -44,7 +44,7 @@ npm 和 pnpm 的启动器需要 Node.js **18 或更新版本**。可执行文件
 
 运行 `amira --version` 查看版本、渠道、目标和检测到的安装来源。通过包管理器安装的版本不会自行更新。升级时，执行该命令输出的升级命令（`npm i -g amira`、`pnpm add -g amira` 或 `bun add -g amira`）。检测依据是可执行文件的路径：pnpm 的 store/全局目录和 Bun 的 `.bun/install/global` 目录用于识别对应的包管理器；其他 `node_modules` 安装会显示为 npm。因此，如果非全局 Bun 安装使用了与 npm 兼容的目录结构，也可能被识别为 npm。
 
-候选发布版本使用 `next` dist-tag，例如 `npm i -g amira@next`。Nightly 仅以 GitHub Releases 压缩包的形式提供，不会发布到 npm。使用安装脚本管理的安装也可运行 `amira update --channel next` 切到 nightly 渠道（或如上使用 `--channel next` 直接安装 nightly）。
+候选发布版本使用 `next` dist-tag，例如 `npm i -g amira@next`。Nightly 仅以 GitHub Releases 压缩包的形式提供，不会发布到 npm。使用安装脚本管理的安装也可运行 `amira update --channel next` 切到 `next` 渠道（最新的候选发布版或 nightly；或如上使用 `--channel next` 直接安装）。
 
 ## 单文件安装脚本
 
@@ -56,7 +56,7 @@ macOS / Linux：
 curl -fsSLO https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh
 sh install.sh --channel stable
 # 固定版本：sh install.sh --version 1.2.3
-# 候选发布版：sh install.sh --channel next
+# 最新候选发布版或 nightly：sh install.sh --channel next
 ```
 
 Windows（PowerShell）：
@@ -65,10 +65,10 @@ Windows（PowerShell）：
 Invoke-WebRequest https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 -OutFile install.ps1
 ./install.ps1 -Channel stable
 # 固定版本：./install.ps1 -Version 1.2.3
-# 候选发布版：./install.ps1 -Channel next
+# 最新候选发布版或 nightly：./install.ps1 -Channel next
 ```
 
-脚本会对照 manifest 校验压缩包的 SHA-256 和大小；如 OpenSSL 支持 Ed25519 验签，还会验证签名，否则给出警告并仅校验 SHA-256。发布安装脚本内置了发布公钥：发布前运行 `bun scripts/stage-installers.ts`，将与编译后更新器相同（`packages/cli/src/update/public-key.ts`）的公钥写入 `install.sh` 和 `install.ps1`。未验签时，校验值只能检测损坏，不能证明发布者身份。若内置公钥为空，安装脚本会给出警告，自行更新检查会被停用。
+脚本会对照 manifest 校验压缩包的 SHA-256 和大小；如 OpenSSL 3 支持 Ed25519 验签，还会验证签名，否则给出警告并仅校验 SHA-256。发布安装脚本内置了发布公钥：发布前运行 `bun scripts/stage-installers.ts`，将与编译后更新器相同（`packages/cli/src/update/public-key.ts`）的公钥写入 `install.sh` 和 `install.ps1`。未验签时，校验值只能检测损坏，不能证明发布者身份。若内置公钥为空，安装脚本会给出警告，自行更新检查会被停用。
 
 Windows 将各版本放在 `%LOCALAPPDATA%\Amira\versions\<version>`，将活动版本复制到 `bin\amira.exe`，并把该 `bin` 目录加入用户 PATH。安装后请打开新终端。Unix 将各版本放在 `~/.local/share/amira/versions/<version>`，并用 `~/.local/bin/amira` 符号链接指向活动版本；必要时请将 `~/.local/bin` 加入 PATH。`install.json` 标记用于识别自管安装。配置、凭据和会话数据仍放在 `~/.amira`。
 
@@ -79,7 +79,7 @@ Windows 将各版本放在 `%LOCALAPPDATA%\Amira\versions\<version>`，将活动
 ```sh
 amira update --check                # 仅检查，不安装
 amira update                       # 安装所选渠道的发布版本
-amira update --channel next         # 本次命令选择候选发布版
+amira update --channel next         # 本次命令选择最新候选发布版或 nightly
 amira rollback                     # 切换到保留的上一版本
 ```
 
@@ -124,7 +124,7 @@ sha256sum --check SHA256SUMS
 
 如果只下载了一个压缩包，只检查对应的条目。在 macOS 上使用 `shasum -a 256 <archive>`；在 Windows 的 PowerShell 中使用 `Get-FileHash <archive> -Algorithm SHA256`，并将结果与对应条目比较。校验值可以检测文件损坏，但无法防范能够同时替换两个文件的攻击者。
 
-稳定版、候选发布版本和 nightly 都包含使用 Ed25519 签名的 manifest，其中记录版本、渠道、压缩包名称、字节大小和 SHA-256 摘要。Nightly 随附 `manifest.json` 和 `manifest.json.sig` 发布，配置了发布密钥时即会签名；`next` 更新渠道指向最新的 nightly，其签名 manifest 发布到 `update-channels/next` 元数据分支。请使用通过可信渠道获得的公钥验证签名，再将压缩包的大小和摘要与签名条目比较。不要信任与不可信下载文件一同提供的公钥。签名脚本的命令见下文。Amira 从 `packages/cli/src/update/public-key.ts` 嵌入可信公钥（见[维护者首次配置](#维护者首次配置)）；内置公钥为空时禁用自行更新检查。
+稳定版、候选发布版本和 nightly 都包含使用 Ed25519 签名的 manifest，其中记录版本、渠道、压缩包名称、字节大小和 SHA-256 摘要。Nightly 随附 `manifest.json` 和 `manifest.json.sig` 发布，配置了发布密钥时即会签名；`next` 更新渠道（最新的候选发布版或 nightly）指向其中最新者，其签名 manifest 发布到 `update-channels/next` 元数据分支。请使用通过可信渠道获得的公钥验证签名，再将压缩包的大小和摘要与签名条目比较。不要信任与不可信下载文件一同提供的公钥。签名脚本的命令见下文。Amira 从 `packages/cli/src/update/public-key.ts` 嵌入可信公钥（见[维护者首次配置](#维护者首次配置)）；内置公钥为空时禁用自行更新检查。
 
 ## 维护者首次配置
 

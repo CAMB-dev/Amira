@@ -16,7 +16,7 @@ curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh
 irm https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 | iex
 ```
 
-The script installs the latest stable release, verifies its signed manifest, and the installed `amira update` updates it later. For the nightly channel:
+The script installs the latest stable release, verifies its signed manifest when OpenSSL 3 with Ed25519 is available (otherwise it checks SHA-256 only), and the installed `amira update` updates it later. For the `next` channel, the newest release candidate or nightly:
 
 ```sh
 curl -fsSL https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh | sh -s -- --channel next
@@ -44,7 +44,7 @@ The `amira` package contains a small launcher and pins five optional platform pa
 
 Run `amira --version` to see the version, channel, target and detected install source. Package-manager installs never self-update. To upgrade, run the command printed there (`npm i -g amira`, `pnpm add -g amira` or `bun add -g amira`). Detection uses the executable's path: pnpm's store/global directory and Bun's `.bun/install/global` directory identify those managers; other `node_modules` installs are reported as npm. Non-global Bun installs with an npm-compatible directory structure may therefore be reported as npm.
 
-Release candidates use the `next` dist-tag, for example `npm i -g amira@next`. Nightlies are available only as GitHub Releases archives, not on npm. Installer-managed installs can also switch to the nightly channel with `amira update --channel next` (or install nightly directly with `--channel next` as shown above).
+Release candidates use the `next` dist-tag, for example `npm i -g amira@next`. Nightlies are available only as GitHub Releases archives, not on npm. Installer-managed installs can also switch to the `next` channel — the newest release candidate or nightly — with `amira update --channel next` (or install `next` directly with `--channel next` as shown above).
 
 ## Single-file installer
 
@@ -56,7 +56,7 @@ macOS / Linux:
 curl -fsSLO https://github.com/CAMB-dev/Amira/releases/latest/download/install.sh
 sh install.sh --channel stable
 # Pin a version: sh install.sh --version 1.2.3
-# Try release candidates: sh install.sh --channel next
+# Try the newest release candidate or nightly: sh install.sh --channel next
 ```
 
 Windows (PowerShell):
@@ -65,10 +65,10 @@ Windows (PowerShell):
 Invoke-WebRequest https://github.com/CAMB-dev/Amira/releases/latest/download/install.ps1 -OutFile install.ps1
 ./install.ps1 -Channel stable
 # Pin a version: ./install.ps1 -Version 1.2.3
-# Try release candidates: ./install.ps1 -Channel next
+# Try the newest release candidate or nightly: ./install.ps1 -Channel next
 ```
 
-The installer compares the archive's SHA-256 and size with the manifest and verifies the manifest's Ed25519 signature when OpenSSL Ed25519 verification is available; otherwise it warns and checks the SHA-256 only. Release installers carry the embedded release public key: `bun scripts/stage-installers.ts` stamps the same key as the compiled updater (`packages/cli/src/update/public-key.ts`) into `install.sh` and `install.ps1` before publication. Without signature verification, checksums detect corruption but do not authenticate the publisher. An empty embedded key warns in the installers and disables self-update checks.
+The installer compares the archive's SHA-256 and size with the manifest and verifies the manifest's Ed25519 signature when OpenSSL 3 with Ed25519 verification is available; otherwise it warns and checks the SHA-256 only. Release installers carry the embedded release public key: `bun scripts/stage-installers.ts` stamps the same key as the compiled updater (`packages/cli/src/update/public-key.ts`) into `install.sh` and `install.ps1` before publication. Without signature verification, checksums detect corruption but do not authenticate the publisher. An empty embedded key warns in the installers and disables self-update checks.
 
 Windows installs versions under `%LOCALAPPDATA%\Amira\versions\<version>`, copies the active executable to `bin\amira.exe`, and adds that `bin` directory to your user PATH. Open a new terminal after installing. Unix installs versions under `~/.local/share/amira/versions/<version>` and links `~/.local/bin/amira` to the active version; add `~/.local/bin` to PATH if needed. An `install.json` marker identifies self-managed installs. Configuration, credentials and session data remain in `~/.amira`.
 
@@ -79,7 +79,7 @@ Only installer-managed single-file installs update themselves. Manually extracte
 ```sh
 amira update --check                # Check without installing
 amira update                       # Install the selected channel's release
-amira update --channel next         # Select release candidates for this command
+amira update --channel next         # Select the newest release candidate or nightly for this command
 amira rollback                     # Switch to the previous kept version
 ```
 
@@ -124,7 +124,7 @@ sha256sum --check SHA256SUMS
 
 For a single downloaded archive, check its entry only. On macOS use `shasum -a 256 <archive>`; on Windows use `Get-FileHash <archive> -Algorithm SHA256` in PowerShell and compare the result to that entry. Checksums detect corruption, not an attacker who can replace both files.
 
-Stable, release-candidate and nightly releases include an Ed25519-signed manifest with the version, channel, archive names, byte sizes and SHA-256 digests. Nightlies are published with `manifest.json` and `manifest.json.sig` and signed when the release key is configured; the `next` update channel points at the newest nightly, whose signed manifest is published to the `update-channels/next` metadata branch. Verify the signature with a public key obtained through a trusted channel, then compare the archive's size and digest to the signed entry. Do not trust a public key supplied alongside an untrusted download. See the sign script's commands below. Amira embeds the trusted public key from `packages/cli/src/update/public-key.ts` (see [Maintainer setup](#maintainer-setup-once)); an empty embedded key disables self-update checks.
+Stable, release-candidate and nightly releases include an Ed25519-signed manifest with the version, channel, archive names, byte sizes and SHA-256 digests. Nightlies are published with `manifest.json` and `manifest.json.sig` and signed when the release key is configured; the `next` update channel — the newest release candidate or nightly — points at the newest of those, whose signed manifest is published to the `update-channels/next` metadata branch. Verify the signature with a public key obtained through a trusted channel, then compare the archive's size and digest to the signed entry. Do not trust a public key supplied alongside an untrusted download. See the sign script's commands below. Amira embeds the trusted public key from `packages/cli/src/update/public-key.ts` (see [Maintainer setup](#maintainer-setup-once)); an empty embedded key disables self-update checks.
 
 ## Maintainer setup (once)
 
