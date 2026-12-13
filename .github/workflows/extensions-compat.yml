@@ -110,8 +110,16 @@ jobs:
           dir="$GITHUB_WORKSPACE/amira-extensions/extensions/$EXTENSION"
           cd "$dir"
           status=skip
+          # An extension without a typecheck script but with a tsconfig is checked with Amira's
+          # own tsc. Never use bunx tsc: it resolves to an unrelated npm package.
+          check=()
           if bun -e 'const p = require("./package.json"); process.exit(p.scripts?.typecheck ? 0 : 1)'; then
-            if bun run typecheck; then
+            check=(bun run typecheck)
+          elif [ -f tsconfig.json ]; then
+            check=("$GITHUB_WORKSPACE/amira/node_modules/.bin/tsc" -p tsconfig.json --noEmit)
+          fi
+          if [ ${#check[@]} -gt 0 ]; then
+            if "${check[@]}"; then
               echo "typecheck: pass" >> "$GITHUB_STEP_SUMMARY"
               status=pass
             else
@@ -120,7 +128,7 @@ jobs:
               status=fail
             fi
           else
-            echo "typecheck: skip (no typecheck script)" >> "$GITHUB_STEP_SUMMARY"
+            echo "typecheck: skip (no typecheck script or tsconfig)" >> "$GITHUB_STEP_SUMMARY"
           fi
           bun "$GITHUB_WORKSPACE/amira/scripts/extensions-compat.ts" record-result "$RUNNER_TEMP/results" "$EXTENSION" typecheck "$status" || true
           echo "status=$status" >> "$GITHUB_OUTPUT"
