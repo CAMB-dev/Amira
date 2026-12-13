@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs"
 import { dirname } from "node:path"
 import { cmdArgv } from "./cmd-line.ts"
 import { type ProcessTree, trackProcessTree } from "./process-tree.ts"
-import { releaseGate, withoutGateVar } from "./run-inline.ts"
+import { createGate, withoutGateVar } from "./run-inline.ts"
 
 /** How long output may still arrive after the job's main process exited. */
 export const JOB_DRAIN_MS = 1000
@@ -52,18 +52,19 @@ export interface JobHandle {
 /** Starts a job on this thread. Frontends use `startJob`, which runs it in the command worker. */
 export function startJobInline(spec: JobSpec, emit: (e: JobEvent) => void): JobHandle {
   const gated = !!spec.gated
+  const gate = gated ? createGate() : undefined
   const env = withoutGateVar(spec.env ?? process.env)
   const wrapped =
     spec.viaCmd && process.platform === "win32"
       ? cmdArgv(spec.argv, { cwd: spec.cwd, env, gated })
       : undefined
-  let proc: Bun.Subprocess<"pipe" | "ignore", "pipe", "pipe">
+  let proc: Bun.Subprocess<"ignore" | ReadableStream<Uint8Array>, "pipe", "pipe">
   let tree: ProcessTree
   try {
     proc = Bun.spawn(wrapped ?? spec.argv, {
       cwd: spec.cwd,
       env,
-      stdin: gated ? "pipe" : "ignore",
+      stdin: gate ? gate.stdin : "ignore",
       stdout: "pipe",
       stderr: "pipe",
       windowsHide: true,
@@ -113,7 +114,7 @@ export function startJobInline(spec: JobSpec, emit: (e: JobEvent) => void): JobH
     emit({ type: "output", data })
   }
   const drained = Promise.all([pump(proc.stdout), pump(proc.stderr)])
-  if (gated) releaseGate(proc.stdin as Bun.FileSink, wrapped ? "go" : (spec.gateLine ?? ""))
+  gate?.release(wrapped ? "go" : (spec.gateLine ?? ""))
 
   let exited = false
   let killTimer: ReturnType<typeof setTimeout> | undefined
