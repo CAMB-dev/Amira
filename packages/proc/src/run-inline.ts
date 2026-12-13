@@ -126,10 +126,11 @@ function spawnCommand(
   const env = withoutGateVar(opts.env ?? process.env)
   const wrapped =
     opts.viaCmd && process.platform === "win32" ? cmdArgv(argv, { cwd: opts.cwd, env, gated }) : undefined
+  const gate = gated ? createGate() : undefined
   const proc = Bun.spawn(wrapped ?? argv, {
     cwd: opts.cwd,
     env,
-    stdin: gated ? "pipe" : "ignore",
+    stdin: gate ? gate.stdin : "ignore",
     stdout: "pipe",
     stderr: opts.stdoutOnly ? "ignore" : "pipe",
     windowsHide: true,
@@ -243,7 +244,7 @@ function spawnCommand(
       onChunk = release.onChunk
       if (output) onChunk?.(output)
       // cmd's `set /p` fails on an empty line, which would end the command with 125.
-      if (gated) releaseGate(proc.stdin, wrapped ? "go" : (release.gateLine ?? ""))
+      gate?.release(wrapped ? "go" : (release.gateLine ?? ""))
       return collect(
         proc,
         tree,
@@ -345,10 +346,33 @@ export function withoutGateVar(env: Record<string, string | undefined>): Record<
   return out
 }
 
-export function releaseGate(stdin: Bun.FileSink | undefined, line: string): void {
-  if (!stdin) return
-  try {
-    stdin.write(`${line}\n`)
-    Promise.resolve(stdin.end()).catch(() => {})
-  } catch {}
+/**
+ * The stdin of a gated command: a stream that stays open until `release` sends the gate line.
+ * A command that exits without reading stdin (a shell running `-c "exit 3"`) may already be gone
+ * when the line is written. With a pipe sink that write fails with EPIPE, which Bun also reports
+ * as an uncaught error, and an uncaught error ends the command worker thread (Windows, where
+ * starting and containing the process can stall the thread for seconds). A stream copes with the
+ * closed pipe quietly.
+ */
+export interface Gate {
+  readonly stdin: ReadableStream<Uint8Array>
+  release(line: string): void
+}
+
+export function createGate(): Gate {
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined
+  const stdin = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c
+    },
+  })
+  return {
+    stdin,
+    release(line) {
+      try {
+        controller?.enqueue(new TextEncoder().encode(`${line}\n`))
+        controller?.close()
+      } catch {}
+    },
+  }
 }
