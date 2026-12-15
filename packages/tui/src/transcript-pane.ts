@@ -331,14 +331,11 @@ export class TranscriptPane {
       let lines: string[]
       if ((b instanceof ToolBlock && !b.end) || (b.refolded && b.kind !== "reasoning"))
         lines = b.printLines(text)
-      else if (b instanceof ReplyBlock) {
-        // Laid out without images (none is loaded for it), unless its lines as shown have none.
-        const shown = this.cached(b, env)
+      else {
+        // Laid out without images unless its lines as shown have none: a reply has none loaded,
+        // and a message's images drawn when it was unfolded print as their labels.
+        const shown = b instanceof ReplyBlock ? this.cached(b, env) : this.lines(b, env)
         lines = shown && !imagesIn(shown) ? shown : b.printLines(text)
-      } else {
-        lines = this.lines(b, env)
-        // A message's images drawn when it was unfolded print as their labels.
-        if (imagesIn(lines)) lines = b.printLines(text)
       }
       if (!lines.length) continue
       if (prev && gapBetween(prev.kind, b.kind)) out.push("")
