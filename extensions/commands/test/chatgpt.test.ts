@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test"
-import type { EventMap, ProviderAccount, ProviderAdmin, SessionControl, SessionInfo } from "@amira/api"
+import type {
+  AssistantMessage,
+  EventMap,
+  ProviderAccount,
+  ProviderAdmin,
+  SessionControl,
+  SessionInfo,
+} from "@amira/api"
 import { createAi, createMockDialect } from "../../../packages/ai/src/index.ts"
 import { Agent, EventBus, InterceptorRegistry, ToolRegistry } from "../../../packages/core/src/index.ts"
 import { CommandHost, ExtensionHost } from "../../../packages/host/src/index.ts"
@@ -49,6 +56,7 @@ async function setup(
   answer: (r: Request) => unknown,
   admin: ProviderAdmin,
   providers: ReturnType<SessionControl["providers"]> = [],
+  extra: { current?: string; replies?: AssistantMessage[] } = {},
 ) {
   const bus = new EventBus()
   const ext = new ExtensionHost({ bus, interceptors: new InterceptorRegistry(), tools: new ToolRegistry() })
@@ -64,10 +72,13 @@ async function setup(
     info: () => ({
       id: "s1",
       cwd: "/work",
-      model: { provider: "mock", model: "m" },
+      model: { provider: extra.current ?? "mock", model: extra.current ? "gpt-plan-1" : "m" },
       contextWindow: 1,
       busy: false,
+      shell: "bash",
     }),
+    replies: () => extra.replies ?? [],
+    subagents: () => [],
     setThinking: () => {},
     providers: () => providers,
     providerAdmin: admin,
@@ -233,4 +244,44 @@ test("a settings provider that is only named chatgpt stays listed as itself", as
   await s.run("/provider")
   const list = s.asked[0] as Extract<Request, { kind: "select" }>
   expect(list.options).toEqual(["+ Add provider", "ChatGPT", "chatgpt"])
+})
+
+const reply = (provider: string, model: string, cost: number): AssistantMessage => ({
+  role: "assistant",
+  content: [],
+  model: { provider, model },
+  usage: { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0, cost },
+})
+
+test("/status names the plan, the signed-in account and where usage is managed", async () => {
+  const { admin } = fakeAdmin([{ id: "oaiapp_1", email: "a@example.com", active: true, signedOut: false }])
+  const s = await setup(() => undefined, admin, [PLAN_PROVIDER], {
+    current: "chatgpt",
+    replies: [reply("chatgpt", "gpt-plan-1", 0.5)],
+  })
+  const out = (await s.run("/status")).text
+  expect(out).toMatch(
+    /Plan\s+Using ChatGPT plan as a@example\.com · Manage usage: chatgpt\.com\/settings\/usage/,
+  )
+  expect(out).toContain("ChatGPT plan usage is included in your plan")
+  expect(out).not.toContain("$0.50")
+  const other = await setup(() => undefined, admin, [PLAN_PROVIDER])
+  expect((await other.run("/status")).text).not.toContain("ChatGPT plan")
+})
+
+test("/cost shows plan usage as included, with Manage usage, and keeps other prices", async () => {
+  const { admin } = fakeAdmin([])
+  const s = await setup(() => undefined, admin, [PLAN_PROVIDER], {
+    replies: [reply("chatgpt", "gpt-plan-1", 0.5), reply("mock", "m", 0.25)],
+  })
+  const out = (await s.run("/cost")).text
+  expect(out).toMatch(/chatgpt\/gpt-plan-1 .*included in your ChatGPT plan/)
+  expect(out).not.toContain("$0.50")
+  expect(out).toMatch(/total .*\$0\.25/)
+  expect(out).toContain("Using ChatGPT plan · Manage usage: chatgpt.com/settings/usage")
+  expect(out).toContain("not billed per token")
+  const only = await setup(() => undefined, admin, [PLAN_PROVIDER], {
+    replies: [reply("chatgpt", "gpt-plan-1", 0.5), reply("chatgpt", "gpt-plan-2", 0.5)],
+  })
+  expect((await only.run("/cost")).text).toMatch(/total .*included in your ChatGPT plan/)
 })

@@ -31,6 +31,16 @@ export const planProviders = (providers: readonly { id: string; dialect: string 
 export const isPlanModel = (plan: ReadonlySet<string>, model: string) =>
   plan.has(model.slice(0, model.indexOf("/")))
 
+/** The active ChatGPT account as the user knows it (email or name), when it can be told. */
+export function activeAccountName(admin: ProviderAdmin | undefined): string | undefined {
+  try {
+    const a = admin?.accounts?.(CHATGPT_PROVIDER).find((x) => x.active)
+    return a ? accountName(a) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Whether this host can sign in to ChatGPT. */
 export function canSignIn(
   admin: ProviderAdmin | undefined,

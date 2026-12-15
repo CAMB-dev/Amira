@@ -15,6 +15,8 @@ import {
   type Usage,
 } from "@amira/api"
 
+import { isPlanModel, PLAN_NOTE } from "./chatgpt-command.ts"
+
 export { formatTokens }
 
 /** "$1.25", "$0.012", "$0.0004"; tinier amounts show as "<$0.0001". */
@@ -124,6 +126,8 @@ export function costReport(
   compactions: readonly CompactionUsage[] = [],
   sideRequests: readonly CompactionUsage[] = [],
   subagents: readonly SubagentInfo[] = [],
+  /** Providers whose usage a ChatGPT plan covers: shown as included, never as a price. */
+  plan: ReadonlySet<string> = new Set(),
 ): string {
   const asReplies = compactions.map(
     (c): AssistantMessage => ({ role: "assistant", content: [], model: c.model, usage: c.usage }),
@@ -177,6 +181,13 @@ export function costReport(
     ) ||
     subagentsWithUsage.some((s) => hasUnpricedSearch({ content: [], usage: s.usage }))
   if (!rows.length) return "No model replies with usage in this session yet."
+  // Plan usage is not billed per token: it counts as nothing in the totals.
+  const planned = new Set(rows.filter((r) => isPlanModel(plan, r.model)))
+  for (const r of planned) {
+    r.cost = 0
+    r.usage = { ...r.usage, cost: 0 }
+    delete r.usage.pricingUnknown
+  }
   const line = (r: Pick<ModelCost, "usage" | "cost">, label: string, count: string) => {
     const u = r.usage
     const prompt = u.input + u.cacheRead + u.cacheWrite
@@ -186,9 +197,11 @@ export function costReport(
       count,
       `in ${formatTokens(prompt)}${cached}`,
       `out ${formatTokens(u.output)}`,
-      r.cost === undefined
-        ? "price unknown"
-        : `${formatCost(r.cost)}${u.pricingUnknown ? " (standard-rate estimate)" : ""}`,
+      planned.has(r as (typeof rows)[number])
+        ? "included in your ChatGPT plan"
+        : r.cost === undefined
+          ? "price unknown"
+          : `${formatCost(r.cost)}${u.pricingUnknown ? " (standard-rate estimate)" : ""}`,
     ]
   }
   // Preserve the usual report for standard-only models; label both speeds once fast was used.
@@ -211,7 +224,9 @@ export function costReport(
       cacheWrite: 0,
     })
     if (rows.some((r) => r.usage.pricingUnknown)) usage.pricingUnknown = true
-    body.push(line({ usage, cost: unpricedSearch ? undefined : usage.cost }, "total", ""))
+    const total = line({ usage, cost: unpricedSearch ? undefined : usage.cost }, "total", "")
+    if (planned.size === rows.length) total[4] = "included in your ChatGPT plan"
+    body.push(total)
   }
   const priced = unpricedSearch
     ? "\nSearch costs are unknown for some replies."
@@ -221,7 +236,10 @@ export function costReport(
   const premium = rows.some((r) => r.usage.pricingUnknown)
     ? "\nPremium pricing unknown for some replies; affected amounts use standard-rate estimates."
     : ""
-  return `Session cost by model:\n${table(body)}${priced}${premium}`
+  const planNote = planned.size
+    ? `\n${PLAN_NOTE}\nChatGPT plan requests are not billed per token by Amira; they count against your plan's usage limits.`
+    : ""
+  return `Session cost by model:\n${table(body)}${priced}${premium}${planNote}`
 }
 
 /** Rough token estimate: about four characters per token; images count as a flat 1000. */
