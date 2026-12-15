@@ -121,6 +121,13 @@ export function setImagesIn(lines: readonly string[], images: ImageRow[]): void 
 
 let nextId = 1
 
+/** A block's head row that folds it (see `Block.foldHead`). */
+export interface FoldHead {
+  row: number
+  /** The block shows whether it is folded itself (e.g. a trailing ▸); no marker is added. */
+  drawn?: boolean
+}
+
 /**
  * A block of the full-screen transcript: a user message, a reply, a tool call, a notice, and
  * so on. It keeps what it shows rather than lines, so it can be drawn again at any width and
@@ -174,6 +181,15 @@ export abstract class Block {
   /** Whether folding it now would unfold it: it shows less than it can. */
   isFolded(_env: BlockEnv): boolean {
     return false
+  }
+
+  /**
+   * The row of `lines` (its lines as drawn) that a click folds or unfolds, when folding shows
+   * or hides something; the transcript draws ▸/▾ in its second cell unless the block draws
+   * its own disclosure there (`drawn`).
+   */
+  foldHead(_env: BlockEnv, _lines: readonly string[]): FoldHead | undefined {
+    return undefined
   }
 
   /** What a block selection calls it: "reply", "tool call", ... */
@@ -275,6 +291,7 @@ export class LinesBlock extends Block {
 export class DetailNoticeBlock extends Block {
   readonly kind = "notice" as const
   #open: boolean | undefined
+  #headRows = 1
 
   constructor(
     readonly level: NoticeLevel,
@@ -290,6 +307,7 @@ export class DetailNoticeBlock extends Block {
 
   lines(env: BlockEnv): string[] {
     const head = noticeLines(env.theme, this.level, this.text, env.width)
+    this.#headRows = head.length
     const shown = this.#shown(env)
     const chrome = chromeGlyphs(env.glyphs ?? { pointer: glyphs.pointer })
     const cue = `  ${env.theme.muted(shown ? chrome.disclosureOpen : chrome.disclosureClosed)}`
@@ -317,6 +335,11 @@ export class DetailNoticeBlock extends Block {
 
   override get refolded(): boolean {
     return this.#open !== undefined
+  }
+
+  override foldHead(): FoldHead {
+    // Its cue ends the last row of its head.
+    return { row: Math.max(0, this.#headRows - 1), drawn: true }
   }
 }
 
@@ -416,6 +439,11 @@ export class UserBlock extends LinesBlock {
 
   override isFolded(env: BlockEnv): boolean {
     return !this.#shows(env)
+  }
+
+  override foldHead(_env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
+    // The first row of its text, under the band's padding.
+    return this.foldable() ? { row: userBandPaddingIn(lines) } : undefined
   }
 
   override get refolded(): boolean {

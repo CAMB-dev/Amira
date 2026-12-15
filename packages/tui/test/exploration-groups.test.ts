@@ -202,7 +202,10 @@ test("resumed history and tool blocks use the same folded and full exploration r
   const group = new ExploredBlock([a, b])
   group.last = true
   for (const detail of ["collapsed", "summary", "full"] as const) {
-    const rows = plain(historyLines(monoTheme, messages, { width: 100, detail }))
+    // The transcript marks a folded row in front (when drawn) instead of with a trailing ▸.
+    const rows = plain(historyLines(monoTheme, messages, { width: 100, detail })).map((row) =>
+      row.replace(/ {2}▸$/, ""),
+    )
     const start = rows.findIndex((row) => row.includes(detail === "full" ? "├─web_fetch" : "Fetched 2 pages"))
     const rendered = plain(group.lines({ ...env, detail, presenters: undefined }))
     expect(start).toBeGreaterThanOrEqual(0)

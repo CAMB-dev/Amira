@@ -1,5 +1,5 @@
 import type { ToolDetailLevel } from "@amira/api"
-import { type ImagePlacement, stripAnsi, type Theme, truncateToWidth } from "@amira/tui-kit"
+import { type ImagePlacement, stripAnsi, type Theme } from "@amira/tui-kit"
 import { setImageFallback } from "./blocks/base.ts"
 import {
   type Block,
@@ -10,8 +10,9 @@ import {
   ReplyBlock,
   ToolBlock,
 } from "./blocks.ts"
+import { foldMarked } from "./fold-marker.ts"
 import { userBandPaddingIn } from "./format.ts"
-import { asciiGlyphs, glyphs, viewEllipsis } from "./glyphs.ts"
+import { asciiGlyphs, glyphs } from "./glyphs.ts"
 import { PaneFind } from "./pane/find.ts"
 import { PaneTextSelection } from "./pane/text-selection.ts"
 import { cellsOf, markCells, selectionMarks, sliceCells } from "./text-selection.ts"
@@ -782,7 +783,7 @@ export class TranscriptPane {
       r.line < lines.length - padding &&
       (!code ||
         (r.line >= code.top && r.line <= (code.bottom ?? code.rows[code.rows.length - 1] ?? code.top)))
-    let line = alt ?? lines[r.line] ?? ""
+    let line = alt ?? foldMarked(r.block, lines, r.line, env)
     if (text.mark) line = text.mark(line)
     else if (!selected) line = this.finder.highlightRow(r.block, r.line, line)
     return selected ? markGutter(line, env.theme) : line
@@ -892,9 +893,4 @@ export function markGutter(line: string, theme: Theme): string {
   if (cells[first]!.text !== " ") return markCells(line, 0, 1, selectionMarks(theme))
   const text = (cs: typeof cells) => cs.map((c) => c.text).join("")
   return `${text(cells.slice(0, first))}${theme.accent(marker)}${text(cells.slice(first + 1))}`
-}
-
-/** A one-line bar under the transcript, fitted to `width`. */
-export function barLine(text: string, width: number): string {
-  return truncateToWidth(text, width, viewEllipsis())
 }

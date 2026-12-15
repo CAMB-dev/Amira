@@ -3,7 +3,7 @@ import { reasoningLines } from "../format.ts"
 import { MARKER_WIDTH } from "../grid.ts"
 import { summaryLines } from "../history.ts"
 import type { CopyRow } from "../text-selection.ts"
-import { Block, type BlockEnv } from "./base.ts"
+import { Block, type BlockEnv, type FoldHead } from "./base.ts"
 
 /**
  * What the model thought before it answered: one folded line, "∴ Thought for 12s", that
@@ -100,6 +100,10 @@ export class ReasoningBlock extends Block {
     return !this.shows(env)
   }
 
+  override foldHead(): FoldHead | undefined {
+    return this.foldable() ? { row: 0 } : undefined
+  }
+
   override get refolded(): boolean {
     return this.expanded !== undefined
   }
@@ -155,6 +159,11 @@ export class SummaryBlock extends Block {
 
   override isFolded(): boolean {
     return this.folded
+  }
+
+  override foldHead(): FoldHead {
+    // Its head starts with its own disclosure.
+    return { row: 0, drawn: true }
   }
 
   /** Unfolded by hand, it prints unfolded: nothing shown is lost. */

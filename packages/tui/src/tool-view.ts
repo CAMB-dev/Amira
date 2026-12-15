@@ -93,6 +93,8 @@ export interface ToolViewOptions {
   ellipsis?: string
   /** View decorations for delegated tool bodies (diff gaps and cuts); absent keeps the old ones. */
   markers?: ViewMarkers
+  /** Whether a folded exploration row ends with ▸ (default); the transcript marks it in front. */
+  foldCue?: boolean
 }
 
 /** Most lines of a failure's body in `summary` detail: its start and its end. */
@@ -823,7 +825,7 @@ export function exploredLine(
   theme: Theme,
   explored: ToolExploration[],
   width: number,
-  opts: Pick<ToolViewOptions, "last" | "expanded" | "markers"> = {},
+  opts: Pick<ToolViewOptions, "last" | "expanded" | "markers" | "foldCue"> = {},
 ): string {
   const byVerb = new Map<string, number>()
   for (const e of explored) {
@@ -832,7 +834,7 @@ export function exploredLine(
   }
   const s = theme.muted(` ${glyphs.separator} `)
   const lead = markerPrefix(treeHead(theme, opts.last))
-  const tail = opts.expanded ? "" : `  ${theme.muted(glyphs.folded)}`
+  const tail = opts.expanded || opts.foldCue === false ? "" : `  ${theme.muted(glyphs.folded)}`
   const parts = [...byVerb].map(([verb, count]) => {
     const [label, noun, many] = Object.hasOwn(EXPLORATION_LABELS, verb)
       ? EXPLORATION_LABELS[verb]!

@@ -10,7 +10,7 @@ import {
 import { stripAnsi, truncateToWidth, visibleWidth } from "@amira/tui-kit"
 import { agentCountsMark, agentCountsText, timestampIn, treeArm } from "../format.ts"
 import { glyphs, viewEllipsis } from "../glyphs.ts"
-import { markerPrefix } from "../grid.ts"
+import { MARKER_WIDTH, markerPrefix } from "../grid.ts"
 import { childrenOf, isActive, type SubagentNode, subagentCounts, subtree, treeRows } from "../subagents.ts"
 import { type CopyRow, chromeRows, sliceCells } from "../text-selection.ts"
 import {
@@ -22,8 +22,8 @@ import {
   runningToolLines,
   treeContinuation,
 } from "../tool-view.ts"
-import { Block, type BlockEnv } from "./base.ts"
-import { cardCopyRows, cardSearchRows } from "./card.ts"
+import { Block, type BlockEnv, type FoldHead } from "./base.ts"
+import { cardCopyRows, cardMetaOf, cardSearchRows } from "./card.ts"
 
 /** How much a folded block shows next, from what it shows now: summary, then all, then least. */
 const NEXT_DETAIL: Record<ToolDetailLevel, ToolDetailLevel> = {
@@ -59,6 +59,15 @@ function rowRecorder() {
   }
 }
 
+/** The words of rows past the marker column: what they say, whatever their layout. */
+function said(rows: readonly string[]): string {
+  return rows
+    .map((row) => sliceCells(row, MARKER_WIDTH, Number.POSITIVE_INFINITY))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
 function contentRows(plain: readonly string[], lines: readonly string[]): CopyRow[] {
   const content = rowContent.get(lines)
   return plain.map((_, i) => content?.get(i) ?? { from: 0 })
@@ -82,6 +91,8 @@ export class ToolBlock extends Block {
     | undefined
   /** Set by folding it: how much of it shows, whatever the global level. */
   folding: ToolDetailLevel | undefined
+  /** Whether its least and its full detail say different things, by version and width. */
+  #more: { key: string; value: boolean } | undefined
 
   #last = false
 
@@ -274,6 +285,29 @@ export class ToolBlock extends Block {
     return this.detail(env) !== "full"
   }
 
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
+    // A running call has nothing to fold yet; an answered question's card is framed.
+    if (!this.end || !lines.length || cardMetaOf(lines)) return undefined
+    return this.#hasMore(env) ? { row: 0 } : undefined
+  }
+
+  /** Whether some detail level shows more than the least: output, a longer result, sub-agents. */
+  #hasMore(env: BlockEnv): boolean {
+    if (this.tree(env.nodes).length) return true
+    const presenter = env.presenters?.get(this.name)
+    const key = `${this.version}/${env.width}/${presenter ? 1 : 0}`
+    if (this.#more?.key === key) return this.#more.value
+    const at = (detail: ToolDetailLevel) =>
+      said(
+        finishedToolLines(env.theme, presenter, this.finished(), detail, env.width, { last: this.last }).map(
+          stripAnsi,
+        ),
+      )
+    const value = at("full") !== at("collapsed")
+    this.#more = { key, value }
+    return value
+  }
+
   override subagents(env: BlockEnv): SubagentNode[] {
     return this.tree(env.nodes)
   }
@@ -361,6 +395,8 @@ export class ExploredBlock extends Block {
       ...(env.outputLines !== undefined ? { outputLines: env.outputLines } : {}),
       onRow: record.onRow,
       onWrap: record.onWrap,
+      // The transcript marks its head in front instead.
+      foldCue: false,
     }
     const calls = this.calls.map((b) => ({ call: b.finished(), presenter: env.presenters?.get(b.name) }))
     // Unfolded, each call shows as calls do now (all of it at the "full" level).
@@ -387,6 +423,10 @@ export class ExploredBlock extends Block {
 
   override isFolded(env: BlockEnv): boolean {
     return this.detail(env) !== "full"
+  }
+
+  override foldHead(): FoldHead {
+    return { row: 0 }
   }
 
   override get refolded(): boolean {

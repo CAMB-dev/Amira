@@ -4,6 +4,7 @@ export {
   type BlockImages,
   type BlockRenders,
   DetailNoticeBlock,
+  type FoldHead,
   fixedLine,
   type ImageRow,
   imagesIn,
