@@ -91,8 +91,10 @@ test("a big paste shows as one placeholder, in the input box and the transcript,
   await shows("got it")
   await idle()
   expect(userTexts(agent)).toEqual([`see ${log} please`])
-  expect(all()).toContain("› see [pasted 30 lines #1] please")
-  expect(all()).not.toContain("log line 3")
+  // The transcript previews the paste: its first lines, then how many more.
+  expect(all()).toContain("› see log line 0")
+  expect(all()).toContain("  log line 3\n  … 26 more lines · ctrl+o to expand\n  please")
+  expect(all()).not.toContain("log line 4")
   terminal.send("\x03")
   await exited
 })

@@ -14,6 +14,7 @@ import { messageTimestamp, timestampIn, userBandPaddingIn, userLines, userText }
 import { glyphs, viewEllipsis } from "../glyphs.ts"
 import { MARKER_WIDTH } from "../grid.ts"
 import type { ReplyRenderers } from "../markdown-nodes.ts"
+import { imageLabel, type SentImage, imageBytes as sentImageBytes, sentPieces } from "../sent-pastes.ts"
 import type { SpawnGroups, SubagentNode } from "../subagents.ts"
 import { type CopyRow, chromeRows, gutterRows, sliceCells } from "../text-selection.ts"
 import type { PresenterSource } from "../tool-view.ts"
@@ -217,7 +218,7 @@ const BLOCK_LABELS: Record<BlockKind, string> = {
 
 /** A block drawn by a function of the width: the banner, notices, echoes, separators. */
 export class LinesBlock extends Block {
-  private lastLines: readonly string[] = []
+  protected lastLines: readonly string[] = []
 
   constructor(
     readonly kind: BlockKind,
@@ -325,12 +326,111 @@ export function fixedLine(kind: BlockKind, line: string): LinesBlock {
 }
 
 export function userBlock(message: UserMessage, at = messageTimestamp(message), sticky = true): LinesBlock {
-  const text = message.display?.text.trim() || userText(message)
-  return new LinesBlock(
-    "user",
-    (width, theme) => userLines(theme, message, width, at),
-    text,
-    at,
-    message.display?.origin || !sticky ? undefined : text,
-  )
+  return new UserBlock(message, at, sticky)
+}
+
+/**
+ * A message the user sent. Its folded pastes show their first lines and its images their
+ * labels; unfolded (or at the full tool output level), the pastes show whole and the images
+ * are drawn where the terminal can.
+ */
+export class UserBlock extends LinesBlock {
+  /** Set by folding it: whether its pastes and images show whole, whatever the level. */
+  expanded: boolean | undefined
+
+  constructor(
+    readonly message: UserMessage,
+    at = messageTimestamp(message),
+    sticky = true,
+  ) {
+    const text = message.display?.text.trim() || userText(message)
+    super(
+      "user",
+      (width, theme) => userLines(theme, message, width, at),
+      text,
+      at,
+      message.display?.origin || !sticky ? undefined : text,
+    )
+  }
+
+  #shows(env: BlockEnv): boolean {
+    return this.expanded ?? env.detail === "full"
+  }
+
+  override lines(env: BlockEnv): string[] {
+    if (!sentPieces(this.message)) return super.lines(env)
+    const expanded = this.#shows(env)
+    const images = env.images
+    const drawn = new Map<number, ScreenImage>()
+    const found: ImageRow[] = []
+    const lines = userLines(env.theme, this.message, env.width, this.timestamp, Number.POSITIVE_INFINITY, {
+      expanded,
+      ...(this.expanded === undefined && env.reasoningExpandKey ? { expandKey: env.reasoningExpandKey } : {}),
+      ...(images
+        ? {
+            image: (image, index, cols) => {
+              const source = images.store.screen({ data: sentImageBytes(image), mimeType: image.mimeType })
+              if (source.state === "loading")
+                source.onSettled(() => {
+                  this.touch()
+                  images.changed()
+                })
+              const screen = source.image(Math.max(1, cols), images.store.maxRows())
+              if (!screen || screen.broken) return undefined
+              drawn.set(index, screen)
+              return screen.rows
+            },
+            placed: (at) => {
+              for (const im of at) {
+                const image = drawn.get(im.index)
+                if (image)
+                  found.push({ line: im.line, col: im.col, image, alt: imageLabel(this.imageAt(im.index)) })
+              }
+            },
+          }
+        : {}),
+    })
+    this.lastLines = lines
+    if (found.length) setImagesIn(lines, found)
+    return lines
+  }
+
+  private imageAt(index: number) {
+    return this.message.content.filter((b) => b.type === "image")[index] as SentImage
+  }
+
+  override cacheVersion(env: BlockEnv): number | string {
+    return `${this.version}/${this.#shows(env)}`
+  }
+
+  override foldable(): boolean {
+    const pieces = sentPieces(this.message)
+    return !!pieces?.some((p) => !("text" in p))
+  }
+
+  override toggleFold(env: BlockEnv): void {
+    const next = !this.#shows(env)
+    this.expanded = next === (env.detail === "full") ? undefined : next
+    this.touch()
+  }
+
+  override isFolded(env: BlockEnv): boolean {
+    return !this.#shows(env)
+  }
+
+  override get refolded(): boolean {
+    return this.expanded !== undefined
+  }
+
+  override printLines(env: BlockEnv): string[] {
+    // Printed on exit: previews, as text.
+    const { images: _, ...text } = env
+    const expanded = this.expanded
+    this.expanded = false
+    try {
+      return this.lines({ ...text, reasoningExpandKey: undefined })
+    } finally {
+      this.expanded = expanded
+    }
+  }
 }

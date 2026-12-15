@@ -179,7 +179,8 @@ export const ACTIONS = {
   "select.next": { scope: "select", description: "Select the block after" },
   "select.toggle": {
     scope: "select",
-    description: "Fold or unfold the selected block (tool output, long code, details, sub-agents)",
+    description:
+      "Fold or unfold the selected block (tool output, long code, details, sub-agents, pasted text and images)",
   },
   "select.copy": {
     scope: "select",

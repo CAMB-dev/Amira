@@ -300,7 +300,7 @@ the latest; `←`/`→` there switch between them.
 | --- | --- | --- |
 | `select.prev` | `up`, `ctrl+up`, `alt+up`, `k` | Select the block before |
 | `select.next` | `down`, `ctrl+down`, `alt+down`, `j` | Select the block after |
-| `select.toggle` | `enter`, `space` | Fold or unfold it: a tool call's output (and its sub-agents), long code blocks and `<details>` in a reply |
+| `select.toggle` | `enter`, `space` | Fold or unfold it: a tool call's output (and its sub-agents), long code blocks and `<details>` in a reply, a sent message's long pastes and images |
 | `select.copy` | `y`, `c` | Copy the block (or the selected code block) to the clipboard |
 | `select.open` | `right`, `o` | Go into a reply's code blocks; open the sub-agent viewer on a call's sub-agents |
 | `select.back` | `left` | Go back from a code block to its whole reply |

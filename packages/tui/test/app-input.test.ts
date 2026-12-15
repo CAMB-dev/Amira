@@ -156,7 +156,8 @@ for (const mode of ["fullscreen"] as const) {
       session: SessionStore.open(store.file),
     })
     try {
-      await resumed.shows("[image 1: photo.png 68 B]")
+      // The resumed transcript labels the image with its size in pixels.
+      await resumed.shows("[image photo.png 1×1 · 68 B]")
       resumed.terminal.send("describe again\r")
       await resumed.shows("Still have it.")
       await resumed.idle()
