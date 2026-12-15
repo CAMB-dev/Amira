@@ -278,17 +278,18 @@ export class ChatgptOAuth {
     }
   }
 
-  /** New tokens for a refresh token; the scope is left out to keep the grant as it was. */
-  refresh(clientId: string, refreshToken: string, signal?: AbortSignal): Promise<TokenSet> {
-    return this.#token(
-      {
-        grant_type: "refresh_token",
-        client_id: clientId,
-        refresh_token: refreshToken,
-        resource: CHATGPT_RESOURCE,
-      },
-      signal,
-    )
+  /**
+   * New tokens for a refresh token; the scope is left out to keep the grant as it was. Takes no
+   * signal on purpose: once sent, the server may rotate the token, so the answer must be read
+   * (the request time limit bounds it).
+   */
+  refresh(clientId: string, refreshToken: string): Promise<TokenSet> {
+    return this.#token({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      refresh_token: refreshToken,
+      resource: CHATGPT_RESOURCE,
+    })
   }
 
   /**
@@ -392,18 +393,17 @@ export class ChatgptOAuth {
     return undefined
   }
 
-  async #token(form: Record<string, string>, signal?: AbortSignal): Promise<TokenSet> {
+  async #token(form: Record<string, string>): Promise<TokenSet> {
     const d = await this.discovery()
     let res: Response
     try {
       res = await this.#fetch(d.token_endpoint, {
-        signal: this.#signal(signal),
+        signal: this.#signal(),
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
         body: new URLSearchParams(form),
       })
     } catch (err) {
-      signal?.throwIfAborted()
       throw new ChatgptAuthError(
         `cannot reach ${new URL(d.token_endpoint).host}: ${err instanceof Error ? err.message : String(err)}`,
         "network",

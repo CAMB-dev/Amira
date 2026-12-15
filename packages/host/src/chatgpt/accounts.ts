@@ -75,6 +75,8 @@ export class ChatgptAccounts {
   readonly #write: typeof updateChatgptAuth
   readonly #refreshing = new Map<string, Promise<string>>()
   readonly #unsaved = new Map<string, Unsaved>()
+  /** The save of unsaved tokens in flight per registration; saves run one after another. */
+  readonly #saving = new Map<string, Promise<boolean>>()
   /** The access token last handed out per registration, to tell which one a rejection is about. */
   readonly #handed = new Map<string, string>()
   #cache: { stamp: string; auth: ChatgptAuth | undefined } | undefined
@@ -307,12 +309,17 @@ export class ChatgptAccounts {
     if (!id || !a)
       throw new ProviderAuthError(`Not signed in to ChatGPT; ${signInAgain()}`, "chatgpt_not_signed_in")
     if (a.signedOut || !a.accessToken) throw signedOutError(a)
-    if (this.#unsaved.has(id)) void this.#saveUnsaved(id)
-    if (!opts.force && this.#fresh(a)) return this.#hand(id, a.accessToken)
+    if (!opts.force && this.#fresh(a)) {
+      // A refresh writes its own tokens; only a token used as it is retries an earlier write.
+      if (this.#unsaved.has(id)) void this.#saveUnsaved(id)
+      return this.#hand(id, a.accessToken)
+    }
     const key = `${id}\n${opts.force ? a.accessToken : ""}`
     let flight = this.#refreshing.get(key)
     if (!flight) {
-      flight = this.#refresh(id, opts.force ? a.accessToken : undefined, opts.signal).finally(() =>
+      // Shared by every caller, so no caller's signal reaches it (one Esc must not lose a token
+      // the server already rotated); the request time limit bounds it, callers just stop waiting.
+      flight = this.#refresh(id, opts.force ? a.accessToken : undefined).finally(() =>
         this.#refreshing.delete(key),
       )
       this.#refreshing.set(key, flight)
@@ -396,17 +403,16 @@ export class ChatgptAccounts {
    * Refreshes under a machine-wide lock: re-reads auth.json first and uses a token another
    * process refreshed meanwhile, since every refresh replaces the refresh token.
    */
-  async #refresh(id: string, rejected: string | undefined, signal?: AbortSignal): Promise<string> {
-    const lock = await this.#lock(signal)
+  async #refresh(id: string, rejected: string | undefined): Promise<string> {
+    const lock = await this.#lock()
     try {
       const cur = this.#effective(id, this.read()?.accounts[id])
       if (!cur || cur.signedOut || !cur.refreshToken) throw signedOutError(cur)
       if (cur.accessToken && cur.accessToken !== rejected && this.#fresh(cur)) return cur.accessToken
       let tokens: TokenSet
       try {
-        tokens = await this.oauth.refresh(cur.clientId, cur.refreshToken, signal)
+        tokens = await this.oauth.refresh(cur.clientId, cur.refreshToken)
       } catch (err) {
-        signal?.throwIfAborted()
         if (err instanceof ChatgptAuthError && err.terminal) {
           await this.#markSignedOut(id, { refreshToken: cur.refreshToken })
           throw signedOutError(cur)
@@ -441,27 +447,46 @@ export class ChatgptAccounts {
 
   /**
    * Writes tokens held in memory, trying again for a while; they stay in memory (and are used)
-   * when the write keeps failing. Resolves true when the registration was signed out meanwhile.
+   * when the write keeps failing. Saves of one registration run one after another and each
+   * attempt writes the newest tokens, so an older save can never land after a newer one.
+   * Resolves true when the registration was signed out meanwhile.
    */
-  async #saveUnsaved(id: string): Promise<boolean> {
-    const mine = this.#unsaved.get(id)
-    if (!mine) return false
+  #saveUnsaved(id: string): Promise<boolean> {
+    const before = this.#saving.get(id) ?? Promise.resolve(false)
+    const run = before.then(() => this.#saveLatest(id))
+    this.#saving.set(id, run)
+    void run.finally(() => {
+      if (this.#saving.get(id) === run) this.#saving.delete(id)
+    })
+    return run
+  }
+
+  async #saveLatest(id: string): Promise<boolean> {
+    if (!this.#unsaved.has(id)) return false
     let signedOut = false
+    let written: Unsaved | undefined
     try {
       await this.#update(
         (auth) => {
+          // Read on every attempt: a refresh meanwhile makes newer tokens the ones to write.
+          const mine = this.#unsaved.get(id)
+          written = undefined
           const a = auth.accounts[id]
           // Signed out meanwhile, or newer tokens already there: nothing to write.
           if (!a || a.signedOut) {
             signedOut = true
             return auth
           }
-          if (a.refreshToken !== mine.from) return auth
+          if (!mine || a.refreshToken !== mine.from) return auth
+          written = mine
           return { ...auth, accounts: { ...auth.accounts, [id]: { ...a, ...tokensOf(mine.account) } } }
         },
         { retryAll: true, waitMs: TOKEN_WRITE_MS },
       )
-      if (this.#unsaved.get(id) === mine) this.#unsaved.delete(id)
+      const now = this.#unsaved.get(id)
+      if (written && now === written) this.#unsaved.delete(id)
+      // Newer tokens came while these were written: they now replace what the file holds.
+      else if (written && now) now.from = written.account.refreshToken!
     } catch {
       // Kept in memory; the next token() tries again.
     }

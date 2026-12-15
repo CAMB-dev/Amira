@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { ProviderAuthError } from "@amira/ai"
@@ -663,4 +663,48 @@ test("auth.json is parsed again only when it changes", async () => {
   writeFileSync(file, `${JSON.stringify(raw)}\n\n`)
   expect(a.read()).not.toBe(first)
   expect(a.read()!.active).toBeUndefined()
+})
+
+test("an older token save never lands after a newer refresh's", async () => {
+  let now = Date.now()
+  const a = accounts(() => now)
+  await login(a)
+  now += 58 * 60_000
+  // A folder where the atomic write puts its temporary file: every write fails until removed.
+  const tmp = `${file}.${process.pid}.tmp`
+  mkdirSync(tmp)
+  const first = a.token()
+  await Bun.sleep(200)
+  const forced = a.token({ force: true })
+  await Bun.sleep(1000)
+  rmSync(tmp, { recursive: true })
+  await first
+  const newest = await forced
+  const sent = fake.requests.filter((r) => r.form.get("grant_type") === "refresh_token")
+  expect(sent.length).toBe(2)
+  const stored = readChatgptAuth(file)!.accounts.oaiapp_1!
+  expect(stored.accessToken).toBe(newest)
+  // The refresh token on disk is the newest: not the one either refresh sent (both are spent).
+  expect(sent.map((r) => r.form.get("refresh_token"))).not.toContain(stored.refreshToken)
+  expect(await accounts(() => now).token()).toBe(newest)
+  // And it still works: the fake refuses a spent refresh token, as OpenAI does.
+  await expect(accounts(() => now).token({ force: true })).resolves.toBeString()
+})
+
+test("one caller giving up does not cancel a refresh others share, and its tokens are kept", async () => {
+  let now = Date.now()
+  const a = accounts(() => now)
+  await login(a)
+  now += 58 * 60_000
+  // The answer is held back, so the abort comes while the server is rotating the token.
+  fake.set.refreshDelayMs = 300
+  const controller = new AbortController()
+  const quitter = a.token({ signal: controller.signal })
+  const waiter = a.token()
+  await Bun.sleep(100)
+  controller.abort()
+  await expect(quitter).rejects.toThrow()
+  const token = await waiter
+  expect(fake.refreshes).toBe(1)
+  expect(readChatgptAuth(file)!.accounts.oaiapp_1!.accessToken).toBe(token)
 })

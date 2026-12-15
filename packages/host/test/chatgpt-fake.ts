@@ -32,6 +32,8 @@ export interface FakeAuth {
     exchangeError?: { status: number; error: string }
     /** Status the revocation endpoint answers. */
     revokeStatus: number
+    /** The token endpoint holds refresh answers this long (ms), to abort or race them. */
+    refreshDelayMs: number
     /** Sign with another key (bad signature). */
     wrongKey: boolean
     /** Drop the callback's client_id (a re-authorization does that). */
@@ -69,6 +71,8 @@ export async function fakeAuthServer(opts: FakeAuthOptions = {}): Promise<FakeAu
   )) as CryptoKeyPair
   const jwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as Record<string, unknown>
   const codes = new Map<string, { clientId: string; nonce: string; challenge: string; redirect: string }>()
+  // Every refresh rotates: a refresh token works once, like OpenAI's.
+  const spent = new Set<string>()
   let counter = 0
   const fake: FakeAuth = {
     issuer: "",
@@ -82,6 +86,7 @@ export async function fakeAuthServer(opts: FakeAuthOptions = {}): Promise<FakeAu
       header: (h) => h,
       jwksKid: () => "k1",
       revokeStatus: 200,
+      refreshDelayMs: 0,
       wrongKey: false,
       omitClientId: false,
     },
@@ -182,6 +187,10 @@ export async function fakeAuthServer(opts: FakeAuthOptions = {}): Promise<FakeAu
           }
           if (grant === "refresh_token") {
             fake.refreshes++
+            if (fake.set.refreshDelayMs) await Bun.sleep(fake.set.refreshDelayMs)
+            const used = form.get("refresh_token") ?? ""
+            if (spent.has(used)) return json({ error: "refresh_token_reused" }, 400)
+            spent.add(used)
             if (fake.set.refreshError) {
               const { status, error } = fake.set.refreshError
               // An error with no OAuth code is an HTML page, as a proxy would send.
