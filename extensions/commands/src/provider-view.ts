@@ -15,7 +15,7 @@ import {
   type ViewSegment,
   type ViewTextTone,
 } from "@amira/api"
-import { canSignIn, chatgptSummary } from "./chatgpt-command.ts"
+import { canSignIn, chatgptSummary, isPlanProvider } from "./chatgpt-command.ts"
 import type { ProviderConnectionTests } from "./provider-tests.ts"
 
 export const ADD_PROVIDER_KEY = "__add__"
@@ -60,7 +60,7 @@ const BTN_CHATGPT = "providers.chatgpt"
 /** The providers listed by id: the ChatGPT plan one has its own fixed entry instead. */
 function listedProviders(data: ProviderHubData) {
   const all = data.session.providers()
-  return canSignIn(data.admin) ? all.filter((p) => p.id !== CHATGPT_PROVIDER) : all
+  return canSignIn(data.admin) ? all.filter((p) => !isPlanProvider(p)) : all
 }
 
 function buildChatgptCard(data: ProviderHubData): UiNode {

@@ -14,6 +14,10 @@ const MANAGE_USAGE = "Manage usage"
 
 export const accountName = (a: Pick<ProviderAccount, "id" | "email" | "name">) => a.email ?? a.name ?? a.id
 
+/** The built-in plan provider (not a settings provider that happens to be named chatgpt). */
+export const isPlanProvider = (p: { id: string; dialect: string }) =>
+  p.id === CHATGPT_PROVIDER && p.dialect === "openai-responses-chatgpt"
+
 /** Whether this host can sign in to ChatGPT. */
 export function canSignIn(
   admin: ProviderAdmin | undefined,
@@ -34,7 +38,7 @@ export function chatgptSummary(admin: ProviderAdmin): string {
   }
 }
 
-/** Signs in (a new account, or `account` again), then shows the one-time notice when due. */
+/** Signs in (a new account, or the registration `account` again), then shows the one-time notice when due. */
 export async function signInChatgpt(
   ctx: CommandContext,
   admin: ProviderAdmin,
@@ -43,7 +47,7 @@ export async function signInChatgpt(
   if (!canSignIn(admin)) throw new Error("this host cannot sign in to ChatGPT")
   ctx.print(`${CONTINUE_WITH_CHATGPT}: opening your browser to sign in… (Esc cancels)`)
   const r = await admin.login(CHATGPT_PROVIDER, {
-    ...(account ? { account } : {}),
+    ...(account ? { account } : { new: true }),
     onUrl: (url) => ctx.print(`If no browser opened, visit: ${url}`),
     signal: ctx.signal,
   })

@@ -205,3 +205,13 @@ test("Using ChatGPT plan and Manage usage show only while a chatgpt model is in 
   await other.load(statusExtension, "builtin:status")
   expect(other.status.snapshot().find((i) => i.id === "chatgpt-plan")).toBeUndefined()
 })
+
+test("a settings provider that is only named chatgpt stays listed as itself", async () => {
+  const { admin } = fakeAdmin([])
+  const s = await setup(() => undefined, admin, [
+    { id: "chatgpt", dialect: "openai-chat", baseUrl: "http://x/v1", hasKey: true },
+  ])
+  await s.run("/provider")
+  const list = s.asked[0] as Extract<Request, { kind: "select" }>
+  expect(list.options).toEqual(["+ Add provider", "ChatGPT", "chatgpt"])
+})

@@ -11,7 +11,7 @@ import {
   providerFormSpec,
   providerVendorInitial,
 } from "@amira/api"
-import { canSignIn, chatgptSummary, manageChatgpt } from "./chatgpt-command.ts"
+import { canSignIn, chatgptSummary, isPlanProvider, manageChatgpt } from "./chatgpt-command.ts"
 import { table } from "./format.ts"
 import { pickModel } from "./model-command.ts"
 import { ProviderConnectionTests } from "./provider-tests.ts"
@@ -145,7 +145,8 @@ async function manage(
   const sessionId = ctx.session.info().id
   const a = tests.wrap(sessionId, admin(ctx))
   const signIn = canSignIn(a)
-  const providers = ctx.session.providers().filter((p) => !signIn || p.id !== CHATGPT_PROVIDER)
+  // Only the built-in plan provider has the ChatGPT entry instead; a settings one stays listed.
+  const providers = ctx.session.providers().filter((p) => !signIn || !isPlanProvider(p))
   // Like /model: open on the provider in use and mark it current.
   const current = ctx.session.info().model.provider
   const initial = highlight ?? (providers.some((p) => p.id === current) ? current : undefined)
