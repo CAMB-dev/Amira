@@ -236,7 +236,7 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
   ) => {
     const { catalogId, catalog } = catalogFor(d, d.models)
     const entry = entryFor(
-      userEntry(d.id) ?? config(d.id) ?? {},
+      userEntry(d.id) ?? settingsOf(config(d.id)) ?? {},
       d,
       catalogId && catalogId !== d.id ? catalogId : undefined,
     )
@@ -572,6 +572,13 @@ function withoutKey(p: ProviderConfig): ProviderConfig {
   return rest
 }
 
+/** A built provider as settings: the sign-in provider's "oauth" is not a settings key source. */
+function settingsOf(p: ProviderConfig | undefined): ProviderSettings | undefined {
+  if (!p) return undefined
+  const { keySource, ...rest } = p
+  return keySource === "oauth" ? rest : { ...rest, ...(keySource ? { keySource } : {}) }
+}
+
 /** The settings entry for a draft, over what the entry had: unknown keys and model overrides stay. */
 function entryFor(
   cur: ProviderSettings,
@@ -585,7 +592,9 @@ function entryFor(
   if (d.apiKeyEnvFallbacks !== undefined) next.apiKeyEnvFallbacks = [...d.apiKeyEnvFallbacks]
   // Explicit selections survive restart independently of stored keys and fallback-list length.
   // Only the flags-only caller opts into the legacy settings shape.
-  if (persistKeySource || cur.keySource !== undefined) next.keySource = d.keySource
+  // "oauth" is the built-in sign-in provider's, which is never saved (notSignIn).
+  if ((persistKeySource || cur.keySource !== undefined) && d.keySource !== "oauth")
+    next.keySource = d.keySource
   if (d.headers !== undefined) next.headers = { ...d.headers }
   if (d.compat !== undefined) next.compat = { ...d.compat }
   const old = new Map((cur.models ?? []).flatMap((m) => (m.id ? [[m.id, m] as const] : [])))
