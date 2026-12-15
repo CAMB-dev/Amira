@@ -1,7 +1,7 @@
 import type { UiCard, UiNode } from "@amira/api"
 import { bold, type Theme, themeToken, truncateToWidth, visibleWidth } from "@amira/tui-kit"
 import { terminalText } from "../diff-view.ts"
-import { glyphs, viewEllipsis } from "../glyphs.ts"
+import { glyphs, heavyGlyph, viewEllipsis } from "../glyphs.ts"
 import { type SegmentRenderContext, segmentText } from "../view-lines.ts"
 import { cells, fit } from "./layout.ts"
 
@@ -100,10 +100,9 @@ export function cardLine(
   const color = selected ? (paint.focused ? theme.accent : dim) : theme.border
   if (width < 4) return " ".repeat(width)
   const strong = selected && paint.focused
-  const rule = strong && glyphs.rule === "─" ? "━" : glyphs.rule
-  const side = strong && glyphs.output === "│" ? "┃" : glyphs.output
-  const corner = (value: string, normal: string, heavy: string) =>
-    strong && value === normal ? heavy : value
+  const g = (value: string) => (strong ? heavyGlyph(value) : value)
+  const rule = g(glyphs.rule)
+  const side = g(glyphs.output)
   if (line === 0) {
     const titleText =
       typeof item.title === "string"
@@ -121,19 +120,11 @@ export function cardLine(
     )
     const fill = Math.max(0, width - 2 - visibleWidth(label) - visibleWidth(aside))
     return (
-      color(corner(glyphs.boxTopLeft, "╭", "┏")) +
-      label +
-      color(rule.repeat(fill)) +
-      aside +
-      color(corner(glyphs.boxTopRight, "╮", "┓"))
+      color(g(glyphs.boxTopLeft)) + label + color(rule.repeat(fill)) + aside + color(g(glyphs.boxTopRight))
     )
   }
   if (line === height - 1)
-    return color(
-      corner(glyphs.boxBottomLeft, "╰", "┗") +
-        rule.repeat(width - 2) +
-        corner(glyphs.boxBottomRight, "╯", "┛"),
-    )
+    return color(g(glyphs.boxBottomLeft) + rule.repeat(width - 2) + g(glyphs.boxBottomRight))
   const body = item.lines[line - 1]
   const text = body ? segmentText(body, theme, segments) : ""
   return `${color(side)} ${fit(text, width - 4)} ${color(side)}`

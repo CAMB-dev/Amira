@@ -164,11 +164,20 @@ export function prepare(
         index = 0
         reconcile(host.state.selected, node.id, node.items[0]?.key, host)
       }
-      // A wall opened (or reopened) on a card further down starts scrolled to it.
-      if (!host.state.scroll[node.id]) {
-        const span = cardSpan(plan.cards, index)
-        if (span && span.bottom >= rect.height)
-          host.state.scroll[node.id] = { top: Math.max(0, span.bottom - rect.height + 1), following: false }
+      // The selected card stays in view: a wall opened on a card further down starts scrolled
+      // to it, and a resize scrolls back to it (scrolling itself moves the selection instead).
+      const span = cardSpan(plan.cards, index)
+      if (span) {
+        const scroll = host.state.scroll[node.id]
+        const top = scroll ? cells(scroll.top) : 0
+        const view = Math.max(1, rect.height)
+        let next = top
+        if (span.bottom >= top + view) next = Math.max(0, Math.min(span.top, span.bottom - view + 1))
+        if (span.top < next) next = span.top
+        if (!scroll || next !== top) {
+          host.state.scroll[node.id] = { top: next, following: false }
+          if (scroll) host.changed()
+        }
       }
       break
     }

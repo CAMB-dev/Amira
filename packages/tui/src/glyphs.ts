@@ -127,6 +127,27 @@ export function asciiGlyphs(): boolean {
  * Elsewhere it returns `fallback`, so callers that drew a literal ellipsis keep doing so
  * whatever the theme's `more` is, while callers that used `more` pass it as the fallback.
  */
+const HEAVY: Record<string, string> = {
+  "─": "━",
+  "│": "┃",
+  "╭": "┏",
+  "╮": "┓",
+  "╰": "┗",
+  "╯": "┛",
+  "┌": "┏",
+  "┐": "┓",
+  "└": "┗",
+  "┘": "┛",
+}
+
+/**
+ * The heavy form of a light box-drawing glyph, for a stronger border (e.g. the selected card);
+ * themes with other glyphs (ASCII) keep theirs.
+ */
+export function heavyGlyph(value: string): string {
+  return HEAVY[value] ?? value
+}
+
 export function viewEllipsis(fallback = glyphs.more): string {
   return asciiGlyphs() ? "..." : fallback
 }

@@ -137,3 +137,23 @@ test("ASCII glyphs draw the cards with ASCII only and still mark the selection",
     setGlyphs(before)
   }
 })
+
+test("PageDown and the wheel move the selection with the view, and a resize scrolls back to it", () => {
+  const items = Array.from({ length: 9 }, (_, i) => card(`p${i}`))
+  // One column at 14 cells: each card is three rows high.
+  const s = setup(wall(items), 14, 6)
+  expect(s.runtime.state.selected.wall).toBe("p0")
+  s.press("pagedown")
+  const after = s.runtime.state.selected.wall
+  expect(after).not.toBe("p0")
+  expect(s.plain().some((r) => r.includes(`› ${after}`))).toBe(true)
+  s.runtime.handleInput({ ...mouse("wheel", 2, 2), button: "down" })
+  s.render()
+  const wheeled = s.runtime.state.selected.wall!
+  expect(s.plain().some((r) => r.includes(`› ${wheeled}`))).toBe(true)
+  // Wide, the last card sits near the top; narrowed to one column, the wall scrolls back to it.
+  s.render(wall(items), 46)
+  s.runtime.handleInput(key("end"))
+  expect(s.plain(wall(items), 46).some((r) => r.includes("› p8"))).toBe(true)
+  expect(s.plain(wall(items), 14).some((r) => r.includes("› p8"))).toBe(true)
+})

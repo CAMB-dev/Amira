@@ -366,6 +366,7 @@ export class UiRuntime {
         top: action === "top" ? 0 : Math.max(0, plan.total - plan.viewport),
         following: action === "bottom",
       })
+      this.#selectInView(plan)
     } else if (action === "up" || action === "down") {
       this.#scroll(plan, action === "up" ? -1 : 1)
     } else return false
@@ -418,6 +419,26 @@ export class UiRuntime {
     scroll.top = Math.max(0, Math.min(max, scroll.top + by))
     scroll.following = by > 0 && scroll.top === max
     this.#dirty = true
+    this.#selectInView(plan)
+  }
+
+  /** After scrolling a wall, the selection moves to a card in view so the two agree. */
+  #selectInView(plan: Plan): void {
+    const node = plan.node
+    if (node.type !== "cards" || !plan.cards || !plan.scroll) return
+    const top = plan.scroll.top
+    const bottom = top + Math.max(1, plan.viewport) - 1
+    const index = node.items.findIndex((i) => i.key === this.state.selected[node.id])
+    const span = cardSpan(plan.cards, index)
+    if (span && span.top >= top && span.bottom <= bottom) return
+    const spans = node.items.map((_, i) => cardSpan(plan.cards!, i)!)
+    let next = spans.findIndex((s) => s.top >= top && s.bottom <= bottom)
+    // Cards taller than the view: the one at its top.
+    if (next < 0) next = spans.findIndex((s) => s.bottom >= top)
+    const key = node.items[next]?.key
+    if (next < 0 || key === undefined || next === index) return
+    this.state.selected[node.id] = key
+    this.#event({ type: "select", id: node.id, key })
   }
 
   #event(e: UiEvent): void {
