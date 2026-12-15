@@ -82,9 +82,12 @@ export type UiNode =
       expanded?: "all"
     }
   /**
-   * A wall of selectable cards, as many columns as fit (at least minWidth cells each, default
-   * 30; at most maxColumns, default 4), one column when narrow. Arrows move between cards,
-   * Enter or a double click emits activate, and the wall scrolls to keep the selection visible.
+   * A wall of selectable cards, as many columns as fit (minWidth cells each, default 30 and
+   * never below 12; at most maxColumns, default 4), one column when narrow. The id makes it
+   * focusable and keys its state: selected[id] is the selected card's key, scroll[id] its
+   * scroll. Arrows (Up/Down keep the column), Home/End and clicks move the selection and emit
+   * select; Enter or a double click emits activate. The selected card stays in view, also on
+   * resize; PageUp/PageDown and the wheel scroll and move the selection to a card in view.
    */
   | { type: "cards"; id: string; items: UiCard[]; minWidth?: number; maxColumns?: number }
   | {
