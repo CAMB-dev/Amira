@@ -1,4 +1,5 @@
 import {
+  CHATGPT_PROVIDER,
   type CommandCandidate,
   type CommandContext,
   type CommandDefinition,
@@ -10,14 +11,21 @@ import {
   providerFormSpec,
   providerVendorInitial,
 } from "@amira/api"
+import { canSignIn, chatgptSummary, isPlanProvider, manageChatgpt } from "./chatgpt-command.ts"
 import { table } from "./format.ts"
 import { pickModel } from "./model-command.ts"
 import { ProviderConnectionTests } from "./provider-tests.ts"
-import { ADD_PROVIDER_KEY, type ProviderHubAction, type ProviderHubData } from "./provider-view.ts"
+import {
+  ADD_PROVIDER_KEY,
+  CHATGPT_KEY,
+  type ProviderHubAction,
+  type ProviderHubData,
+} from "./provider-view.ts"
 import { pickThinking } from "./thinking-command.ts"
 
-const USAGE = "usage: /provider [add [<vendor|protocol>] | edit <id> | remove <id> | key <id>]"
+const USAGE = "usage: /provider [add [<vendor|protocol>] | edit <id> | remove <id> | key <id> | chatgpt]"
 const ADD = "+ Add provider"
+const CHATGPT = "ChatGPT"
 const NONE = "No providers configured — add one with /provider add"
 
 const SUBCOMMANDS: Record<string, string> = {
@@ -25,6 +33,7 @@ const SUBCOMMANDS: Record<string, string> = {
   edit: "change a provider in a form",
   remove: "remove a provider from settings.json",
   key: "store a new API key for a provider",
+  chatgpt: "Continue with ChatGPT: use your ChatGPT plan; switch or sign out accounts",
 }
 
 type Ctx = Pick<CommandContext, "session">
@@ -70,6 +79,10 @@ export function providerCommand(): CommandDefinition {
       const [sub, id, ...rest] = args.split(/\s+/).filter(Boolean)
       if (!sub) return ctx.frontend === "tui" ? manage(ctx, tests) : list(ctx)
       if (rest.length || !Object.hasOwn(SUBCOMMANDS, sub)) throw new Error(USAGE)
+      if (sub === "chatgpt") {
+        if (id) throw new Error(USAGE)
+        return manageChatgpt(ctx, admin(ctx), () => useProviderModel(ctx, CHATGPT_PROVIDER, admin(ctx)))
+      }
       const tracked = () => tests.wrap(ctx.session.info().id, admin(ctx))
       if (sub === "add") {
         if (!id && ctx.frontend === "tui" && ctx.openView) {
@@ -131,7 +144,9 @@ async function manage(
   }
   const sessionId = ctx.session.info().id
   const a = tests.wrap(sessionId, admin(ctx))
-  const providers = ctx.session.providers()
+  const signIn = canSignIn(a)
+  // Only the built-in plan provider has the ChatGPT entry instead; a settings one stays listed.
+  const providers = ctx.session.providers().filter((p) => !signIn || !isPlanProvider(p))
   // Like /model: open on the provider in use and mark it current.
   const current = ctx.session.info().model.provider
   const initial = highlight ?? (providers.some((p) => p.id === current) ? current : undefined)
@@ -148,12 +163,17 @@ async function manage(
     const status = tests.status(sessionId, a, p.id)
     return `${p.id === current ? "current · " : ""}${p.dialect} · ${shortUrl} · ${count} ${count === 1 ? "model" : "models"} · key: ${key}${status ? ` · ${status}` : ""}`
   })
-  const picked = await ctx.ui.choose("Providers", [ADD, ...providers.map((p) => p.id)], {
+  const fixed = signIn ? [ADD, CHATGPT] : [ADD]
+  const picked = await ctx.ui.choose("Providers", [...fixed, ...providers.map((p) => p.id)], {
     sections: [
       { at: 0, choose: "add" },
-      ...(providers.length ? [{ at: 1, title: "Configured", choose: "manage" }] : []),
+      ...(providers.length ? [{ at: fixed.length, title: "Configured", choose: "manage" }] : []),
     ],
-    descriptions: ["Configure a provider and its models", ...descriptions],
+    descriptions: [
+      "Configure a provider and its models",
+      ...(signIn ? [`Use your ChatGPT plan · ${chatgptSummary(a)}`] : []),
+      ...descriptions,
+    ],
     ...(initial ? { initial } : {}),
     signal: ctx.signal,
   })
@@ -161,6 +181,10 @@ async function manage(
   if (picked.option === ADD) {
     const saved = await add(ctx, undefined, a)
     if (saved) await manage(ctx, tests, saved)
+    return
+  }
+  if (signIn && picked.option === CHATGPT) {
+    await manageChatgpt(ctx, a, () => useProviderModel(ctx, CHATGPT_PROVIDER, a))
     return
   }
   const id = picked.option
@@ -204,6 +228,21 @@ async function manageWithHub(
       onAction: () => {},
     })
     if (!action || action.kind === "close" || ctx.signal.aborted) return
+    if (action.kind === "chatgpt") {
+      highlight = CHATGPT_KEY
+      try {
+        let switched = false
+        await manageChatgpt(ctx, a, async () => {
+          switched = await useProviderModel(ctx, CHATGPT_PROVIDER, a)
+          return switched
+        })
+        if (switched) return
+      } catch (error) {
+        if (ctx.signal.aborted) return
+        ctx.print(error instanceof Error ? error.message : String(error), "error")
+      }
+      continue
+    }
     if (action.kind === "add") {
       try {
         const saved = await add(ctx, action.choice, a)

@@ -102,6 +102,11 @@ export function setAuthKey(file: string, id: string, apiKey: string | undefined)
     const next: Record<string, unknown> = { ...raw }
     if (apiKey === undefined) {
       if (current === undefined) return false
+      // Only a stored key (or unreadable junk) goes: a credential of another type under that name,
+      // such as the ChatGPT sign-ins, is not this to remove.
+      if (isPlainObject(current) && current.type !== undefined && current.type !== "api_key") {
+        throw new SettingsError(file, [`the auth entry "${id}" is not an API key; it was left as it is`])
+      }
       delete next[id]
     } else {
       if (exists && (!isPlainObject(current) || (current.type !== undefined && current.type !== "api_key"))) {
@@ -112,6 +117,28 @@ export function setAuthKey(file: string, id: string, apiKey: string | undefined)
       if (isPlainObject(current) && current.type === "api_key" && current.apiKey === apiKey) return false
       next[id] = { ...(isPlainObject(current) ? current : {}), type: "api_key", apiKey }
     }
+    writeJsonAtomic(file, next, 0o600)
+    return true
+  })
+}
+
+/**
+ * Changes one entry of auth.json under its lock, keeping the others: `change` gets the entry
+ * (undefined when there is none) and returns the new one, or undefined to remove it. Written
+ * atomically and, on POSIX systems, readable by its owner only (see restrictToCurrentUser for
+ * Windows). Returns whether the file changed.
+ */
+export function updateAuthEntry(file: string, id: string, change: (current: unknown) => unknown): boolean {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return withLock(file, () => {
+    const raw = readJsonFile(file) ?? {}
+    if (!isPlainObject(raw)) throw new SettingsError(file, ["must hold a JSON object"])
+    const before = Object.hasOwn(raw, id) ? raw[id] : undefined
+    const after = change(before === undefined ? undefined : structuredClone(before))
+    if (isDeepStrictEqual(after, before)) return false
+    const next: Record<string, unknown> = { ...raw }
+    if (after === undefined) delete next[id]
+    else next[id] = after
     writeJsonAtomic(file, next, 0o600)
     return true
   })

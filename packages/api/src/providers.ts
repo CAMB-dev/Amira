@@ -1,8 +1,8 @@
 import type { ContextWindowSource } from "@amira/ai"
 import type { ModelSettings, ProviderSettings } from "./settings.ts"
 
-/** Where a provider's API key comes from. */
-export type ProviderKeySource = "auth" | "env" | "none"
+/** Where a provider's API key comes from; "oauth": a sign-in (Sign in with ChatGPT) supplies tokens. */
+export type ProviderKeySource = "auth" | "env" | "none" | "oauth"
 
 /** A vendor from the model catalog, with a protocol and endpoint when supported. */
 export interface ProviderVendor {
@@ -66,6 +66,38 @@ export interface ProviderModelInfo {
   inCatalog: boolean
 }
 
+/** The provider of ChatGPT plan usage (Sign in with ChatGPT); its models are `chatgpt/<slug>`. */
+export const CHATGPT_PROVIDER = "chatgpt"
+/** Where a ChatGPT plan's usage is managed ("Manage usage"). */
+export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
+/** The one-time notice after an account's first sign-in (with a single "Got it"), per OpenAI's guidelines. */
+export const CHATGPT_FIRST_USE_TITLE = "You're using your ChatGPT plan"
+export const CHATGPT_FIRST_USE_TEXT = `Eligible AI requests in Amira use your ChatGPT plan. You can manage usage in ChatGPT settings: ${CHATGPT_USAGE_URL}`
+
+/** An account a sign-in provider holds; never with its tokens. */
+export interface ProviderAccount {
+  /**
+   * Stable id of the registration (one account in one workspace); the same email may show up
+   * under several ids.
+   */
+  id: string
+  email?: string
+  name?: string
+  /** The account requests use. */
+  active: boolean
+  /** The sign-in no longer works or was signed out: sign in again to use it. */
+  signedOut: boolean
+}
+
+/** What a sign-in came to. */
+export interface ProviderLoginResult {
+  /** Fit to show. */
+  message: string
+  account: ProviderAccount
+  /** The account's first use here: show the one-time plan notice, then call noticeShown. */
+  firstUse: boolean
+}
+
 export interface ProviderTestResult {
   ok: boolean
   latencyMs: number
@@ -107,6 +139,25 @@ export interface ProviderAdmin {
   remove(id: string, opts: { removeKey: boolean }): Promise<string>
   /** Stores a new key for the provider in auth.json and uses it at once. */
   setKey(id: string, apiKey: string): Promise<string>
+  /** Accounts of a provider that signs in instead of using a key (CHATGPT_PROVIDER). */
+  accounts?(provider: string): ProviderAccount[]
+  /**
+   * Signs in through the browser ("Continue with ChatGPT"): `account` (email or id) again, a
+   * new account with `new`, or by default the active account when it is signed out, else the
+   * only signed-out one, else (none signed out) a new account. `onUrl` gets a URL to show in
+   * case no browser opens (without identifying hints). The account becomes the active one.
+   * Rejects with a message to show.
+   */
+  login?(
+    provider: string,
+    opts?: { account?: string; new?: boolean; onUrl?: (url: string) => void; signal?: AbortSignal },
+  ): Promise<ProviderLoginResult>
+  /** Signs out `account` (default the active one), or all with `all`; says what happened. */
+  logout?(provider: string, opts?: { account?: string; all?: boolean }): Promise<string>
+  /** Makes a saved account the one requests use. */
+  useAccount?(provider: string, account: string): Promise<string>
+  /** Records that the one-time plan notice was shown for an account. */
+  noticeShown?(provider: string, account: string): Promise<void>
 }
 
 /** "provider/model", or "(no model)" while none is selected (NO_MODEL has no provider). */

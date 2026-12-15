@@ -1047,7 +1047,7 @@ test("/provider key asks with a masked input and never echoes the key", async ()
 test("completion offers the subcommands, protocols and provider ids", async () => {
   const { host } = await setup(() => undefined)
   const values = async (line: string) => (await host.complete(line)).candidates.map((c) => c.value)
-  expect(await values("/provider ")).toEqual(["add", "edit", "remove", "key"])
+  expect(await values("/provider ")).toEqual(["add", "edit", "remove", "key", "chatgpt"])
   expect(await values("/provider add ")).toEqual(["add openai-chat", "add anthropic-messages"])
   expect(await values("/provider edit ")).toEqual(["edit deepseek", "edit mock"])
 })

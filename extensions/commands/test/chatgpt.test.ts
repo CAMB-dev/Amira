@@ -1,0 +1,217 @@
+import { expect, test } from "bun:test"
+import type { EventMap, ProviderAccount, ProviderAdmin, SessionControl, SessionInfo } from "@amira/api"
+import { createAi, createMockDialect } from "../../../packages/ai/src/index.ts"
+import { Agent, EventBus, InterceptorRegistry, ToolRegistry } from "../../../packages/core/src/index.ts"
+import { CommandHost, ExtensionHost } from "../../../packages/host/src/index.ts"
+import commandsExtension from "../src/index.ts"
+import statusExtension from "../src/status.ts"
+
+type Request = EventMap["ui.request"]
+
+/** A ProviderAdmin with ChatGPT accounts kept in memory. */
+function fakeAdmin(accounts: ProviderAccount[], firstUse = true) {
+  const calls: string[] = []
+  const admin = {
+    dialects: () => ["openai-chat"],
+    exists: () => false,
+    draft: () => undefined,
+    storedKeyHint: () => undefined,
+    envIsSet: () => false,
+    listModels: async () => [],
+    describeModels: () => [],
+    test: async () => ({ ok: true, latencyMs: 1, message: "ok" }),
+    save: async () => "",
+    remove: async () => "",
+    setKey: async () => "",
+    accounts: () => accounts,
+    login: async (_p, o) => {
+      calls.push(`login ${o?.account ?? "new"}`)
+      o?.onUrl?.("https://auth.example/authorize?id_token_hint=[redacted]")
+      const account = { id: "user-1", email: "a@example.com", active: true, signedOut: false }
+      return { message: "Signed in to ChatGPT as a@example.com.", account, firstUse }
+    },
+    logout: async (_p, o) => {
+      calls.push(`logout ${o?.account}`)
+      return "Signed out."
+    },
+    useAccount: async (_p, a) => {
+      calls.push(`use ${a}`)
+      return `Using ChatGPT account ${a}.`
+    },
+    noticeShown: async (_p, a) => {
+      calls.push(`notice ${a}`)
+    },
+  } satisfies ProviderAdmin
+  return { admin, calls }
+}
+
+async function setup(
+  answer: (r: Request) => unknown,
+  admin: ProviderAdmin,
+  providers: ReturnType<SessionControl["providers"]> = [],
+) {
+  const bus = new EventBus()
+  const ext = new ExtensionHost({ bus, interceptors: new InterceptorRegistry(), tools: new ToolRegistry() })
+  await ext.load(commandsExtension, "builtin:commands")
+  const ai = createAi({
+    dialects: [createMockDialect([])],
+    providers: [{ id: "mock", dialect: "mock", baseUrl: "" }],
+  })
+  const agent = new Agent({ ai, model: ai.model("mock/m"), cwd: "/work", bus })
+  const control = {
+    models: () => ["chatgpt/gpt-plan-1"],
+    setModel: () => {},
+    info: () => ({
+      id: "s1",
+      cwd: "/work",
+      model: { provider: "mock", model: "m" },
+      contextWindow: 1,
+      busy: false,
+    }),
+    setThinking: () => {},
+    providers: () => providers,
+    providerAdmin: admin,
+  } as unknown as SessionControl
+  const host = new CommandHost({ registry: ext.commands, bus, ui: ext.ui, control, agent })
+  const asked: Request[] = []
+  bus.subscribe(
+    (e) => {
+      if (e.type !== "ui.request") return
+      asked.push(e.data)
+      const v = answer(e.data)
+      if (v === undefined) ext.ui.cancel(e.data.requestId)
+      else {
+        const problem = ext.ui.respond(e.data.requestId, v)
+        if (problem) throw new Error(problem)
+      }
+    },
+    { types: ["ui.request"] },
+  )
+  const run = async (line: string) => {
+    const r = await host.run(line, { frontend: "tui" })
+    await bus.flush()
+    return { ...r, text: r.output.join("\n") }
+  }
+  return { run, asked }
+}
+
+const pick = (r: Request, option: string) =>
+  r.kind === "select" && r.options.includes(option) ? option : undefined
+
+test("/provider chatgpt: Continue with ChatGPT signs in and shows the plan notice once with Got it", async () => {
+  const { admin, calls } = fakeAdmin([])
+  const s = await setup((r) => {
+    if (r.kind !== "select") return undefined
+    if (r.title === "ChatGPT") return pick(r, "Continue with ChatGPT")
+    if (r.title === "You're using your ChatGPT plan") return pick(r, "Got it")
+    return undefined
+  }, admin)
+  const result = await s.run("/provider chatgpt")
+  expect(result.ok).toBe(true)
+  const menu = s.asked[0] as Extract<Request, { kind: "select" }>
+  expect(menu.options).toEqual(["Continue with ChatGPT", "Manage usage"])
+  const notice = s.asked[1] as Extract<Request, { kind: "select" }>
+  expect(notice.title).toBe("You're using your ChatGPT plan")
+  expect(notice.options).toEqual(["Got it"])
+  expect(calls).toEqual(["login new", "notice user-1"])
+  expect(result.text).toContain("Continue with ChatGPT: opening your browser")
+  expect(result.text).toContain("id_token_hint=[redacted]")
+  expect(result.text).toContain("Eligible AI requests in Amira use your ChatGPT plan")
+  expect(result.text).toContain("https://chatgpt.com/settings/usage")
+})
+
+test("a later sign-in shows no notice", async () => {
+  const { admin, calls } = fakeAdmin([], false)
+  const s = await setup((r) => (r.kind === "select" ? pick(r, "Continue with ChatGPT") : undefined), admin)
+  await s.run("/provider chatgpt")
+  expect(s.asked.length).toBe(1)
+  expect(calls).toEqual(["login new"])
+})
+
+test("accounts are listed with the active one marked, and can be switched to or signed out", async () => {
+  const accounts: ProviderAccount[] = [
+    { id: "user-1", email: "a@example.com", active: true, signedOut: false },
+    { id: "user-2", email: "b@example.com", active: false, signedOut: true },
+  ]
+  const { admin, calls } = fakeAdmin(accounts)
+  let step = 0
+  const s = await setup((r) => {
+    if (r.kind !== "select") return undefined
+    if (r.title === "ChatGPT") return pick(r, step === 0 ? "b@example.com" : "a@example.com")
+    if (r.title === "ChatGPT account b@example.com") return pick(r, "Use this account")
+    if (r.title === "ChatGPT account a@example.com") return pick(r, "Sign out")
+    return undefined
+  }, admin)
+  await s.run("/provider chatgpt")
+  const menu = s.asked[0] as Extract<Request, { kind: "select" }>
+  expect(menu.options).toEqual([
+    "Continue with ChatGPT",
+    "a@example.com",
+    "b@example.com",
+    "Use a model from it",
+    "Manage usage",
+  ])
+  expect(menu.descriptions?.slice(1, 3)).toEqual(["current · signed in", "signed out"])
+  const actions = s.asked[1] as Extract<Request, { kind: "select" }>
+  expect(actions.options).toEqual(["Continue with ChatGPT", "Use this account"])
+  step = 1
+  await s.run("/provider chatgpt")
+  expect(calls).toEqual(["use user-2", "logout user-1"])
+})
+
+test("the /provider list has a fixed ChatGPT entry instead of the chatgpt provider", async () => {
+  const { admin } = fakeAdmin([{ id: "user-1", email: "a@example.com", active: true, signedOut: false }])
+  const s = await setup(() => undefined, admin, [
+    {
+      id: "chatgpt",
+      dialect: "openai-responses-chatgpt",
+      baseUrl: "https://api.openai.com/v1",
+      hasKey: true,
+    },
+  ])
+  await s.run("/provider")
+  const list = s.asked[0] as Extract<Request, { kind: "select" }>
+  expect(list.options).toEqual(["+ Add provider", "ChatGPT"])
+  expect(list.descriptions?.[1]).toBe("Use your ChatGPT plan · a@example.com")
+})
+
+function statusSetup(provider: string) {
+  const bus = new EventBus()
+  const host = new ExtensionHost({ bus, interceptors: new InterceptorRegistry(), tools: new ToolRegistry() })
+  const ai = createAi({
+    dialects: [createMockDialect([])],
+    providers: [{ id: "mock", dialect: "mock", baseUrl: "" }],
+  })
+  const agent = new Agent({ ai, model: ai.model("mock/m"), cwd: "/w", systemPrompt: "", bus })
+  const info: SessionInfo = {
+    id: agent.sessionId,
+    cwd: "/w",
+    model: { provider, model: "gpt-plan-1" },
+    contextWindow: 1000,
+    busy: false,
+    shell: "bash",
+  }
+  host.setSessionControl({ info: () => info } as Partial<SessionControl> as SessionControl, () => agent)
+  return host
+}
+
+test("Using ChatGPT plan and Manage usage show only while a chatgpt model is in use", async () => {
+  const plan = statusSetup("chatgpt")
+  await plan.load(statusExtension, "builtin:status")
+  expect(plan.status.snapshot().find((i) => i.id === "chatgpt-plan")?.text).toBe(
+    "Using ChatGPT plan · Manage usage: chatgpt.com/settings/usage",
+  )
+  const other = statusSetup("openai")
+  await other.load(statusExtension, "builtin:status")
+  expect(other.status.snapshot().find((i) => i.id === "chatgpt-plan")).toBeUndefined()
+})
+
+test("a settings provider that is only named chatgpt stays listed as itself", async () => {
+  const { admin } = fakeAdmin([])
+  const s = await setup(() => undefined, admin, [
+    { id: "chatgpt", dialect: "openai-chat", baseUrl: "http://x/v1", hasKey: true },
+  ])
+  await s.run("/provider")
+  const list = s.asked[0] as Extract<Request, { kind: "select" }>
+  expect(list.options).toEqual(["+ Add provider", "ChatGPT", "chatgpt"])
+})

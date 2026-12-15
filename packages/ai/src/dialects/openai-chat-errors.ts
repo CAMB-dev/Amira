@@ -44,6 +44,7 @@ export function bodyError(raw: unknown): { error: ModelError; retryable: boolean
     asStatus(e.status) ?? asStatus(e.code) ?? (name ? CODE_STATUS[name] : undefined) ?? fastErrorStatus(name)
   if (status !== undefined) error.status = status
   if ((typeof code === "string" && code) || typeof code === "number") error.code = String(code)
+  if (typeof e.param === "string" && e.param) error.param = e.param
   return {
     error,
     retryable: (status !== undefined && isRetryableStatus(status)) || isRetryableBodyError(error),

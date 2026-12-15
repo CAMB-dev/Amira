@@ -1,6 +1,7 @@
 import "./host-hooks.ts"
 
 export * from "./background-jobs.ts"
+export * from "./chatgpt/index.ts"
 export * from "./commands.ts"
 export * from "./config/index.ts"
 export { conversationUsage } from "./conversation-usage.ts"

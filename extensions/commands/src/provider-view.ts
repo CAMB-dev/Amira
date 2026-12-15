@@ -1,4 +1,6 @@
 import {
+  CHATGPT_PROVIDER,
+  CHATGPT_USAGE_URL,
   DIALECT_NOTES,
   type ProviderAdmin,
   type ProviderDraft,
@@ -13,9 +15,12 @@ import {
   type ViewSegment,
   type ViewTextTone,
 } from "@amira/api"
+import { canSignIn, chatgptSummary, isPlanProvider } from "./chatgpt-command.ts"
 import type { ProviderConnectionTests } from "./provider-tests.ts"
 
 export const ADD_PROVIDER_KEY = "__add__"
+/** The fixed ChatGPT entry (Sign in with ChatGPT), whatever is signed in. */
+export const CHATGPT_KEY = "__chatgpt__"
 
 export type ProviderHubAction =
   | { kind: "add"; choice?: string }
@@ -24,6 +29,7 @@ export type ProviderHubAction =
   | { kind: "test"; id: string }
   | { kind: "use"; id: string }
   | { kind: "remove"; id: string }
+  | { kind: "chatgpt" }
   | { kind: "close" }
 
 export interface ProviderHubData {
@@ -49,6 +55,41 @@ const BTN_KEY = "providers.key"
 const BTN_TEST = "providers.test"
 const BTN_REMOVE = "providers.remove"
 const BTN_CLOSE = "providers.close"
+const BTN_CHATGPT = "providers.chatgpt"
+
+/** The providers listed by id: the ChatGPT plan one has its own fixed entry instead. */
+function listedProviders(data: ProviderHubData) {
+  const all = data.session.providers()
+  return canSignIn(data.admin) ? all.filter((p) => !isPlanProvider(p)) : all
+}
+
+function buildChatgptCard(data: ProviderHubData): UiNode {
+  const current = data.session.info().model
+  const lines: ViewLine[] = [
+    row(seg("Account   ", "muted"), seg(chatgptSummary(data.admin), "text")),
+    ...(current.provider === CHATGPT_PROVIDER
+      ? [row(seg("Status    ", "muted"), chip(`Using ChatGPT plan · ${current.model}`, "accent"))]
+      : []),
+    row(seg("Usage     ", "muted"), seg(`Manage usage: ${CHATGPT_USAGE_URL}`, "muted")),
+  ]
+  return {
+    type: "box",
+    title: "ChatGPT",
+    border: "round",
+    tone: "normal",
+    child: {
+      type: "column",
+      gap: 1,
+      children: [
+        { size: lines.length, node: { type: "text", lines } },
+        {
+          size: 1,
+          node: { type: "button", id: BTN_CHATGPT, label: "Manage ChatGPT accounts", tone: "accent" },
+        },
+      ],
+    },
+  }
+}
 
 const POPULAR_ROW_1 = [
   { id: "anthropic", label: "Anthropic" },
@@ -258,7 +299,8 @@ function buildDetailCard(
   filterQuery: string,
   selectedVendorId: string | undefined,
 ): UiNode {
-  const providers = data.session.providers()
+  if (selectedKey === CHATGPT_KEY && canSignIn(data.admin)) return buildChatgptCard(data)
+  const providers = listedProviders(data)
   if (selectedKey === ADD_PROVIDER_KEY || !providers.length) {
     return buildAddStudio(data, filterQuery, selectedVendorId)
   }
@@ -346,7 +388,7 @@ function buildDetailCard(
 }
 
 function buildListCard(data: ProviderHubData): UiNode {
-  const providers = data.session.providers()
+  const providers = listedProviders(data)
   const current = data.session.info().model.provider
   const items: UiTreeItem[] = [
     {
@@ -354,6 +396,21 @@ function buildListCard(data: ProviderHubData): UiNode {
       row: [seg("+ ", "accent"), seg("Add provider", "accent")],
       aside: [seg("new", "muted")],
     },
+    ...(canSignIn(data.admin)
+      ? [
+          {
+            key: CHATGPT_KEY,
+            row: [
+              seg(
+                current === CHATGPT_PROVIDER ? "● " : "○ ",
+                current === CHATGPT_PROVIDER ? "accent" : "muted",
+              ),
+              seg("ChatGPT", current === CHATGPT_PROVIDER ? "accent" : "text"),
+            ],
+            aside: [seg("plan", "muted")],
+          } satisfies UiTreeItem,
+        ]
+      : []),
     ...providers.map((p): UiTreeItem => {
       const draft = data.admin.draft(p.id)
       const count = draft?.models.length ?? 0
@@ -423,14 +480,20 @@ export function providerView(): ViewDefinition<ProviderHubData> {
         })
     },
     ui: (data, ctx) => {
-      const providers = data.session.providers()
+      const providers = listedProviders(data)
       const current = data.session.info().model
       const validSelection = (key: string | undefined) =>
-        key === ADD_PROVIDER_KEY || (key !== undefined && providers.some((p) => p.id === key))
+        key === ADD_PROVIDER_KEY ||
+        (key === CHATGPT_KEY && canSignIn(data.admin)) ||
+        (key !== undefined && providers.some((p) => p.id === key))
       const selectedKey =
         (validSelection(ctx.state.selected[LIST_ID]) ? ctx.state.selected[LIST_ID] : undefined) ??
         (validSelection(data.highlight) ? data.highlight : undefined) ??
-        (providers.some((p) => p.id === current.provider) ? current.provider : providers[0]?.id) ??
+        (current.provider === CHATGPT_PROVIDER && canSignIn(data.admin)
+          ? CHATGPT_KEY
+          : providers.some((p) => p.id === current.provider)
+            ? current.provider
+            : providers[0]?.id) ??
         ADD_PROVIDER_KEY
       const filterQuery = ctx.state.inputValues[VENDOR_FILTER_ID] ?? ""
       const selectedVendorId = ctx.state.selected[VENDOR_LIST_ID]
@@ -485,7 +548,7 @@ export function providerView(): ViewDefinition<ProviderHubData> {
       }
     },
     onEvent: (event: UiEvent, data, control) => {
-      const providers = data.session.providers()
+      const providers = listedProviders(data)
       const switchToAdd = () => {
         data.highlight = ADD_PROVIDER_KEY
         control.setState({ selected: { [LIST_ID]: ADD_PROVIDER_KEY } })
@@ -508,8 +571,10 @@ export function providerView(): ViewDefinition<ProviderHubData> {
       const activeId = fallback && fallback !== ADD_PROVIDER_KEY ? fallback : undefined
 
       if (event.type === "activate") {
+        if (event.id === BTN_CHATGPT) return dispatch(data, control, { kind: "chatgpt" })
         if (event.id === LIST_ID) {
           if (event.key === ADD_PROVIDER_KEY) return switchToAdd()
+          if (event.key === CHATGPT_KEY) return dispatch(data, control, { kind: "chatgpt" })
           return dispatch(data, control, { kind: "edit", id: event.key })
         }
         if (event.id === BTN_ADD) return switchToAdd()

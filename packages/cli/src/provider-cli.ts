@@ -17,7 +17,9 @@ import { authFile, loadAuth, loadSettings, providersFromSettings } from "@amira/
 import { runFormScreen } from "@amira/tui"
 import { UsageError } from "./args.ts"
 import { type CatalogCacheOptions, readCatalogCache } from "./catalog.ts"
+import { type ChatgptOptions, withChatgptProvider } from "./chatgpt.ts"
 import type { PrintIO } from "./print.ts"
+import { runProviderAccountCommand } from "./provider-accounts-cli.ts"
 import { createProviderAdmin } from "./provider-admin.ts"
 import { providerChoice } from "./provider-choice.ts"
 import { PROVIDER_USAGE as USAGE } from "./provider-command.ts"
@@ -43,6 +45,8 @@ export interface ProviderCliOptions {
   fetch?: typeof fetch
   /** Catalog download options; tests supply a fake fetch. */
   catalog?: CatalogCacheOptions
+  /** Sign in with ChatGPT endpoints, fetch and browser; tests supply fakes. */
+  chatgpt?: ChatgptOptions
 }
 
 /** The flags of `amira provider add`; with all of them no question is asked. */
@@ -148,6 +152,29 @@ export async function runProviderAdminCommand(
   opts: ProviderCliOptions,
 ): Promise<number | undefined> {
   const [sub, id, ...rest] = argv
+  if (sub === "login" || sub === "logout" || sub === "accounts") {
+    const { io } = opts
+    try {
+      const admin =
+        opts.admin ??
+        (
+          await adminFor(
+            opts.home ?? amiraHome(),
+            opts.cwd ?? process.cwd(),
+            opts.env ?? process.env,
+            io,
+            opts.catalog,
+            opts.fetch,
+            opts.chatgpt,
+          )
+        ).admin
+      return await runProviderAccountCommand(sub, argv.slice(1), admin, io)
+    } catch (err) {
+      if (err instanceof UsageError) throw err
+      io.stderr(`amira: ${err instanceof Error ? err.message : String(err)}\n`)
+      return 1
+    }
+  }
   if (sub !== "add" && sub !== "edit" && sub !== "remove" && sub !== "key") return undefined
   const added = sub === "add" ? parseAdd(argv.slice(1)) : undefined
   const flags = new Set(rest.filter((a) => a.startsWith("--")))
@@ -171,7 +198,15 @@ export async function runProviderAdminCommand(
     const home = opts.home ?? amiraHome()
     const { admin, model } = opts.admin
       ? { admin: opts.admin, model: undefined }
-      : await adminFor(home, opts.cwd ?? process.cwd(), opts.env ?? process.env, io, opts.catalog, opts.fetch)
+      : await adminFor(
+          home,
+          opts.cwd ?? process.cwd(),
+          opts.env ?? process.env,
+          io,
+          opts.catalog,
+          opts.fetch,
+          opts.chatgpt,
+        )
     if (added) {
       if (added.flags.keyStdin && !added.protocol) {
         throw new UsageError(
@@ -286,6 +321,7 @@ async function adminFor(
   io: PrintIO,
   catalogOptions?: CatalogCacheOptions,
   providerFetch?: typeof fetch,
+  chatgpt?: ChatgptOptions,
 ): Promise<{ admin: ProviderAdmin; model?: string }> {
   const { settings } = loadSettings({ cwd, home })
   const { keys, warnings } = loadAuth(authFile(home))
@@ -296,7 +332,7 @@ async function adminFor(
   })
   const ai = createAi({
     userAgent: USER_AGENT,
-    providers: providersFromSettings(settings.providers),
+    providers: withChatgptProvider(providersFromSettings(settings.providers), home, [], chatgpt),
     apiKeys: keys,
     env,
     ...(catalog ? { catalog } : {}),
@@ -308,6 +344,7 @@ async function adminFor(
     env,
     ...(catalogOptions ? { catalog: catalogOptions } : {}),
     ...(providerFetch ? { fetch: providerFetch } : {}),
+    ...(chatgpt ? { chatgpt } : {}),
   })
   return { admin, ...(settings.model ? { model: settings.model } : {}) }
 }

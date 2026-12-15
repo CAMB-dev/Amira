@@ -2,6 +2,7 @@ import path from "node:path"
 import {
   type Ai,
   BUILTIN_DIALECTS,
+  CHATGPT_DIALECT,
   catalogProviderId,
   createAi,
   findCatalogModel,
@@ -17,12 +18,13 @@ import {
   testConnection,
   vendorPreset,
 } from "@amira/ai"
-import type {
-  ModelSettings,
-  ProviderAdmin,
-  ProviderDraft,
-  ProviderModelInfo,
-  ProviderSettings,
+import {
+  CHATGPT_PROVIDER,
+  type ModelSettings,
+  type ProviderAdmin,
+  type ProviderDraft,
+  type ProviderModelInfo,
+  type ProviderSettings,
 } from "@amira/api"
 import { amiraHome } from "@amira/core"
 import {
@@ -37,6 +39,7 @@ import {
   validateSettings,
 } from "@amira/host"
 import { type CatalogCacheOptions, refreshCatalog } from "./catalog.ts"
+import { type ChatgptOptions, chatgptAccountsOf, chatgptAdmin } from "./chatgpt.ts"
 import { installProviderModelCache } from "./provider-models.ts"
 import { USER_AGENT } from "./user-agent.ts"
 
@@ -62,6 +65,8 @@ export interface ProviderAdminOptions {
   captureOnSaved?: () => ProviderAdminOptions["onSaved"]
   /** Makes auth.json private on Windows; injectable for tests. */
   restrict?: (file: string) => Promise<string | undefined>
+  /** Sign in with ChatGPT: auth server, fetch and browser; injectable for offline tests. */
+  chatgpt?: ChatgptOptions
 }
 
 const ID = /^[a-z0-9][a-z0-9._-]*$/
@@ -232,7 +237,7 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
   ) => {
     const { catalogId, catalog } = catalogFor(d, d.models)
     const entry = entryFor(
-      userEntry(d.id) ?? config(d.id) ?? {},
+      userEntry(d.id) ?? settingsOf(config(d.id)) ?? {},
       d,
       catalogId && catalogId !== d.id ? catalogId : undefined,
     )
@@ -282,7 +287,19 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
     return display
   }
 
+  /** The built-in ChatGPT plan provider has no settings entry or key to change. */
+  const notSignIn = (id: string) => {
+    if (chatgptAccountsOf(ai) && id === "chatgpt") {
+      throw new Error(
+        'provider "chatgpt" signs in with ChatGPT; manage it with /provider chatgpt or amira provider accounts chatgpt',
+      )
+    }
+  }
+  const signedIn = (models: string[]) =>
+    (opts.captureOnSaved ? opts.captureOnSaved() : opts.onSaved)?.("chatgpt", models)
+
   return {
+    ...chatgptAdmin({ ai, home, chatgpt: { restrict, ...opts.chatgpt }, onSignedIn: signedIn }),
     dialects: () => dialectIds(ai),
     vendors,
     cachedVendors,
@@ -383,6 +400,11 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
     save: async (d, saveOptions = {}) => {
       const onSaved = opts.captureOnSaved ? opts.captureOnSaved() : opts.onSaved
       const apiKey = d.apiKey?.trim()
+      notSignIn(d.id)
+      // Reserved for the ChatGPT plan; a settings provider of that name made before stays editable.
+      if (d.id === CHATGPT_PROVIDER && !userEntry(d.id)) {
+        throw new Error(`the id "${CHATGPT_PROVIDER}" is reserved for the ChatGPT plan; choose another id`)
+      }
       check(d)
       const { catalogId } = catalogFor(d, d.models)
       const { after } = updateProviderInSettings(settingsFile, d.id, (cur) =>
@@ -441,6 +463,7 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
       return lines.join("\n")
     },
     remove: async (id, { removeKey }) => {
+      notSignIn(id)
       if (opts.currentProvider?.() === id) {
         throw new Error(`provider "${id}" is in use; switch to another model with /model first`)
       }
@@ -449,7 +472,8 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
         throw new Error(`provider "${id}" is not in ${settingsFile}`)
       }
       const lines = before ? [`Removed provider "${id}" from ${settingsFile}.`] : []
-      if (removeKey && setAuthKey(keysFile, id, undefined)) {
+      // Only a stored API key goes; a sign-in under the same name is never touched.
+      if (removeKey && storedKeys()[id] !== undefined && setAuthKey(keysFile, id, undefined)) {
         lines.push(`Deleted its key from ${keysFile}.`)
         ai.setStoredKey?.(id, undefined)
         // A rewrite makes a new file, which gets the folder's ACL again.
@@ -465,6 +489,7 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
       return lines.join("\n")
     },
     setKey: async (id, apiKey) => {
+      notSignIn(id)
       const p = config(id)
       if (!p) throw new Error(`unknown provider "${id}"`)
       if (!apiKey.trim()) throw new Error("the key is empty")
@@ -542,14 +567,22 @@ function probeDiagnostic(
 function dialectIds(ai: Ai): string[] {
   // Dialects extensions registered are not listed by Ai; the built-in ones can be probed.
   const used = ai.providers().map((p) => p.dialect)
+  // The ChatGPT plan dialect belongs to its built-in provider, not to providers added by hand.
   return [...new Set([...LISTABLE_DIALECTS, ...BUILTIN_DIALECTS.map((d) => d.id), ...used])].filter(
-    (d) => d !== "mock",
+    (d) => d !== "mock" && d !== CHATGPT_DIALECT,
   )
 }
 
 function withoutKey(p: ProviderConfig): ProviderConfig {
   const { apiKey: _k, ...rest } = p
   return rest
+}
+
+/** A built provider as settings: the sign-in provider's "oauth" is not a settings key source. */
+function settingsOf(p: ProviderConfig | undefined): ProviderSettings | undefined {
+  if (!p) return undefined
+  const { keySource, ...rest } = p
+  return keySource === "oauth" ? rest : { ...rest, ...(keySource ? { keySource } : {}) }
 }
 
 /** The settings entry for a draft, over what the entry had: unknown keys and model overrides stay. */
@@ -565,7 +598,9 @@ function entryFor(
   if (d.apiKeyEnvFallbacks !== undefined) next.apiKeyEnvFallbacks = [...d.apiKeyEnvFallbacks]
   // Explicit selections survive restart independently of stored keys and fallback-list length.
   // Only the flags-only caller opts into the legacy settings shape.
-  if (persistKeySource || cur.keySource !== undefined) next.keySource = d.keySource
+  // "oauth" is the built-in sign-in provider's, which is never saved (notSignIn).
+  if ((persistKeySource || cur.keySource !== undefined) && d.keySource !== "oauth")
+    next.keySource = d.keySource
   if (d.headers !== undefined) next.headers = { ...d.headers }
   if (d.compat !== undefined) next.compat = { ...d.compat }
   const old = new Map((cur.models ?? []).flatMap((m) => (m.id ? [[m.id, m] as const] : [])))
