@@ -8,6 +8,7 @@ import {
   fastVendor,
   sameFastTier,
 } from "./fast-mode.ts"
+import type { ProviderAuth } from "./provider-auth.ts"
 import { defaultWebSearch } from "./server-tools.ts"
 import {
   DEFAULT_CONTEXT_WINDOW,
@@ -32,9 +33,14 @@ export interface ProviderConfig {
   apiKeyEnv?: string
   /** Variables tried in order when apiKeyEnv is unset. */
   apiKeyEnvFallbacks?: string[]
-  /** Selects stored, environment or no key; omitted keeps environment-then-stored resolution. */
-  keySource?: "auth" | "env" | "none"
+  /**
+   * Selects stored, environment or no key; omitted keeps environment-then-stored resolution.
+   * "oauth": a sign-in supplies the token (`auth`).
+   */
+  keySource?: "auth" | "env" | "none" | "oauth"
   apiKey?: string
+  /** A sign-in that supplies access tokens; wins over any key. Never in settings files. */
+  auth?: ProviderAuth
   headers?: Record<string, string>
   compat?: ProviderCompat
   /**

@@ -125,6 +125,7 @@ export function httpError(
       bodyRetryable = isRetryableBodyError({ ...mapped.error, status })
       const code = mapped.error.code
       if (code) error.code = code
+      if (mapped.error.param) error.param = mapped.error.param
     }
   } catch {}
   return [error, retryableStatus(status) || bodyRetryable]

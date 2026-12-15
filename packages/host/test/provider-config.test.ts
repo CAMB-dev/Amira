@@ -189,17 +189,15 @@ test("setting an auth key named constructor treats inherited properties as missi
   expect(read(file)).toEqual({ untouched: { type: "api_key", apiKey: "sk-other" } })
 })
 
-test("removing an unsupported auth entry keeps other entries", () => {
+test("removing a key never deletes a credential of another type under that name", () => {
   const file = path.join(dir, "auth.json")
-  writeFileSync(
-    file,
-    JSON.stringify({
-      future: { type: "oauth", accessToken: "sk-token" },
-      untouched: { type: "api_key", apiKey: "sk-other" },
-    }),
-  )
-  expect(setAuthKey(file, "future", undefined)).toBe(true)
-  expect(read(file)).toEqual({ untouched: { type: "api_key", apiKey: "sk-other" } })
+  const entries = {
+    future: { type: "oauth", accessToken: "sk-token" },
+    untouched: { type: "api_key", apiKey: "sk-other" },
+  }
+  writeFileSync(file, JSON.stringify(entries))
+  expect(() => setAuthKey(file, "future", undefined)).toThrow("not an API key")
+  expect(read(file)).toEqual(entries)
 })
 
 test("restrictToCurrentUser runs icacls for the current user on Windows only", async () => {

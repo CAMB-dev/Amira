@@ -69,7 +69,7 @@ Repeat the model option to list multiple models. The other key options are `--ke
 
 ## Credentials and settings
 
-You can store an API key in `~/.amira/auth.json`, read it from an environment variable, or use no key. OAuth is not supported. The interactive key field is masked. `AMIRA_HOME` changes the user directory, including the locations of settings and stored credentials.
+You can store an API key in `~/.amira/auth.json`, read it from an environment variable, or use no key. To use a ChatGPT plan instead of a key, see [ChatGPT plan](#chatgpt-plan-sign-in-with-chatgpt). The interactive key field is masked. `AMIRA_HOME` changes the user directory, including the locations of settings and stored credentials.
 
 An empty or whitespace-only API key field means no replacement key: probes and saves keep the current configured credential, and blank saves do not write a new key. Configured-provider tests share normal requests' live, in-memory credential resolver; an independent edit or deletion of auth.json does not switch a running session's test credential. Deliberate draft key-source changes and nonempty replacement keys still take effect in the test.
 
@@ -108,6 +108,41 @@ You can also add providers directly to the user settings. This illustrative entr
 ```
 
 Project settings can adjust model metadata, but the endpoint, key variable, fallback variables and headers are accepted only from the user settings. See the [settings reference](settings.md) for merging and user-only fields.
+
+## ChatGPT plan (Sign in with ChatGPT)
+
+If you have a ChatGPT Plus or Pro plan, you can use it in Amira instead of an API key. This is for your own local use. Sign in from the terminal:
+
+```sh
+amira provider login chatgpt
+```
+
+Or open `/provider` in Amira and choose **ChatGPT**, then **Continue with ChatGPT** (`/provider chatgpt` goes straight there). Your browser opens on OpenAI's sign-in page; if it does not, open the address Amira prints. After the sign-in Amira adds the `chatgpt` provider with the models your plan offers, and pick one with `/model` (for example `chatgpt/<model>`). The first time an account signs in, Amira tells you once that eligible requests now use your ChatGPT plan.
+
+While a `chatgpt` model is in use, the status line shows **Using ChatGPT plan · Manage usage**. Requests count against your plan's limits. When a limit is reached, Amira stops with "Usage limit reached for your ChatGPT plan" and a link to [Manage usage](https://chatgpt.com/settings/usage); it does not switch to another provider by itself.
+
+You can sign in to more than one account. One account is active at a time:
+
+```sh
+amira provider login chatgpt --new
+amira provider login chatgpt b@example.com
+amira provider accounts chatgpt
+amira provider accounts chatgpt --use b@example.com
+amira provider logout chatgpt
+amira provider logout chatgpt --all
+```
+
+`login` without a name signs in again the active account if it is signed out, otherwise the only signed-out account, and adds a new account when none is signed out. `--new` always adds one, and a name (email or id) signs in that account again. The same account can be added for several workspaces; each is listed on its own, with its id. `accounts` lists the accounts and marks the active one; `--use` switches to another. `logout` signs out the active account, `--all` every account.
+
+The same actions are on the ChatGPT page of `/provider`. Signing out revokes the sign-in at OpenAI and deletes its tokens; the account stays listed so you can sign in again.
+
+The sign-in is kept in `~/.amira/auth.json` under the `chatgpt` key, with the same file permissions as stored API keys. Treat the file like a password. Amira never prints the tokens. Access tokens are refreshed before they expire, and several Amira windows share one refresh. If OpenAI rejects the sign-in, sign in again with `/provider chatgpt`.
+
+Limitations:
+
+- Sign in with ChatGPT is a preview from OpenAI, and the plan provider supports a subset of the Responses API. Amira leaves out what the plan does not accept: hosted tools such as web search, `/fast`, server-side compaction and forced tool choice. Amira's own tools work as usual.
+- If the plan refuses a request feature (reasoning settings, for example), Amira retries once without it and remembers that for the model and account for a week.
+- The id `chatgpt` is reserved for the plan: new providers cannot take it. A provider of that name already in your settings takes the place of the sign-in provider; rename it to use both.
 
 ## Model metadata and context windows
 

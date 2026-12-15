@@ -15,7 +15,14 @@ type InputPart =
   | { type: "input_text"; text: string }
   | { type: "input_image"; image_url: string; detail: "auto" }
 
-type FunctionCallItem = { type: "function_call"; call_id: string; name: string; arguments: string }
+type FunctionCallItem = {
+  type: "function_call"
+  call_id: string
+  name: string
+  arguments: string
+  /** The tool namespace the call came from, when tools are grouped in one. */
+  namespace?: string
+}
 
 export type ResponsesItem =
   | { type: "message"; role: "user"; content: InputPart[] }
@@ -41,6 +48,8 @@ export type ResponsesItem =
   | CompactionItem
   /** Asks the server to compact everything before it; must be the last input item. */
   | { type: "compaction_trigger" }
+  /** Tools offered from this point of the input on (instead of the top-level `tools`). */
+  | { type: "additional_tools"; role: "developer"; tools: Record<string, unknown>[] }
 
 /** The server's opaque checkpoint of compacted history (not readable). */
 export interface CompactionItem {
@@ -80,12 +89,23 @@ function checkpointOf(m: Message): CompactionItem | undefined {
 export interface ResponsesInputOptions {
   /** Whether the model accepts images; tool-result images then follow as a user message. */
   images?: boolean
+  /** The dialect whose signatures replay as items (default openai-responses). */
+  dialect?: string
+  /** Function calls replay under this tool namespace. */
+  namespace?: string
+  /**
+   * Encrypted reasoning replays only when it was made for this account (signed-in providers;
+   * another account's reasoning cannot be read by the server).
+   */
+  account?: string
 }
 
 /** What a reasoning item's signature holds, so it can be replayed without server state. */
 export interface ReasoningSignature {
   id?: string
   encrypted_content: string
+  /** The signed-in account the reasoning was made for. */
+  account?: string
 }
 
 export function encodeReasoning(sig: ReasoningSignature): string {
@@ -138,7 +158,7 @@ export function toResponsesInput(messages: Message[], opts: ResponsesInputOption
       return
     }
     if (m.role !== "assistant") return
-    const calls = assistantItems(m, out)
+    const calls = assistantItems(m, out, opts.dialect ?? RESPONSES_DIALECT, opts.namespace, opts.account)
     const images: InputPart[] = []
     for (const call of calls) {
       const result = results.take(call.call_id, i)
@@ -166,16 +186,20 @@ export function toResponsesInput(messages: Message[], opts: ResponsesInputOption
  * known item id replays as that output message, other text as a plain assistant message.
  * Reasoning must be followed by the output it led to, so trailing reasoning is dropped.
  */
-function assistantItems(m: AssistantMessage, out: ResponsesItem[]): FunctionCallItem[] {
+function assistantItems(
+  m: AssistantMessage,
+  out: ResponsesItem[],
+  dialect: string,
+  namespace: string | undefined,
+  account: string | undefined,
+): FunctionCallItem[] {
   const items: ResponsesItem[] = []
   let plain: { role: "assistant"; content: string } | undefined
   for (const b of m.content) {
     const known =
-      b.type === "text" && b.signature?.dialect === RESPONSES_DIALECT
-        ? decodeMessage(b.signature.value)
-        : undefined
+      b.type === "text" && b.signature?.dialect === dialect ? decodeMessage(b.signature.value) : undefined
     // A search that goes as a note joins the plain text around it.
-    const note = b.type === "serverTool" && !serverToolItem(b)
+    const note = b.type === "serverTool" && !serverToolItem(b, dialect)
     if ((b.type !== "text" && !note) || known) plain = undefined
     if (b.type === "text") {
       if (!b.text) continue
@@ -195,10 +219,10 @@ function assistantItems(m: AssistantMessage, out: ResponsesItem[]): FunctionCall
         items.push(plain)
       }
     } else if (b.type === "thinking") {
-      const item = reasoningItem(b)
+      const item = reasoningItem(b, dialect, account)
       if (item) items.push(item)
     } else if (b.type === "serverTool") {
-      const item = serverToolItem(b)
+      const item = serverToolItem(b, dialect)
       const text = `${serverToolText(b)}\n\n`
       if (item) items.push(item)
       else if (plain) plain.content += `\n\n${text}`
@@ -207,7 +231,13 @@ function assistantItems(m: AssistantMessage, out: ResponsesItem[]): FunctionCall
         items.push(plain)
       }
     } else {
-      items.push({ type: "function_call", call_id: b.id, name: b.name, arguments: JSON.stringify(b.args) })
+      items.push({
+        type: "function_call",
+        call_id: b.id,
+        name: b.name,
+        arguments: JSON.stringify(b.args),
+        ...(namespace ? { namespace } : {}),
+      })
     }
   }
   while (items.length && itemType(items.at(-1)) === "reasoning") items.pop()
@@ -225,8 +255,8 @@ function itemType(item: ResponsesItem | undefined): string | undefined {
  * provider and host, while the request offers the tool (forReplay, canReplayServerTool);
  * without one there is no item and the block goes as a text note.
  */
-function serverToolItem(b: ServerToolBlock): ResponsesItem | undefined {
-  if (b.signature?.dialect !== RESPONSES_DIALECT) return undefined
+function serverToolItem(b: ServerToolBlock, dialect: string): ResponsesItem | undefined {
+  if (b.signature?.dialect !== dialect) return undefined
   try {
     const item = JSON.parse(b.signature.value)
     if (item?.type === "web_search_call") return item
@@ -235,9 +265,14 @@ function serverToolItem(b: ServerToolBlock): ResponsesItem | undefined {
 }
 
 /** Only signed reasoning can be replayed, under the id it was given. */
-function reasoningItem(b: ThinkingBlock): ResponsesItem | undefined {
-  if (b.signature?.dialect !== RESPONSES_DIALECT) return undefined
-  const { id, encrypted_content } = decodeReasoning(b.signature.value)
+function reasoningItem(
+  b: ThinkingBlock,
+  dialect: string,
+  account: string | undefined,
+): ResponsesItem | undefined {
+  if (b.signature?.dialect !== dialect) return undefined
+  const { id, encrypted_content, account: made } = decodeReasoning(b.signature.value)
+  if (account !== undefined && made !== account) return undefined
   return {
     type: "reasoning",
     ...(id ? { id } : {}),

@@ -3,6 +3,7 @@ import type { ProviderAdmin, SessionControl, UiContext, UiControl, UiState } fro
 import { ProviderConnectionTests } from "../src/provider-tests.ts"
 import {
   ADD_PROVIDER_KEY,
+  CHATGPT_KEY,
   type ProviderHubAction,
   type ProviderHubData,
   providerView,
@@ -204,4 +205,43 @@ test("providerView switches to Add Studio in-place without closing, and dispatch
   hub.view.onEvent!({ type: "key", key: "k" }, hub.data, hub.control)
   expect(hub.actions.at(-1)).toEqual({ kind: "key", id: "anthropic" })
   expect(hub.closed()).toBe(4)
+})
+
+test("the hub has a fixed ChatGPT entry in place of the chatgpt provider, opening the account page", () => {
+  const hub = makeHub(
+    [
+      { id: "deepseek", dialect: "openai-chat", baseUrl: "https://api.deepseek.com", hasKey: true },
+      {
+        id: "chatgpt",
+        dialect: "openai-responses-chatgpt",
+        baseUrl: "https://api.openai.com/v1",
+        hasKey: true,
+      },
+    ],
+    { provider: "chatgpt", model: "gpt-plan-1" },
+  )
+  Object.assign(hub.data.admin, {
+    accounts: () => [{ id: "u1", email: "a@example.com", active: true, signedOut: false }],
+    login: async () => ({
+      message: "",
+      account: { id: "u1", active: true, signedOut: false },
+      firstUse: false,
+    }),
+    logout: async () => "",
+    useAccount: async () => "",
+  })
+  const json = JSON.stringify(hub.view.ui!(hub.data, hub.ctx))
+  expect(json).toContain(`"key":"${CHATGPT_KEY}"`)
+  expect(json).not.toContain('"key":"chatgpt"')
+  // The provider in use is the plan: its card opens first.
+  expect(json).toContain("a@example.com")
+  expect(json).toContain("Using ChatGPT plan · gpt-plan-1")
+  expect(json).toContain("Manage usage: https://chatgpt.com/settings/usage")
+  hub.view.onEvent!({ type: "activate", id: "providers.list", key: CHATGPT_KEY }, hub.data, hub.control)
+  expect(hub.actions).toEqual([{ kind: "chatgpt" }])
+})
+
+test("without sign-in support the hub has no ChatGPT entry", () => {
+  const json = JSON.stringify(makeHub().view.ui!(makeHub().data, makeHub().ctx))
+  expect(json).not.toContain(CHATGPT_KEY)
 })

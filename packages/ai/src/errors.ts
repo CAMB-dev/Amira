@@ -88,8 +88,75 @@ export function overflowLimit(e: ModelError): number | undefined {
   return undefined
 }
 
+/** Where a ChatGPT plan's usage is managed (CHATGPT_USAGE_URL; spelled out: dialects import this file). */
+const CHATGPT_USAGE = "https://chatgpt.com/settings/usage"
+const CHATGPT_SIGN_IN = "Sign in again with /provider chatgpt (or amira provider login chatgpt)"
+const signInAgain = (account: string | undefined) =>
+  account
+    ? `Sign in again as ${account} with /provider chatgpt (or amira provider login chatgpt ${account})`
+    : CHATGPT_SIGN_IN
+
+/** ChatGPT plan errors by code, as the user reads them; undefined for other errors. */
+function chatgptError(e: ModelError, http: string, retried: string): ModelErrorInfo | undefined {
+  const detail = e.message
+  const said = short(providerMessage(e.message))
+  switch (e.code) {
+    case "subscription_sharing_usage_limit_exceeded":
+      return {
+        kind: "other",
+        summary: `Usage limit reached for your ChatGPT plan${http}`,
+        hint: `Manage usage: ${CHATGPT_USAGE}`,
+        detail,
+      }
+    case "subscription_sharing_usage_unavailable":
+    case "subscription_sharing_user_unavailable":
+      return {
+        kind: "server",
+        summary: `ChatGPT plan usage is unavailable right now${http}${retried}`,
+        hint: "Try again later",
+        detail,
+      }
+    case "subscription_sharing_user_not_eligible":
+      return {
+        kind: "auth",
+        summary: `This ChatGPT account cannot use its plan here${http}: ${said}`,
+        hint: "Using a ChatGPT plan needs ChatGPT Plus or Pro",
+        detail,
+      }
+    case "subscription_sharing_invalid_user":
+    case "chatgpt_signed_out":
+      return {
+        kind: "auth",
+        summary: `The ChatGPT sign-in${e.account ? ` of ${e.account}` : ""} no longer works${http}`,
+        hint: signInAgain(e.account),
+        detail,
+      }
+    case "subscription_sharing_unsupported_capability":
+      return {
+        kind: "other",
+        summary: `The ChatGPT plan does not support part of this request${http}: ${said}`,
+        hint: "Switch models with /model, or leave out what it named",
+        detail,
+      }
+    case "subscription_sharing_route_not_supported":
+    case "chatpass_v2_scope_not_authorized":
+    case "chatpass_v2_invalid_authorization_context":
+    case "chatgpt_forbidden":
+      return {
+        kind: "auth",
+        summary: `The ChatGPT plan refused the request${http}: ${said}`,
+        hint: `Check the account and its permissions; ${CHATGPT_SIGN_IN.toLowerCase()}`,
+        detail,
+      }
+  }
+  return undefined
+}
+
 export function modelErrorKind(e: ModelError): ModelErrorKind {
   if (e.code && CONFIG_CODES.has(e.code)) return "config"
+  // A plan's usage limit is no rate limit: requests are not slowed or retried, the user decides.
+  if (e.code === "subscription_sharing_usage_limit_exceeded") return "other"
+  if (e.code === "subscription_sharing_unsupported_capability") return "other"
   if (isContextOverflow(e)) return "context"
   const s = e.status
   if (s === 401 || s === 403) return "auth"
@@ -128,6 +195,8 @@ export function describeModelError(e: ModelError, opts: DescribeOptions = {}): M
       detail,
     }
   }
+  const plan = chatgptError(e, http, retried)
+  if (plan) return { ...plan, kind }
   switch (kind) {
     case "auth":
       return {
@@ -190,7 +259,7 @@ export function providerMessage(message: string): string {
   try {
     const j = JSON.parse(body)
     const e = Array.isArray(j) ? j[0]?.error : j?.error
-    const text = typeof e === "string" ? e : (e?.message ?? j?.message)
+    const text = typeof e === "string" ? e : (e?.message ?? j?.message ?? j?.detail)
     if (typeof text === "string" && text) return text
   } catch {}
   return body || message

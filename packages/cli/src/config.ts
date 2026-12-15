@@ -5,12 +5,13 @@ import { amiraHome, type ResolvedPermissions, resolvePermissions } from "@amira/
 import { projectScopeIsUser, projectTrust } from "@amira/extensions"
 import { authFile, loadAuth, loadSettings, ProviderSettingsError, providersFromSettings } from "@amira/host"
 import type { CliArgs } from "./args.ts"
+import { withChatgptProvider } from "./chatgpt.ts"
 
 export interface Config {
   settings: Settings
   /** Explicit settings values by source layer, for extensions that need provenance. */
   settingsLayers: SettingsLayers
-  /** The providers in settings; Amira has no others. */
+  /** The providers in settings, and `chatgpt` once a ChatGPT account signed in (auth.json). */
   providers: ProviderConfig[]
   /** Keys from auth.json, used when the environment has none. */
   apiKeys: Record<string, string>
@@ -66,10 +67,12 @@ export function resolveConfig(
     warnings.push('settings: shell "powershell" is only available on Windows; using auto')
     shell = "auto"
   }
+  const providers = settingsProviders(settings, warnings)
+  if (options.credentials !== "omit") withChatgptProvider(providers, home, warnings, { platform })
   return {
     settings,
     settingsLayers,
-    providers: settingsProviders(settings, warnings),
+    providers,
     apiKeys: auth.keys,
     permissions,
     shell,
