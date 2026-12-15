@@ -129,9 +129,10 @@ switch between All, Agents, Jobs and Worktrees; up/down move; → enters the det
 leaves it. Enter opens the live view of a sub-agent or job (Esc there comes back to the hub)
 and, on a worktree a sub-agent kept, shows its diff to merge, keep or discard it. `p` prints the
 transcript or output into the conversation, `x` stops the selected task and `X` every live one
-in the tab, `m`, `k` and `d` merge, keep or discard a kept worktree, `f` shows or hides finished
-tasks and `/` searches. Stopping, merging and discarding ask first: `y` confirms, any other key
-cancels. Esc or Ctrl+C closes the hub. See [Usage](usage.md#the-tasks-hub).
+listed in the tab (after a search, only the matches), `m`, `k` and `d` merge, keep or discard a
+kept worktree, `f` shows or hides finished tasks and `/` searches. Stopping, merging and
+discarding ask first: `y` confirms, any other key cancels. Esc first leaves the details pane
+(or page) or clears a search being typed, and otherwise closes the hub; Ctrl+C always closes it. See [Usage](usage.md#the-tasks-hub).
 
 In the `/ext` manager, Tab and Shift+Tab switch between Installed, Browse and Updates; up/down
 move; space ticks a package and `a` ticks every one shown; `/` searches (Enter keeps the
@@ -372,8 +373,9 @@ first and the key reference (`?`) lists them first.
 
 Editing keys inside the input (arrows, Home/End, Ctrl+A/Ctrl+E, word moves and deletes) and
 the keys of the tasks hub (above), of the sub-agent viewer (←/→ and Tab switch, `x` stops, `p`
-closes it and prints a snapshot of the one shown, Esc goes back, `q` closes) and of a job's view
-(`x` stops it after a confirmation, Esc goes back, `q` closes) are fixed for now.
+closes it and prints a snapshot of the one shown, `q` closes) and of a job's view (`x` stops it
+after a confirmation, `q` closes) are fixed for now. In those views Esc goes back to the tasks
+hub when they were opened from it, and otherwise closes them.
 
 ## Terminal settings
 

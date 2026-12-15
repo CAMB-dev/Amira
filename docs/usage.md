@@ -240,23 +240,24 @@ Monitors follow the same ownership and cleanup rules as other background jobs: t
 
 ### The tasks hub
 
-`/tasks` opens the tasks hub: one place for this session's sub-agents, background shell jobs, monitors and the worktrees sub-agents kept with their changes. Tabs split it into All, Agents, Jobs and Worktrees; `/agents` and `/jobs` open it on their own tab. The list sits on the left, grouped into Live, Worktrees to review and Finished; the right pane shows the selected entry's details and latest output. On a narrow terminal the details are a page of their own.
+`/tasks` opens the tasks hub: one place for this session's sub-agents, the background shell jobs and monitors of this Amira (they carry over session switches) and the worktrees sub-agents kept with their changes in this repository, from any session. Tabs split it into All, Agents, Jobs and Worktrees; `/agents` and `/jobs` open it on their own tab. The list sits on the left, grouped into Live, Worktrees to review and Finished; the right pane shows the selected entry's details and latest output. On a narrow terminal the details are a page of their own.
 
 | Key | Action |
 | --- | --- |
 | ↑/↓, PgUp/PgDn, Home/End | Move through the list |
 | Tab / Shift+Tab | Next or previous tab |
-| → / ← | Into the details pane (to scroll it) and back |
+| → / ← | Into the details pane (to scroll it) and back; on a narrow terminal, the details page |
 | Enter | Open the live view of a sub-agent or job; Esc there returns to the hub. On a kept worktree, review its diff |
-| `p` | Print the transcript or output into the conversation and close the hub |
+| `p` | Print the transcript or output into the conversation and close the hub; on a kept worktree, its summary with the directory and patch paths |
 | `x` | Stop the selected task, after a confirmation |
-| `X` | Stop every live task in the tab, after one confirmation that names them; worktrees are not touched |
-| `m` / `k` / `d` | Merge, keep or discard the selected kept worktree (merge and discard ask first) |
+| `X` | Stop every live task listed in the tab (a search narrows it to the matches), after one confirmation that names them; worktrees are not touched |
+| `m` / `k` / `d` | Merge, keep or discard the selected kept worktree (merge and discard ask first); `k` does nothing on other entries |
 | `f` | Show or hide finished tasks (shown by default) |
 | `/` | Search the tab by title, kind or ID; Enter keeps the search, Esc clears it |
-| Esc / Ctrl+C | Close the hub |
+| Esc | Leave the details pane or page, or clear a search being typed; otherwise close the hub |
+| Ctrl+C | Close the hub, wherever the focus is |
 
-A confirmation takes `y`; any other key cancels it. Outcomes show on the hub's action line and are printed into the conversation. The commands take no arguments: anything after them is ignored with a short hint. In [print and RPC modes](#print-mode) they print a read-only summary instead, grouped as sub-agents, jobs and monitors, and kept worktrees, with each entry's state, ID, title, kind and elapsed time; stopping and reviewing need the interactive UI.
+A confirmation takes `y`; any other key cancels it. Outcomes show on the hub's action line and are printed into the conversation. The commands take no arguments: anything after them is ignored with a short hint. In [print and RPC modes](#print-mode) they print a read-only summary instead, grouped as sub-agents, jobs and monitors, and kept worktrees, with each entry's state, ID, title, kind and elapsed time, and each kept worktree's directory and patch (`git apply <patch>` takes its changes over by hand); stopping and reviewing need the interactive UI. When the hub cannot open in the terminal UI (another view or dialog holds the screen), the same summary says so instead.
 
 The tasks panel above the input shows the live sub-agents, jobs and monitors as they run. It shows each sub-agent's state and separates running, queued, idle and paused counts. Status counts distinguish agents, shell jobs and monitors, label queued, idle and paused agents separately, use an ASCII running indicator only when work is running, and hide zero counts.
 

@@ -345,7 +345,7 @@ TUI 启动时通过终端背景探测选择明暗主题（优先 OSC 11，其次
 
 命令默认会将输入的 slash 命令行回显到对话记录中。在传给 `api.registerCommand()` 的 `CommandDefinition` 上设置 `echo: false`，即可在全屏 TUI 中省略这一行，例如用于 `/btw <question>`。这只隐藏前端的输入回显：命令自身的输出（`ctx.print`、通知和视图）仍照常显示，输入历史（↑）也仍会记录该行。打印模式和 RPC 的行为不变。
 
-在 `CommandDefinition` 上设置 `hidden: true`，命令就不会出现在命令列表、补全和 `/help` 中，但完整输入时仍可运行；内置的 `/agents` 和 `/jobs`（`/tasks` 的别名）就使用了它。API 0.1.76 新增。
+在 `CommandDefinition` 上设置 `hidden: true`，命令就不会出现在命令列表、补全和 `/help` 列表中，但完整输入时仍可运行；内置的 `/agents` 和 `/jobs`（`/tasks` 的别名）就使用了它。`ctx.commands()` 不包含隐藏命令；`ctx.commands({ hidden: true })` 会包含它们并标记 `hidden: true`，`/help agents` 正是借此仍能描述这类命令。API 0.1.77 新增。
 
 ### 全屏与停靠视图
 
@@ -578,7 +578,7 @@ api.registerCommand({
 
 ### 子 agent 控制
 
-从 `@amira/api` 导入 `subagentTranscriptText(info, messages, all, now?)`，可将子 agent 的对话渲染为紧凑的纯文本。任务中心的 `p` 键及其打印模式回退输出使用它。即使收到通知或追问，它也会保留子 agent 原始任务的边界，包含工具调用、结果预览及完整的最终回复。格式化和消息筛选辅助函数属于内部实现；不要从其他扩展或内部包子路径导入它们。
+从 `@amira/api` 导入 `subagentTranscriptText(info, messages, all, now?)`，可将子 agent 的对话渲染为紧凑的纯文本。任务中心在子 agent 上按 `p` 时使用它，在实时视图无法打开时按 Enter 也会使用它；打印模式的摘要只列出状态。即使收到通知或追问，它也会保留子 agent 原始任务的边界，包含工具调用、结果预览及完整的最终回复。格式化和消息筛选辅助函数属于内部实现；不要从其他扩展或内部包子路径导入它们。
 
 `SessionControl.messageSubagent(id, text)` 向后代子 agent 发送用户消息：运行中会在下一次模型调用前收到，空闲的持久子 agent 会开始新一轮，排队中的子 agent 仅在获得执行名额后收到。消息以用户身份记录在子 agent 的对话及总线事件中，而不是父模型通知。未知、已结束或正在停止的子 agent 返回 false。`pauseSubagent(id)` 在下一次模型调用前暂停，允许当前模型或工具调用完成，不中止工作或丢失结果；`resumeSubagent(id)` 解除暂停。暂停状态通过 `SubagentInfo.status` 和 `subagent.state` 的 paused 表示。已获准执行的暂停子 agent 仍占用树及组的并发名额，不会为其他子 agent 释放名额；暂停时仍可停止。暂停仅适用于运行中的子 agent，不适用于排队或空闲状态；未知、已结束或已处于目标状态时，暂停及恢复返回 false。此暂停独立于扩展的消息队列（包括 swarm 的暂停），恢复一方不会解除另一方。
 
@@ -661,7 +661,7 @@ host 在 before 拦截器和审批之前固定 `shellKind()` 的结果，并通�
 
 同样，`ctx.openExtensionManager()` 基于 `ctx.session.extensionAdmin` 打开终端 UI 的扩展管理器（即 `/ext` 打开的界面）。暂时无法打开时（例如另一个对话框占据屏幕）返回 false；用户关闭管理器且其中启动的操作完成后返回 true；中止命令的 signal 会关闭管理器并取消这些操作。宿主支持时，`extensionAdmin.contents(name, scope)` 给出已安装包在本会话中注册的内容（`commands`、`tools`、`settings`，该副本未加载时 `loaded` 为 false）以及 README 的第一段；`search` 返回的索引条目带有 `engine`、`tags`、`homepage` 和 `source`，`list` 返回的已安装包带有清单中的 `engine`、`sourceType`、`pinned` 和 `installedAt`。
 
-`ctx.openTasks(source, { tab })` 基于 `TasksSource` 打开终端 UI 的任务中心（即 `/tasks` 打开的界面）：`entries()` 列出 `TaskEntry` 行（`id`、所属 `tab`（`agents`、`jobs` 或 `worktrees`）、`kind`、可选的 agent 状态 `state`、`live`、`title`、嵌套深度 `depth`、简短的 `aside`、`warn` 标记、供详情窗格显示的标签/值 `facts` 以及最新输出 `tail`）；可选的 `refresh`、`view(id)`（任务中心打开的 `FrontendView`，在其中按 Esc 返回）、`print(id)`、`stop(ids)`、`review(id, ctx)`、`merge(id)`、`keep(id)` 和 `discard(id)` 提供任务中心的按键功能；这些操作返回 `TaskOutcome`，由任务中心显示并打印。暂时无法打开时（另一个全屏视图或对话框占据屏幕，或 signal 已中止）返回 false；任务中心关闭或将屏幕交给某个视图后返回 true；没有任务中心的前端不设置 `openTasks`。内置 agent 扩展以 `agent.tasks` 服务提供其子 agent 和保留的 worktree（`useService("agent.tasks")?.(ctx)` 返回一个 `TasksSource`）。`openTasks`、tasks 相关类型和该服务均在 API 0.1.76 中新增。
+`ctx.openTasks(source, options)` 基于 `TasksSource` 打开终端 UI 的任务中心（即 `/tasks` 打开的界面）；`TasksHubOptions.tab` 是打开时所在的 `TasksTab`（`all`、`agents`、`jobs` 或 `worktrees`，默认 `all`）。source 的 `entries()` 列出 `TaskEntry` 行：`id`、所属的 `tab`、`kind`、可选的 agent 状态 `state`、`live`、`title`、嵌套深度 `depth`、简短的 `aside`（任务中心会缩写较大的计数，如 `+1.2k`）以及 `warn` 标记。条目在每次重绘时都会读取，有任务运行时每秒多次，因此要保持轻量。详情窗格显示条目的 `TaskDetails`：标签/值形式的 `TaskFact` 和最新几行 `tail`，来自条目本身以及可选的 `details(id)`；任务中心只为选中的条目调用后者：读取对话记录、日志或文件的工作都放在这里，并加以缓存，最多大约每秒重新收集一次。可选的 `refresh()` 重新加载 `entries()` 无法同步读取的内容；读取条目的一方要先调用它（任务中心在打开时、每次操作后以及某个未结束条目结束时调用），失败时显示为提示，之前读取的条目仍可使用。可选的 `view(id)`（任务中心打开的 `FrontendView`，在其中按 Esc 返回）、`print(id)`、`stop(ids)`、`review(id)`（使用创建该 source 的命令的对话框；期间任务中心隐藏）、`merge(id)`、`keep(id)` 和 `discard(id)` 提供任务中心的按键功能。操作返回 `TaskOutcome`：其 `text` 打印到主对话，一行的 `summary`（默认取第一行）显示在任务中心的操作行。暂时无法打开时（另一个全屏视图或对话框占据屏幕、另一个对话在前台，或 signal 已中止），`openTasks` 返回 false；任务中心关闭或将屏幕交给某个视图后返回 true；没有任务中心的前端不设置它。内置 agent 扩展以 `agent.tasks` 服务提供其子 agent 和保留的 worktree（`useService("agent.tasks")?.(ctx)` 返回绑定到该命令上下文的 `TasksSource`）。`openTasks`、tasks 相关类型和该服务均在 API 0.1.77 中新增。
 
 `SessionControl.rewind(index)` 默认恢复已捕获的文件修改。如果没有扩展接管文件恢复，而 core 的文件历史已禁用、不可用或已清理，调用会拒绝并说明原因，不会静默退化为仅回退对话。拒绝时对话保持不变。要仅回退对话，请显式传入 `{ restoreFiles: false }`。`planRewind(index)` 可预览恢复是否可用，并通过 `note` 说明原因。
 

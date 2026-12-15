@@ -422,7 +422,7 @@ final serial verification run. Individual-test durations below are from baseline
 | `packages/tui/test/fullscreen.test.ts` | 8.38 | 8.44 |
 | `packages/cli/test/rpc.test.ts` | 8.06 | 7.70 |
 | `packages/proc/test/jobs.test.ts` | 7.97 | 6.46 |
-| `extensions/agent/test/agents-command.test.ts` | 7.52 | 7.42 |
+| `extensions/agent/test/agents-command.test.ts` (now `agent-tasks.test.ts`) | 7.52 | 7.42 |
 | `packages/cli/test/session-management.test.ts` | 6.92 | 6.54 |
 | `packages/cli/test/control.test.ts` | 4.76 | 4.80 |
 | `packages/tui/test/app-input.test.ts` | 4.43 | 4.37 |
@@ -443,7 +443,7 @@ final serial verification run. Individual-test durations below are from baseline
 | 9.08 | `packages/proc/test/standby.test.ts` | an idle standby does not keep the process alive, and dies with it |
 | 6.54 | `extensions/builtin-tools/test/powershell.test.ts` | PowerShell 7 (pwsh) > a returning try records the status after its finally blocks |
 | 6.33 | `packages/extensions/test/packages.test.ts` | update keeps going past a package that fails, which keeps its files and pin; unchanged ones stay as they are |
-| 5.95 | `extensions/agent/test/agents-command.test.ts` | /agents lists the worktrees sub-agents kept, to merge, keep or discard each over its diff |
+| 5.95 | `extensions/agent/test/agents-command.test.ts` (now `agent-tasks.test.ts`) | /agents lists the worktrees sub-agents kept, to merge, keep or discard each over its diff (now the tasks hub's worktree entries) |
 | 5.80 | `packages/extensions/test/git-cache.test.ts` | many packages from one repository: one ls-remote and one download per command |
 | 5.79 | `packages/extensions/test/git-cache.test.ts` | a tag that moved or went away upstream is followed without cloning again |
 | 5.64 | `extensions/builtin-tools/test/powershell.test.ts` | PowerShell 7 (pwsh) > declarations and dot-sourced state work as natively |

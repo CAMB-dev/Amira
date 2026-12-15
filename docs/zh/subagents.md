@@ -56,7 +56,7 @@ Esc 只打断主轮次，其后台子 agent 会继续运行。可在[任务中�
 
 `/tasks` 打开任务中心，其中列出本会话的子 agent，以及后台任务、监控和保留的 worktree；`/agents` 直接打开其中的 Agents 标签页。按键见[任务中心](usage.md#任务中心)。每个子 agent 的行显示状态、标题和耗时，并缩进在启动它的子 agent 之下；详情窗格还显示角色和模型、token 与费用用量、持久子 agent 的轮次、ID、任务以及回复的最后几行。已结束的子 agent 保留在 Finished 分组中（按 `f` 隐藏）。
 
-在子 agent 上按 Enter 打开其实时查看器，在查看器中按 Esc 返回任务中心；按 `p` 则将其对话记录输出到主对话。这些命令不接受参数。在打印和 RPC 模式下，`/agents` 输出子 agent 及其状态的纯文本列表，因为查看器和停止操作需要交互界面。
+在子 agent 上按 Enter 打开其实时查看器，在查看器中按 Esc 返回任务中心；按 `p` 则将其对话记录输出到主对话。这些命令不接受参数。在打印和 RPC 模式下，`/agents` 输出与 `/tasks` 相同的只读摘要（子 agent、后台任务与监控，以及保留的 worktree 及其路径），因为查看器和停止操作需要交互界面。
 
 查看器随子 agent 工作实时更新。←/→ 或 Tab/Shift+Tab 切换子 agent。视图声明 `needsTab: true`，因此 F6（`view.focus`，默认按键 `["f6", "ctrl+tab"]`）在查看器与主输入框之间切换焦点；Tab/Shift+Tab 仍切换子 agent。终端能传递 Ctrl+Tab 时，它也是别名；Windows Terminal 可能截获它，旧式终端可能将其报告为普通 Tab，因此通常优先使用 F6；VS Code 需要下方按键绑定文档中说明的配置。默认焦点提示显示 `f6→input/view`，而不是 Ctrl+Tab。其他焦点操作见[扩展视图](keybindings.md#扩展视图)。`p` 输出当前对话记录；`x` 请求停止当前子 agent，接着 `y` 确认，其他键取消停止。从任务中心打开时，Esc 返回任务中心，否则关闭查看器；`q` 或 Ctrl+C 关闭查看器。主会话有待回答的对话框时，查看器会显示提醒。
 
