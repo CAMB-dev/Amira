@@ -118,7 +118,7 @@ export function costByModel(replies: readonly AssistantMessage[]): ModelCost[] {
 }
 
 /**
- * The /cost report: replies by model, then compactions by model (as "compaction" rows;
+ * The /usage report: replies by model, then compactions by model (as "compaction" rows;
  * `replies` then counts compactions).
  */
 export function costReport(

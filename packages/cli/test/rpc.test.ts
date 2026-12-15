@@ -301,17 +301,18 @@ test(
     rpc.send({ id: 1, cmd: "command.list" })
     const names = (await rpc.response(1)).commands.map((c: Line) => c.name)
     expect(names).toContain("status")
-    expect(names).toContain("cost")
+    expect(names).toContain("usage")
+    expect(names).not.toContain("cost")
     rpc.send({ id: 2, cmd: "command.complete", text: "/sta" })
     expect((await rpc.response(2)).candidates[0]).toMatchObject({ value: "status" })
 
     rpc.send({ id: 3, cmd: "prompt", text: "hi" })
     await rpc.event("turn.end")
-    rpc.send({ id: 4, cmd: "command.run", text: "/cost" })
+    rpc.send({ id: 4, cmd: "command.run", text: "/usage" })
     const cost = await rpc.response(4)
-    expect(cost).toMatchObject({ ok: true, command: "cost" })
+    expect(cost).toMatchObject({ ok: true, command: "usage" })
     expect(cost.output[0]).toContain("mock/m")
-    expect((await rpc.event("command.output")).data).toMatchObject({ command: "cost", level: "info" })
+    expect((await rpc.event("command.output")).data).toMatchObject({ command: "usage", level: "info" })
 
     // /model without an argument asks; the answer arrives while command.run is still pending.
     rpc.send({ id: 5, cmd: "command.run", text: "/model" })
@@ -322,8 +323,8 @@ test(
 
     rpc.send({ id: 7, cmd: "command.run", text: "/nope" })
     expect((await rpc.response(7)).error.code).toBe("not_found")
-    rpc.send({ id: 71, cmd: "command.run", text: "/usage" })
-    expect(await rpc.response(71)).toMatchObject({ ok: true, command: "cost" })
+    rpc.send({ id: 71, cmd: "command.run", text: "/cost" })
+    expect((await rpc.response(71)).error.code).toBe("not_found")
     rpc.send({ id: 8, cmd: "command.run", text: "/tools enable nope" })
     expect((await rpc.response(8)).error).toEqual({ code: "command_failed", message: 'no tool named "nope"' })
 

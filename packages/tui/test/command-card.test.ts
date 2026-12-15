@@ -41,8 +41,8 @@ test("silent command without output renders as a plain muted echo", () => {
   expect(block.copyText()).toBe("/dashboard")
 })
 
-test("/cost upgrades into a titled hairline card with column headers, total divider, and muted footnote", () => {
-  const block = new CommandBlock("/cost")
+test("/usage upgrades into a titled hairline card with column headers, total divider, and muted footnote", () => {
+  const block = new CommandBlock("/usage")
   block.appendOutput("info", COST_TEXT)
   const rows = block.lines(makeEnv(130))
   const plain = rows.map(stripAnsi)
@@ -53,7 +53,7 @@ test("/cost upgrades into a titled hairline card with column headers, total divi
   expect([...widths][0]!).toBeLessThanOrEqual(130)
 
   // Promoted title sits inside the top border.
-  expect(plain[0]).toStartWith("╭─ /cost · Session cost by model ")
+  expect(plain[0]).toStartWith("╭─ /usage · Session cost by model ")
   expect(plain[0]).toEndWith("╮")
   expect(plain.at(-1)).toStartWith("╰")
   expect(plain.at(-1)).toEndWith("╯")
@@ -75,7 +75,7 @@ test("/cost upgrades into a titled hairline card with column headers, total divi
 })
 
 test("copyRows strips outer frame borders and rules while keeping inner text clean", () => {
-  const block = new CommandBlock("/cost")
+  const block = new CommandBlock("/usage")
   block.appendOutput("info", COST_TEXT)
   const rows = block.lines(makeEnv(130))
   const plain = rows.map(stripAnsi)
@@ -101,7 +101,7 @@ test("copyRows strips outer frame borders and rules while keeping inner text cle
 test("multi-section /help keeps section headings inside the card and highlights slash commands", () => {
   const helpText = [
     "Commands:",
-    "/cost     Show token usage and cost breakdown by model",
+    "/usage    Show token usage and cost breakdown by model",
     "/status   Show the model, session and context",
     "",
     "Keys:",
@@ -117,8 +117,8 @@ test("multi-section /help keeps section headings inside the card and highlights 
   expect(plain.some((l) => l.includes("│ Keys "))).toBe(true)
   expect(plain.some((l) => l.includes("Commands:"))).toBe(false)
   expect(rows.some((r) => r.includes(lightTheme.heading!("Keys")))).toBe(true)
-  const costLine = rows.find((r) => stripAnsi(r).includes("/cost"))!
-  expect(costLine).toContain(lightTheme.command("/cost"))
+  const costLine = rows.find((r) => stripAnsi(r).includes("/usage"))!
+  expect(costLine).toContain(lightTheme.command("/usage"))
   // Key names are bold, not muted.
   const keyLine = rows.find((r) => stripAnsi(r).includes("ctrl+o"))!
   expect(keyLine).not.toContain(lightTheme.muted("ctrl+o"))
@@ -152,7 +152,7 @@ test("error and warning cards keep red on the mark, title and border; the body i
 })
 
 test("narrow widths shrink the model column without overflowing and tiny widths degrade cleanly", () => {
-  const narrow = renderCommandCard("/cost", [{ level: "info", text: COST_TEXT }], lightTheme, 80)
+  const narrow = renderCommandCard("/usage", [{ level: "info", text: COST_TEXT }], lightTheme, 80)
   for (const row of narrow) expect(visibleWidth(row)).toBeLessThanOrEqual(80)
 
   const tiny = renderCommandCard("/status", [{ level: "info", text: "one\ntwo\nthree" }], defaultTheme, 14)
@@ -165,7 +165,7 @@ test("narrow widths shrink the model column without overflowing and tiny widths 
 test("multi-line cards span the whole width so every right edge lines up", () => {
   for (const width of [158, 98, 62]) {
     const status = renderCommandCard("/status", [{ level: "info", text: STATUS_TEXT }], lightTheme, width)
-    const cost = renderCommandCard("/cost", [{ level: "info", text: COST_TEXT }], lightTheme, width)
+    const cost = renderCommandCard("/usage", [{ level: "info", text: COST_TEXT }], lightTheme, width)
     for (const row of [...status, ...cost]) expect(visibleWidth(row)).toBe(width)
   }
 })
@@ -460,9 +460,9 @@ test("ASCII glyph profile renders pure ASCII borders and dividers", () => {
       boxBottomLeft: "+",
       boxBottomRight: "+",
     })
-    const rows = renderCommandCard("/cost", [{ level: "info", text: COST_TEXT }], defaultTheme, 130)
+    const rows = renderCommandCard("/usage", [{ level: "info", text: COST_TEXT }], defaultTheme, 130)
     const plain = rows.map(stripAnsi)
-    expect(plain[0]).toStartWith("+- /cost . Session cost by model ")
+    expect(plain[0]).toStartWith("+- /usage . Session cost by model ")
     expect(plain[0]).toEndWith("+")
     expect(plain.at(-1)).toStartWith("+")
     expect(plain.at(-1)).toEndWith("+")

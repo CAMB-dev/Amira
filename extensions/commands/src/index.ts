@@ -1,6 +1,5 @@
 import { type CommandDefinition, defineExtension, type ExtensionAPI } from "@amira/api"
 import { compactCommand, contextCommand, pruneCommand } from "./context-commands.ts"
-import { costCommand } from "./cost-command.ts"
 import { extensionCommand } from "./ext-command.ts"
 import { fastCommand } from "./fast-command.ts"
 import { helpCommand } from "./help-command.ts"
@@ -16,6 +15,7 @@ import { shellCommand } from "./shell-command.ts"
 import { statusCommand } from "./status-command.ts"
 import { thinkingCommand } from "./thinking-command.ts"
 import { toolsCommand } from "./tools-command.ts"
+import { usageCommand } from "./usage-command.ts"
 
 export { extensionCommand } from "./ext-command.ts"
 export {
@@ -62,7 +62,7 @@ export default defineExtension((api: ExtensionAPI) => {
   add(toolsCommand())
   api.registerView(providerView())
   add(providerCommand())
-  add(costCommand())
+  add(usageCommand())
   add(contextCommand())
   add(reloadCommand(extensions.running))
 })

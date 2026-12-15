@@ -269,12 +269,12 @@ test("/status names the plan, the signed-in account and where usage is managed",
   expect((await other.run("/status")).text).not.toContain("ChatGPT plan")
 })
 
-test("/cost shows plan usage as included, with Manage usage, and keeps other prices", async () => {
+test("/usage shows plan usage as included, with Manage usage, and keeps other prices", async () => {
   const { admin } = fakeAdmin([])
   const s = await setup(() => undefined, admin, [PLAN_PROVIDER], {
     replies: [reply("chatgpt", "gpt-plan-1", 0.5), reply("mock", "m", 0.25)],
   })
-  const out = (await s.run("/cost")).text
+  const out = (await s.run("/usage")).text
   expect(out).toMatch(/chatgpt\/gpt-plan-1 .*included in your ChatGPT plan/)
   expect(out).not.toContain("$0.50")
   expect(out).toMatch(/total .*\$0\.25/)
@@ -283,5 +283,5 @@ test("/cost shows plan usage as included, with Manage usage, and keeps other pri
   const only = await setup(() => undefined, admin, [PLAN_PROVIDER], {
     replies: [reply("chatgpt", "gpt-plan-1", 0.5), reply("chatgpt", "gpt-plan-2", 0.5)],
   })
-  expect((await only.run("/cost")).text).toMatch(/total .*included in your ChatGPT plan/)
+  expect((await only.run("/usage")).text).toMatch(/total .*included in your ChatGPT plan/)
 })
