@@ -164,8 +164,10 @@ focused row to its default. Enter asks inline for user or project settings; Ente
 and notifies the extension immediately. Esc discards the draft. Descriptions wrap below the
 focused row, and values differing from defaults are marked.
 
-In `/provider`, the top **+ Add provider** row starts setup; Enter on a provider opens Edit,
-Set key, Test connection and Remove. Esc closes the page. In full-screen form multiselects,
+In `/provider`, arrows move between the provider cards, `/` searches them, and Enter opens
+the selected provider's page; Esc goes back to the cards, then closes. Letters act on the
+selected card or page: `u` use a model, `e` edit, `k` set key, `t` test, `d` remove, `a` add;
+on ChatGPT, `c` Continue with ChatGPT, `s` switch to and `o` sign out the selected account, `m` Manage usage. In full-screen form multiselects,
 typing filters IDs and labels, Backspace edits the filter, Space toggles, Ctrl+A selects all
 filtered options or clears them, and Ctrl+X inverts filtered options, including off-screen matches.
 Selections outside the filter are kept.

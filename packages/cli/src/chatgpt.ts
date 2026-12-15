@@ -29,8 +29,8 @@ export interface ChatgptOptions {
   issuer?: string
   /** For sign-in, refresh and model lists. */
   fetch?: typeof fetch
-  /** Opens a URL in the system browser; tests pass a fake so none opens. */
-  openUrl?: (url: string) => void | Promise<void>
+  /** Opens a URL in the system browser; tests pass a fake so none opens. False: it could not. */
+  openUrl?: (url: string) => unknown
   /** Where requests and model lists go (default CHATGPT_BASE_URL). */
   baseUrl?: string
   platform?: string
@@ -262,8 +262,16 @@ export function fileCapabilityMemory(
   }
 }
 
-/** Opens a URL in the system browser without a shell; failures are ignored (the URL is printed too). */
-export async function openBrowser(url: string, platform = process.platform): Promise<void> {
+/**
+ * Opens a URL in the system browser without a shell; whether an opener started (the URL is
+ * printed too). Linux without a display has no browser to open.
+ */
+export async function openBrowser(
+  url: string,
+  platform = process.platform,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  if (platform !== "win32" && platform !== "darwin" && !env.DISPLAY && !env.WAYLAND_DISPLAY) return false
   const argv =
     platform === "win32"
       ? ["rundll32", "url.dll,FileProtocolHandler", url]
@@ -273,7 +281,10 @@ export async function openBrowser(url: string, platform = process.platform): Pro
   try {
     const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
     proc.unref()
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 const accountInfo = (a: ProviderAccount): ProviderAccount => ({ ...a })
@@ -340,7 +351,13 @@ export function chatgptAdmin(opts: {
       const r = await a.login({
         ...(o.account ? { account: o.account } : {}),
         ...(o.new ? { new: true } : {}),
-        openUrl: opts.chatgpt?.openUrl ?? ((url) => openBrowser(url)),
+        openUrl: async (url) => {
+          let opened = false
+          try {
+            opened = (await (opts.chatgpt?.openUrl ?? openBrowser)(url)) !== false
+          } catch {}
+          o.onBrowser?.(opened)
+        },
         ...(o.onUrl ? { onUrl: o.onUrl } : {}),
         ...(o.signal ? { signal: o.signal } : {}),
       })

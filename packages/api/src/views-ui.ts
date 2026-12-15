@@ -35,6 +35,24 @@ export interface UiTreeItem {
 }
 
 /**
+ * Experimental status card in a cards widget: a bordered box with a title, an optional aside at
+ * the right end of its top border, and body rows. Keys are stable and unique within the widget.
+ */
+export interface UiCard {
+  key: string
+  title: ViewSegment[] | string
+  /** Short text at the right end of the top border, e.g. "active". */
+  aside?: ViewSegment[]
+  /** Body rows, each cut to the card's width. Every card is as tall as the tallest one. */
+  lines: ViewSegment[][]
+  /**
+   * Consecutive cards with the same group share a section; a new group starts a new row of
+   * cards under a heading with its name (no heading when empty).
+   */
+  group?: string
+}
+
+/**
  * Experimental, frontend-independent view content. All displayed strings are sanitized like
  * ViewLine; segments describe meaning, never colors or escape sequences. IDs must be stable
  * and unique across the view, including inactive tab bodies. Only nonempty visible widgets
@@ -63,6 +81,15 @@ export type UiNode =
       /** Expands untouched and newly added rows. Explicit expanded state and user toggles win. */
       expanded?: "all"
     }
+  /**
+   * A wall of selectable cards, as many columns as fit (minWidth cells each, default 30 and
+   * never below 12; at most maxColumns, default 4), one column when narrow. The id makes it
+   * focusable and keys its state: selected[id] is the selected card's key, scroll[id] its
+   * scroll. Arrows (Up/Down keep the column), Home/End and clicks move the selection and emit
+   * select; Enter or a double click emits activate. The selected card stays in view, also on
+   * resize; PageUp/PageDown and the wheel scroll and move the selection to a card in view.
+   */
+  | { type: "cards"; id: string; items: UiCard[]; minWidth?: number; maxColumns?: number }
   | {
       type: "tabs"
       id: string

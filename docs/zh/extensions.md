@@ -613,13 +613,15 @@ const review: ViewDefinition<{ messages: string[] }> = {
 api.registerView(review)
 ```
 
-`UiNode` 使用 `type` 区分组件：`column` 和 `row` 接收 `children: { node, size?, min? }[]`、`gap?` 和 `divider?`；`box` 接收 `child`、`title?: ViewLine | string`、`aside?`、`border?: "round" | "none"` 和 `tone?: "normal" | "accent" | "focus"`；`text` 接收 `lines: ViewLine[]`、可选 `id` 和默认关闭的 `follow`；`tree` 接收 `id` 和 `items: UiTreeItem[]`；`tabs` 接收 `id`、`tabs: { key, label, body }[]` 和 `style?: "brackets" | "divided"`（默认 `"brackets"`），只布局当前标签页。
+`UiNode` 使用 `type` 区分组件：`column` 和 `row` 接收 `children: { node, size?, min? }[]`、`gap?` 和 `divider?`；`box` 接收 `child`、`title?: ViewLine | string`、`aside?`、`border?: "round" | "none"` 和 `tone?: "normal" | "accent" | "focus"`；`text` 接收 `lines: ViewLine[]`、可选 `id` 和默认关闭的 `follow`；`tree` 接收 `id` 和 `items: UiTreeItem[]`；`cards` 接收 `id`、`items: UiCard[]`、可选的 `minWidth`（每张卡片的格数，默认 30，最小 12）和 `maxColumns`（默认 4）；`tabs` 接收 `id`、`tabs: { key, label, body }[]` 和 `style?: "brackets" | "divided"`（默认 `"brackets"`），只布局当前标签页。
 
 `table` 接收可选 `id`、`columns: { key, label, size?, align?: "left" | "right" }[]` 和 `rows: { key, cells: Record<string, string | ViewSegment[]> }[]`；`bar` 接收语义片段数组 `left` 和可选的 `right`；`progress` 接收范围为 0 到 1 的 `value`（超出时截取到边界），以及可选的进度条最大 `width` 和 `label`；`rule` 接收可选 `label`；`input` 接收 `id`、`placeholder?`、`hint?` 和 `activate?: string`（例如 `"i"` 或 `"/"`），应配合可见标签（例如框标题）使用；`spacer` 的可选 `size` 指定主轴默认空白格数。
 
 内容只描述文本和 `ViewSegment` 的语义，不使用颜色值或原始转义序列。所有显示字符串（包括标题、标签、表格单元格、提示和输入值）都使用与原有视图行相同的清理规则。超长单行以省略号截断，普通文本行保留原有换行行为；主题、裁剪、输入和终端均由宿主管理。
 
 `Size` 为 `number | \`${number}%\` | "fill"`：分别表示固定终端格数、扣除间距及分隔线后主轴空间的百分比，以及均分剩余空间。省略尺寸时使用 fill，但 spacer 显式提供的 size 会成为默认值。每条分隔线在 `gap` 之外另占一格。先保留可满足的 `min`，再按比例缩小超出部分；只有最小尺寸之和也无法容纳时才缩小最小尺寸，并按声明顺序分配取整余量。矩形尺寸不会变成负数；不足八列或三行时隐藏框边。表头和单元格共用列宽分配，列间隔为一格。可根据 `ctx.width` 为窄终端选择不同的组合。
+
+`UiCard` 包含稳定的 `key`、`title`（`ViewSegment[]` 或字符串）、可选的 `aside: ViewSegment[]`（显示在上边框右侧）、`lines: ViewSegment[][]`（每项一行，超出卡片宽度时截断）和可选的 `group`。卡片墙按每张至少 `minWidth` 格排出尽可能多的列，最多 `maxColumns` 列，窄时为一列；所有卡片与行数最多的卡片同高，再加上边框。相邻项的 `group` 变化时另起一行并显示分组标题，因此请按分组排序传入。必填的 `id` 使卡片墙可获得焦点（Tab、点击），并作为状态键：`selected[id]` 保存选中卡片的键（缺失或已不存在时为第一张），`scroll[id]` 保存滚动位置。方向键在卡片间移动（上下保持所在列），Home/End 跳到第一张/最后一张；每次移动或点击都会发出携带卡片键的 `select` 事件，Enter 或双击发出 `activate`。选中卡片的标题前有指示符，获得焦点时使用粗边框（ASCII 主题使用其自身字形）。卡片墙会滚动以保持选中卡片可见，调整终端尺寸后也是如此；PageUp/PageDown 和滚轮滚动卡片墙，并把选中项移到可见的卡片上。
 
 `UiTreeItem` 包含稳定的 `key`、语义片段 `row`，以及可选的 `aside`、`detail: ViewLine[] | UiNode`、`children`、`rail` 和 `expandable`。详情仅在展开时显示，位于该行下方、子项之前。组件详情位于树的连接线和缩进内，宽度为缩进后的剩余空间，高度由内容决定：文本换行，表格包含表头和所有行，box 加上边框，row 取最高子项，column 累加子项高度、间距和分隔线。column 子项的数值尺寸和最小高度仍生效；由于没有固定的垂直空间预算，省略尺寸、fill 和百分比高度均使用内容高度；row 的宽度仍按普通 Size 规则分配。详情支持 box（含 title、aside、border、tone）、row、column、text、progress、bar、rule、table 及空白 spacer，均为只读展示：忽略 ID 和 follow，不接管焦点或滚轮，也不渲染嵌套的 tree、tabs、input。焦点仍在树上，select/activate 事件仍携带树项键；可用工作者树项的 detail 显示卡片。`expandable: true` 可在子项尚未加载时显示展开标记，扩展通过 toggle 事件加载数据；树默认折叠；在树节点上设置 `expanded: "all"` 可默认展开，包括后来新增的行，但显式初始状态、setState 和用户切换优先，因此用户折叠的行在重绘及页面恢复后仍保持折叠。
 
@@ -633,7 +635,7 @@ api.registerView(review)
 
 设置 `activate` 的输入框不会自动接管键盘输入：按激活键后才进入输入框。占位文本包含激活提示；也可通过显式 `view.focus(id)` 或在 `needsTab: true` 时用 Tab 切换进入。Esc 先退出已激活的输入框，再弹出页面或关闭视图。省略 `activate` 时保留自动聚焦输入框的行为。
 
-`UiContext` 在 `ViewRenderOptions` 基础上增加宿主持有的 `state: UiState` 和 height；height 为扣除等待提示、宿主按键栏及子页面标题后正文可用的行数，不会为负，并随终端尺寸变化更新。所有映射以稳定、整个视图内唯一的组件 ID 为键：`selected` 保存树或表格的选中项键，`expanded` 保存树中展开项的键数组，`activeTabs` 保存标签页键，`scroll` 保存 `{ top, following }`，`inputValues` 保存输入字符串；可选的 `focused` 保存焦点组件 ID。重绘、同类型视图的数据替换和非活动标签页均保留状态，直到视图关闭。选中项或标签页消失时选择第一个可见项或标签页；焦点无效时选择第一个无需输入激活的可见组件。请将上下文状态视为只读，并保持 `ui` 无副作用：宿主修复选中项、标签页或焦点后可能在同一帧重建内容，确保详情与控件一致；八次尝试后仍不稳定时安全地显示错误。没有 ID 的文本和表格可用滚轮滚动，但键盘焦点和显式状态管理需要稳定的 ID。
+`UiContext` 在 `ViewRenderOptions` 基础上增加宿主持有的 `state: UiState` 和 height；height 为扣除等待提示、宿主按键栏及子页面标题后正文可用的行数，不会为负，并随终端尺寸变化更新。所有映射以稳定、整个视图内唯一的组件 ID 为键：`selected` 保存树或表格的选中项键以及卡片键，`expanded` 保存树中展开项的键数组，`activeTabs` 保存标签页键，`scroll` 保存 `{ top, following }`，`inputValues` 保存输入字符串；可选的 `focused` 保存焦点组件 ID。重绘、同类型视图的数据替换和非活动标签页均保留状态，直到视图关闭。选中项或标签页消失时选择第一个可见项或标签页；焦点无效时选择第一个无需输入激活的可见组件。请将上下文状态视为只读，并保持 `ui` 无副作用：宿主修复选中项、标签页或焦点后可能在同一帧重建内容，确保详情与控件一致；八次尝试后仍不稳定时安全地显示错误。没有 ID 的文本和表格可用滚轮滚动，但键盘焦点和显式状态管理需要稳定的 ID。
 
 `onEvent(event, data, view)` 接收以 `type` 区分的事件：带 `{ id, key }` 的 select/activate、带 `{ id, key, expanded }` 的 toggle、带 `{ id, key }` 的 tab、带 `{ id, value }` 的 submit，以及已声明按键的 `{ key, focused? }`。在 `keys` 中声明快捷键（例如 `keys: [{ key: "x", label: "停止" }]`）；声明式视图通过 `onEvent` 接收它们，不调用旧的 `run` 回调。未声明的按键不产生事件。宿主先更新状态，再调用处理函数，因此 `view.setState(patch)` 可以覆盖默认结果。补丁为浅层替换：提供的顶层映射会替换整个映射，而不是合并其中条目；需要保留其他条目时使用 `{ ...ctx.state.selected, [id]: key }`。`view.focus(id)` 聚焦可见组件。原有 close、requestRender、print、prompt 和 confirm 方法仍可使用。提交输入不会自动清空内容。
 

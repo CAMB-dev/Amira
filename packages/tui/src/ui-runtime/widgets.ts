@@ -15,6 +15,7 @@ import { terminalText } from "../diff-view.ts"
 import { glyphs, viewEllipsis } from "../glyphs.ts"
 import { markAnimated } from "../view-animation.ts"
 import { type SegmentRenderContext, segmentText, viewTitle } from "../view-lines.ts"
+import { type CardLayout, cardSpan, layoutCards, wallLine } from "./cards.ts"
 import { detailContent } from "./detail.ts"
 import { allocate, cells, fit, type Rect, sides } from "./layout.ts"
 import { expandable, TreeIndex, treeIndent } from "./tree.ts"
@@ -27,6 +28,7 @@ export interface Plan {
   viewport: number
   lines?: string[]
   tree?: TreeIndex
+  cards?: CardLayout
   columns?: number[]
   border?: boolean
   scroll?: { top: number; following: boolean }
@@ -50,7 +52,7 @@ export interface WidgetHost {
 
 export const widgetId = (node: UiNode): string | undefined => ("id" in node ? node.id : undefined)
 export const scrollable = (node: UiNode): boolean =>
-  node.type === "text" || node.type === "tree" || node.type === "table"
+  node.type === "text" || node.type === "tree" || node.type === "table" || node.type === "cards"
 
 /** Reconcile and lay out once. Only active tab bodies and nonempty rectangles are visited. */
 export function prepare(
@@ -151,6 +153,32 @@ export function prepare(
       plan.viewport = Math.max(0, rect.height - 1)
       if (id !== undefined && !node.rows.some((r) => r.key === host.state.selected[id]))
         reconcile(host.state.selected, id, node.rows[0]?.key, host)
+      break
+    }
+    case "cards": {
+      plan.cards = layoutCards(node, rect.width)
+      plan.total = plan.cards.lines.length
+      const selected = host.state.selected[node.id]
+      let index = node.items.findIndex((i) => i.key === selected)
+      if (index < 0) {
+        index = 0
+        reconcile(host.state.selected, node.id, node.items[0]?.key, host)
+      }
+      // The selected card stays in view: a wall opened on a card further down starts scrolled
+      // to it, and a resize scrolls back to it (scrolling itself moves the selection instead).
+      const span = cardSpan(plan.cards, index)
+      if (span) {
+        const scroll = host.state.scroll[node.id]
+        const top = scroll ? cells(scroll.top) : 0
+        const view = Math.max(1, rect.height)
+        let next = top
+        if (span.bottom >= top + view) next = Math.max(0, Math.min(span.top, span.bottom - view + 1))
+        if (span.top < next) next = span.top
+        if (!scroll || next !== top) {
+          host.state.scroll[node.id] = { top: next, following: false }
+          if (scroll) host.changed()
+        }
+      }
       break
     }
     case "text":
@@ -377,6 +405,12 @@ export function paint(plan: Plan, host: WidgetHost, from = 0, height = plan.rect
         }
       }
       if (!out.length && focused) out.push(marker)
+      break
+    }
+    case "cards": {
+      const paintCtx = { theme, segments: host.segments, focused: host.focused && focused }
+      for (let i = top + from; i < plan.cards!.lines.length && out.length < h; i++)
+        out.push(wallLine(node, plan.cards!, i, w, state.selected[node.id], paintCtx))
       break
     }
     case "tabs": {

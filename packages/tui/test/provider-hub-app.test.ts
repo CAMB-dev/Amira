@@ -3,7 +3,7 @@ import type { ProviderAdmin, SessionControl } from "@amira/api"
 import commandsExtension from "../../../extensions/commands/src/index.ts"
 import { setup, waitFor } from "./app-harness.ts"
 
-test("fullscreen /provider hub clicks select providers, switch to Add Studio, open forms and return cleanly", async () => {
+test("fullscreen /provider: the card wall drills into pages, opens forms and returns to the page they came from", async () => {
   const savedIds: string[] = []
   const providers = [
     { id: "deepseek", dialect: "openai-chat", baseUrl: "https://api.deepseek.com", hasKey: true },
@@ -98,43 +98,53 @@ test("fullscreen /provider hub clicks select providers, switch to Add Studio, op
   }
   try {
     app.terminal.send("/provider\r")
-    await waitFor(() => app.live().includes("deepseek-chat"), "provider hub opened on deepseek", 1000)
+    await waitFor(() => app.live().includes("+ Add provider"), "provider wall opened", 1000)
+    // The wall opens on the provider in use, with each card's status and next step.
+    expect(app.live()).toContain("› deepseek")
+    expect(app.live()).toContain("key missing")
+    expect(app.live()).toContain("k set key")
 
-    // 1. Clicking another provider in the left list selects it IN-PLACE (does NOT exit!).
-    clickText("○ anthropic")
-    await waitFor(() => app.live().includes("claude-sonnet-4-5"), "anthropic selected in-place", 1000)
-    expect(app.live()).toContain("[Edit]")
-
-    // 2. Clicking [+ Add provider] switches right pane IN-PLACE to Add Provider Studio!
-    clickText("[+ Add provider]")
-    await waitFor(() => app.live().includes("Popular vendors"), "add studio opened in-place", 1000)
-    expect(app.live()).toContain("[OpenAI-Compat]")
-
-    // 3. Clicking [OpenAI-Compat] opens the real Add Provider Form Card (does NOT exit to chat!).
-    clickText("[OpenAI-Compat]")
-    await waitFor(() => app.live().includes("Base URL *"), "add form card opened from hub button", 1000)
-    expect(app.live()).toContain("[ auth.json ] [ Environment variable ] [ No key ]")
-
-    // 4. Cancelling the form returns seamlessly to the Unified Provider Hub!
-    clickText("[ Cancel ]")
-    await waitFor(() => app.live().includes("Popular vendors"), "returned to provider hub after cancel", 1000)
-
-    // 5. Selecting deepseek and clicking [Edit] opens Edit Provider Form Card!
-    clickText("● deepseek")
-    await waitFor(() => app.live().includes("[Edit]"), "deepseek re-selected", 1000)
+    // 1. Enter drills into the provider's page; Esc goes back to the wall.
+    app.terminal.send("\r")
+    await waitFor(() => app.live().includes("[Remove]"), "deepseek page opened", 1000)
+    expect(app.live()).toContain("Providers / deepseek")
     expect(app.live()).toContain("auth.json (…wxyz)")
-    clickText("[Edit]")
-    await waitFor(() => app.live().includes("Edit provider · deepseek"), "edit form opened from hub", 1000)
-    clickText("[ Cancel ]")
-    await waitFor(() => app.live().includes("auth.json (…wxyz)"), "returned to hub after edit cancel", 1000)
+    app.terminal.send("\x1b")
+    await waitFor(() => app.live().includes("+ Add provider"), "back on the wall", 1000)
 
-    // 6. Clicking [Close] exits the hub cleanly back to chat.
+    // 2. A double click opens a card; e opens the edit form, Cancel comes back to the page.
+    clickText("anthropic")
+    clickText("anthropic")
+    await waitFor(() => app.live().includes("Providers / anthropic"), "anthropic page opened", 1000)
+    expect(app.live()).toContain("No key: set ANTHROPIC_API_KEY in your shell")
+    app.terminal.send("e")
+    await waitFor(() => app.live().includes("Edit provider · anthropic"), "edit form opened", 1000)
+    clickText("[ Cancel ]")
+    await waitFor(() => app.live().includes("Providers / anthropic"), "back on the page after cancel", 1000)
+    // Focus is back on the button that was used.
+    expect(app.live()).toContain("› [Edit]")
+
+    // 3. a opens the Add page; a protocol opens the add form, Cancel returns to the Add page.
+    app.terminal.send("a")
+    await waitFor(() => app.live().includes("Custom / local protocols"), "add page opened", 1000)
+    clickText("[OpenAI-Compat]")
+    await waitFor(() => app.live().includes("Base URL *"), "add form opened from the hub", 1000)
+    expect(app.live()).toContain("[ auth.json ] [ Environment variable ] [ No key ]")
+    clickText("[ Cancel ]")
+    await waitFor(() => app.live().includes("Custom / local protocols"), "back on the add page", 1000)
+
+    // 4. Esc walks back to the wall; d on the provider in use fails, and the reopened page says why.
+    app.terminal.send("\x1b")
+    await waitFor(() => app.live().includes("+ Add provider"), "wall again", 1000)
+    app.terminal.send("\x1b[H")
+    await waitFor(() => app.live().includes("› deepseek"), "deepseek selected", 1000)
+    app.terminal.send("d")
+    await waitFor(() => app.live().includes("Providers / deepseek"), "deepseek page after the error", 1000)
+    expect(app.live()).toContain('provider "deepseek" is in use')
+
+    // 5. The Close button closes the hub.
     clickText("[Close]")
-    await waitFor(
-      () => !app.live().includes("Popular vendors") && !app.live().includes("[Use model]"),
-      "hub closed",
-      1000,
-    )
+    await waitFor(() => !app.live().includes("Providers / deepseek"), "hub closed", 1000)
     expect(savedIds).toEqual([])
   } finally {
     app.terminal.send("\x03")

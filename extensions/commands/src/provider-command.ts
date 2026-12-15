@@ -14,12 +14,15 @@ import {
 import { canSignIn, chatgptSummary, isPlanProvider, manageChatgpt } from "./chatgpt-command.ts"
 import { table } from "./format.ts"
 import { pickModel } from "./model-command.ts"
+import { BTN, CARDS_ID, CHATGPT as CHATGPT_BUTTONS } from "./provider-pages.ts"
+import type { Status } from "./provider-summary.ts"
 import { ProviderConnectionTests } from "./provider-tests.ts"
 import {
   ADD_PROVIDER_KEY,
   CHATGPT_KEY,
   type ProviderHubAction,
   type ProviderHubData,
+  type ProviderPage,
 } from "./provider-view.ts"
 import { pickThinking } from "./thinking-command.ts"
 
@@ -81,16 +84,20 @@ export function providerCommand(): CommandDefinition {
       if (rest.length || !Object.hasOwn(SUBCOMMANDS, sub)) throw new Error(USAGE)
       if (sub === "chatgpt") {
         if (id) throw new Error(USAGE)
+        if (ctx.frontend === "tui" && ctx.openView && canSignIn(ctx.session.providerAdmin)) {
+          await manageWithHub(ctx, tests, CHATGPT_KEY, { page: "chatgpt" })
+          return
+        }
         return manageChatgpt(ctx, admin(ctx), () => useProviderModel(ctx, CHATGPT_PROVIDER, admin(ctx)))
       }
       const tracked = () => tests.wrap(ctx.session.info().id, admin(ctx))
       if (sub === "add") {
         if (!id && ctx.frontend === "tui" && ctx.openView) {
-          await manageWithHub(ctx, tests, ADD_PROVIDER_KEY)
+          await manageWithHub(ctx, tests, ADD_PROVIDER_KEY, { page: "add" })
           return
         }
         const saved = await add(ctx, id, tracked())
-        if (saved && ctx.frontend === "tui") await manage(ctx, tests, saved)
+        if (saved && ctx.frontend === "tui") await manage(ctx, tests, saved, true)
         return
       }
       if (ctx.session.providers().length === 0) throw new Error(NONE)
@@ -99,10 +106,13 @@ export function providerCommand(): CommandDefinition {
         throw new Error(`no provider "${id}"; providers: ${ids(ctx)}`)
       if (sub === "edit") {
         const saved = await edit(ctx, id, tracked())
-        if (saved && ctx.frontend === "tui") await manage(ctx, tests, saved)
+        if (saved && ctx.frontend === "tui") await manage(ctx, tests, saved, true)
         return
       }
-      if (sub === "remove") return remove(ctx, id, tracked())
+      if (sub === "remove") {
+        await remove(ctx, id, tracked())
+        return
+      }
       return setKey(ctx, id, tracked())
     },
   }
@@ -137,9 +147,15 @@ async function manage(
   ctx: CommandContext,
   tests: ProviderConnectionTests,
   highlight?: string,
+  openPage = false,
 ): Promise<void> {
   if (ctx.openView) {
-    await manageWithHub(ctx, tests, highlight)
+    await manageWithHub(
+      ctx,
+      tests,
+      highlight,
+      openPage && highlight ? { page: "provider", id: highlight } : undefined,
+    )
     return
   }
   const sessionId = ctx.session.info().id
@@ -205,56 +221,81 @@ async function manage(
     return
   }
   if (action === "Set key") return setKey(ctx, id, a)
-  if (action === "Remove") return remove(ctx, id, a)
+  if (action === "Remove") {
+    await remove(ctx, id, a)
+    return
+  }
   if (action === "Test connection") return testConnection(ctx, id, a)
 }
 
-/** Interactive split-pane GUI provider hub; loops cleanly back after add/edit/key/test/remove. */
+/** The page a card opens. */
+const pageOf = (key: string): ProviderPage =>
+  key === ADD_PROVIDER_KEY
+    ? { page: "add" }
+    : key === CHATGPT_KEY
+      ? { page: "chatgpt" }
+      : { page: "provider", id: key }
+
+/**
+ * The provider hub: a wall of status cards with a page per provider. Actions that need a
+ * form or dialog close it; it opens again afterwards on the page they came from.
+ */
 async function manageWithHub(
   ctx: CommandContext,
   tests: ProviderConnectionTests,
   initialHighlight?: string,
+  initialPage?: ProviderPage,
 ): Promise<void> {
-  let highlight = initialHighlight
+  // Like /model: open on the provider in use.
+  const current = ctx.session.info().model.provider
+  let highlight =
+    initialHighlight ??
+    (current === CHATGPT_PROVIDER && canSignIn(ctx.session.providerAdmin)
+      ? CHATGPT_KEY
+      : current || undefined)
+  let open = initialPage
+  // The button that was used, focused again on the reopened page, and what went wrong.
+  let focus: string | undefined
+  let message: Status | undefined
+  const failed = (error: unknown) => {
+    const text = error instanceof Error ? error.message : String(error)
+    ctx.print(text, "error")
+    message = { text, tone: "error" }
+  }
   while (!ctx.signal.aborted) {
     const sessionId = ctx.session.info().id
     const a = tests.wrap(sessionId, admin(ctx))
+    const shown = { focus, message }
+    focus = undefined
+    message = undefined
     const action = await openProviderHub(ctx, {
       sessionId,
-      highlight,
+      ...(highlight ? { highlight } : {}),
+      ...(open ? { open } : {}),
+      ...(open && shown.focus ? { focus: shown.focus } : {}),
+      ...(shown.message ? { message: shown.message } : {}),
       session: ctx.session,
       admin: a,
       tests,
       onAction: () => {},
     })
     if (!action || action.kind === "close" || ctx.signal.aborted) return
-    if (action.kind === "chatgpt") {
-      highlight = CHATGPT_KEY
-      try {
-        let switched = false
-        await manageChatgpt(ctx, a, async () => {
-          switched = await useProviderModel(ctx, CHATGPT_PROVIDER, a)
-          return switched
-        })
-        if (switched) return
-      } catch (error) {
-        if (ctx.signal.aborted) return
-        ctx.print(error instanceof Error ? error.message : String(error), "error")
-      }
-      continue
-    }
     if (action.kind === "add") {
       try {
         const saved = await add(ctx, action.choice, a)
         highlight = saved ?? ADD_PROVIDER_KEY
       } catch (error) {
         if (ctx.signal.aborted) return
-        ctx.print(error instanceof Error ? error.message : String(error), "error")
+        failed(error)
         highlight = ADD_PROVIDER_KEY
       }
+      open = pageOf(highlight)
       continue
     }
-    highlight = action.id
+    const plan = action.id === CHATGPT_PROVIDER && canSignIn(a)
+    highlight = plan ? CHATGPT_KEY : action.id
+    open = pageOf(highlight)
+    focus = plan ? (action.kind === "test" ? CHATGPT_BUTTONS.test : CHATGPT_BUTTONS.use) : BTN[action.kind]
     try {
       if (action.kind === "use") {
         const switched = await useProviderModel(ctx, action.id, a)
@@ -267,12 +308,14 @@ async function manageWithHub(
       } else if (action.kind === "test") {
         await testConnection(ctx, action.id, a)
       } else if (action.kind === "remove") {
-        await remove(ctx, action.id, a)
-        highlight = undefined
+        if (await remove(ctx, action.id, a)) {
+          highlight = undefined
+          open = undefined
+        }
       }
     } catch (error) {
       if (ctx.signal.aborted) return
-      ctx.print(error instanceof Error ? error.message : String(error), "error")
+      failed(error)
     }
   }
 }
@@ -297,8 +340,8 @@ function openProviderHub(ctx: CommandContext, data: ProviderHubData): Promise<Pr
         kind: "providers",
         data: { ...data, onAction: done },
         state: {
-          focused: "providers.list",
-          ...(data.highlight ? { selected: { "providers.list": data.highlight } } : {}),
+          focused: CARDS_ID,
+          ...(data.highlight ? { selected: { [CARDS_ID]: data.highlight } } : {}),
         },
       })
       if (opened) return
@@ -346,9 +389,10 @@ async function testConnection(ctx: CommandContext, id: string, a: ProviderAdmin)
   if (!model) return
   const cost = a.describeModels(draft, [model])[0]?.cost
   const free = cost !== undefined && cost.input === 0 && cost.output === 0
+  const plan = ctx.session.providers().some((p) => p.id === id && isPlanProvider(p))
   const ok = await ctx.ui.confirm(
     `Test ${id}/${model}?`,
-    `Sends one tiny request to this model.${free ? "" : " The provider may charge for it."}`,
+    `Sends one tiny request to this model.${plan ? " It counts toward your ChatGPT plan's usage." : free ? "" : " The provider may charge for it."}`,
     { signal: ctx.signal },
   )
   if (!ok) return
@@ -402,7 +446,8 @@ async function edit(ctx: CommandContext, id: string, a: ProviderAdmin) {
   return id
 }
 
-async function remove(ctx: CommandContext, id: string, a: ProviderAdmin) {
+/** Whether the provider was removed. */
+async function remove(ctx: CommandContext, id: string, a: ProviderAdmin): Promise<boolean> {
   if (ctx.session.info().model.provider === id) {
     throw new Error(`provider "${id}" is in use; switch to another model with /model first`)
   }
@@ -412,7 +457,7 @@ async function remove(ctx: CommandContext, id: string, a: ProviderAdmin) {
   })
   if (!ok) {
     ctx.print("Kept it.")
-    return
+    return false
   }
   const stored = a.storedKeyHint(id)
   let removeKey = false
@@ -424,11 +469,12 @@ async function remove(ctx: CommandContext, id: string, a: ProviderAdmin) {
     ctx.signal.throwIfAborted()
     if (ans === undefined) {
       ctx.print("Kept it.")
-      return
+      return false
     }
     removeKey = ans
   }
   ctx.print(await a.remove(id, { removeKey }))
+  return true
 }
 
 async function setKey(ctx: CommandContext, id: string, a: ProviderAdmin) {
