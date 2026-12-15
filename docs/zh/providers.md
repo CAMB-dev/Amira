@@ -124,13 +124,15 @@ amira provider login chatgpt
 可以登录多个账号，同一时间只有一个账号处于活动状态：
 
 ```sh
+amira provider login chatgpt --new
+amira provider login chatgpt b@example.com
 amira provider accounts chatgpt
 amira provider accounts chatgpt --use b@example.com
 amira provider logout chatgpt
 amira provider logout chatgpt --all
 ```
 
-`accounts` 列出账号并标记活动账号；`--use` 切换到另一个账号。`logout` 退出活动账号，`--all` 退出所有账号。
+不带名称的 `login`：活动账号已退出时重新登录它，否则重新登录唯一一个已退出的账号；没有已退出的账号时添加新账号。`--new` 总是添加新账号，指定名称（邮箱或 id）则重新登录该账号。同一账号可以为多个工作区分别添加，每个都单独列出并带有 id。`accounts` 列出账号并标记活动账号；`--use` 切换到另一个账号。`logout` 退出活动账号，`--all` 退出所有账号。
 
 `/provider` 的 ChatGPT 页面提供同样的操作。退出登录会在 OpenAI 撤销该登录并删除令牌；账号仍保留在列表中，方便重新登录。
 
@@ -139,8 +141,8 @@ amira provider logout chatgpt --all
 限制：
 
 - Sign in with ChatGPT 是 OpenAI 的预览功能，套餐 provider 只支持 Responses API 的一部分。Amira 会去掉套餐不接受的内容：托管工具（如网页搜索）、`/fast`、服务端压缩和强制工具选择。Amira 自己的工具照常可用。
-- 如果套餐拒绝某个请求功能（例如推理设置），Amira 会去掉该功能重试一次，并为该模型记住这一点。
-- 如果设置中有名为 `chatgpt` 的 provider，它会取代登录产生的 provider；如需同时使用，请将其改名。
+- 如果套餐拒绝某个请求功能（例如推理设置），Amira 会去掉该功能重试一次，并为该模型和账号记住一周。
+- `chatgpt` 这个 id 为套餐保留，新 provider 不能使用。设置中已有的同名 provider 会取代登录产生的 provider；如需同时使用，请将其改名。
 
 ## 模型信息与上下文窗口
 
