@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import {
   type AgentStatusState,
   type AssistantMessage,
+  type CommandDefinition,
   defineTool,
   emptyUsage,
   type Message,
@@ -32,8 +33,23 @@ import {
   surfaceTheme,
 } from "../../../packages/tui-kit/src/index.ts"
 import { VirtualScreen } from "../../../packages/tui-kit/test/screen.ts"
-import { agentsCommand } from "../src/index.ts"
 import { subagentView } from "../src/subagent-view.ts"
+
+/**
+ * A stand-in for the removed /agents view: `/agents view` opens the latest running sub-agent
+ * (else the latest), `/agents view <n>` the n-th, so these tests reach the viewer by command.
+ */
+const viewCommand: CommandDefinition = {
+  name: "agents",
+  description: "open the sub-agent viewer (test)",
+  run(args, ctx) {
+    const list = ctx.session.subagents()
+    const n = /^view\s+(\d+)$/.exec(args)?.[1]
+    const target = n ? list[Number(n) - 1] : (list.findLast((s) => s.status === "running") ?? list.at(-1))
+    if (!target) throw new Error("no sub-agent")
+    ctx.openView?.({ kind: "subagent", data: { sessionId: target.id } })
+  },
+}
 
 // Exact viewer oracles follow the shared two-cell grid and semantic status badges.
 
@@ -46,7 +62,7 @@ async function waitFor(check: () => boolean, what: string, timeoutMs = 3000) {
 }
 
 /**
- * The interactive UI on a fake terminal with an agent tree and /agents. The `delegate` tool
+ * The interactive UI on a fake terminal with an agent tree and a /agents view stand-in. The `delegate` tool
  * starts one sub-agent per role in `roles`, one after the other; `wait` blocks until
  * `release()` is called.
  */
@@ -57,7 +73,7 @@ async function setup(steps: MockStep[], o: { cols?: number; rows?: number } = {}
   await host.load(statusExtension, "builtin:status")
   await host.load(terminalStatusExtension, "builtin:terminal-status")
   await host.load((api) => {
-    api.registerCommand(agentsCommand())
+    api.registerCommand(viewCommand)
     api.registerView(subagentView(api))
   }, "builtin:agent")
   const ai = createAi({
@@ -1376,7 +1392,7 @@ test("a main-session dialog shows as a banner in the viewer, rings once, and is 
   await s.exited
 })
 
-test("/agents picks a sub-agent and opens its live view; p adds its transcript and prints it on exit", async () => {
+test("the live view of a sub-agent: p adds its transcript and prints it on exit", async () => {
   const s = await setup(
     [
       { toolCalls: [{ name: "delegate", args: { roles: ["explorer"] } }] },
@@ -1388,13 +1404,8 @@ test("/agents picks a sub-agent and opens its live view; p adds its transcript a
   )
   s.terminal.send("go\r")
   await s.idle()
-  s.terminal.send("/agents\r")
-  await waitFor(() => s.view().includes("╭─ Sub-agents"), "the picker")
-  // The digit in front is the option's own number, shown once.
-  expect(s.view()).not.toContain("Open the live view")
-  // The padded frame cuts the 60-column row after the session id.
-  expect(s.view()).toMatch(/│ › 1 {2}✓ done {4}Check explorer · explorer · s_\w+ ·/)
-  s.terminal.send("1")
+  // The tasks hub opens it with Enter; the stand-in command does the same.
+  s.terminal.send("/agents view 1\r")
   await waitFor(() => s.view().includes("task: task for the explorer"), "the viewer drawn")
   // p closes the viewer and appends a snapshot; normal-screen printout waits for quit.
   s.terminal.send("p")

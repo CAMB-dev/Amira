@@ -6,12 +6,15 @@ import {
   type SessionControl,
   type SubagentInfo,
   subagentTranscriptText,
+  type TasksHubOptions,
+  type TasksSource,
 } from "@amira/api"
 import { JobRegistry } from "../../../packages/proc/src/index.ts"
 import { setup, waitFor } from "../../../packages/tui/test/app-harness.ts"
+import { agentTasks } from "../../agent/src/agent-tasks.ts"
 import { subagentView } from "../../agent/src/subagent-view.ts"
-import { registerJobs } from "../src/jobs-ui.ts"
-import { tasksCommand, tasksPanel } from "../src/tasks-ui.ts"
+import { jobTasks, registerJobs } from "../src/jobs-ui.ts"
+import { combineTasks, tasksCommands, tasksPanel, tasksSummaryText } from "../src/tasks-ui.ts"
 
 function agent(id: string, status: SubagentInfo["status"] = "running"): SubagentInfo {
   return {
@@ -193,44 +196,168 @@ test("the word badge never cuts the label short, and the clock does not change t
   expect(at(47, 2000)).toMatch(/^\* Inspect delayed status fixture +2s$/)
 })
 
-test("/tasks lists, opens existing views, and prints output when a view is unavailable", async () => {
-  const f = fixture()
-  const command = tasksCommand(f.registry)
-  await command.run("list", f.ctx)
-  expect(f.output[0]).toContain("working job2 monitor · 0s · Watch build")
-  expect(f.output[0]).not.toContain("finished")
+/** The three commands by name, over the fixture's jobs and its sub-agents. */
+function commands(f: ReturnType<typeof fixture>) {
+  const list = tasksCommands(f.registry, (ctx) => agentTasks(ctx))
+  return Object.fromEntries(list.map((c) => [c.name, c]))
+}
+
+/** A frontend with the hub: records what it was asked to open, and answers `answer`. */
+function withHub(f: ReturnType<typeof fixture>, answer = true) {
+  const opened: { source: TasksSource; options: TasksHubOptions | undefined }[] = []
   const ctx = {
     ...f.ctx,
-    openView: (view: unknown) => {
-      f.opened.push(view)
-      return true
+    frontend: "tui",
+    openTasks: async (source: TasksSource, options?: TasksHubOptions) => {
+      opened.push({ source, options })
+      return answer
     },
-  }
-  await command.run("view job2", ctx)
-  await command.run("child", ctx)
-  expect(f.opened).toEqual([
-    { kind: "background-job", data: { id: "job2" } },
-    { kind: "subagent", data: { sessionId: "child" } },
-  ])
-  await command.run("view job1", { ...ctx, openView: () => false })
-  expect(f.output.at(-1)).toContain("first\nready")
-  await command.run("view child", f.ctx)
-  expect(f.output.at(-1)).toContain("  Working\n  Tests pass")
-})
+  } as unknown as CommandContext
+  return { ctx, opened }
+}
 
-test("/tasks uses the public subagentTranscriptText renderer when no view opens", async () => {
+test("/tasks opens the hub on All; the hidden /agents and /jobs open it on their tabs", async () => {
   const f = fixture()
-  const agents = f.session.subagents()
-  const child = agents[0]!
-  child.durationMs = 2000
-  const expected = subagentTranscriptText(child, f.messages, agents)
-  for (const openView of [undefined, () => false]) {
-    await tasksCommand(f.registry).run("view child", { ...f.ctx, openView })
-    expect(f.output.at(-1)).toBe(expected)
-  }
+  const all = commands(f)
+  expect(Object.keys(all)).toEqual(["tasks", "agents", "jobs"])
+  expect(all.tasks!.hidden).toBeUndefined()
+  expect(all.agents!.hidden).toBe(true)
+  expect(all.jobs!.hidden).toBe(true)
+  for (const c of Object.values(all)) expect(c.args).toBeUndefined()
+  const { ctx, opened } = withHub(f)
+  await all.tasks!.run("", ctx)
+  await all.agents!.run("", ctx)
+  await all.jobs!.run("", ctx)
+  expect(opened.map((o) => o.options?.tab)).toEqual(["all", "agents", "jobs"])
+  expect(f.output).toEqual([])
+  // One source for everything: sub-agents first, then jobs and monitors.
+  const ids = opened[0]!.source.entries().map((e) => `${e.tab}:${e.id}`)
+  expect(ids).toEqual([
+    "agents:child",
+    "agents:finished",
+    "agents:idle",
+    "agents:paused",
+    "jobs:job1",
+    "jobs:job2",
+  ])
 })
 
-test("/tasks fallback keeps tool-only transcripts, results and fork boundaries", async () => {
+test("arguments are ignored with a one-line hint that the hub is interactive", async () => {
+  const f = fixture()
+  const all = commands(f)
+  const { ctx, opened } = withHub(f)
+  await all.tasks!.run("stop all", ctx)
+  await all.agents!.run("view 2", ctx)
+  await all.jobs!.run("stop job1", ctx)
+  expect(f.output).toEqual([
+    "/tasks takes no arguments: the tasks hub is interactive, its keys open, print, stop and review.",
+    "/agents takes no arguments: the tasks hub is interactive, its keys open, print, stop and review.",
+    "/jobs takes no arguments: the tasks hub is interactive, its keys open, print, stop and review.",
+  ])
+  expect(opened.map((o) => o.options?.tab)).toEqual(["all", "agents", "jobs"])
+  // Nothing was stopped by the arguments.
+  expect(f.stopped).toEqual([])
+  expect(f.registry.running()).toHaveLength(2)
+})
+
+test("without the hub (print mode, RPC) the commands print a read-only summary by tab", async () => {
+  const f = fixture()
+  const all = commands(f)
+  await all.tasks!.run("", f.ctx)
+  const text = f.output.at(-1)!
+  expect(text).toBe(
+    [
+      "Sub-agents (4)",
+      "  working  child · Build the feature · coder · 2s",
+      "  done     finished · Build the feature · coder · 2s",
+      "  idle     idle · Build the feature · coder · 2s",
+      "  paused   paused · Build the feature · coder · 2s",
+      "Background jobs and monitors (2)",
+      "  working  job1 · npm run dev · job · 0s",
+      "  working  job2 · Watch build · monitor · 0s",
+      "Stopping, opening and reviewing these needs the interactive terminal UI: /tasks there.",
+    ].join("\n"),
+  )
+  // A hub that cannot open now gives the same summary.
+  const { ctx } = withHub(f, false)
+  await all.jobs!.run("", ctx)
+  expect(f.output.at(-1)).toBe(text)
+  expect(tasksSummaryText([])).toBe(
+    "Nothing in the background: no sub-agents, background jobs, monitors or kept worktrees.",
+  )
+})
+
+test("job entries carry their kind, state, facts and latest output; view, print and stop act on them", async () => {
+  const f = fixture()
+  const source = jobTasks(f.registry)
+  const [job, monitor] = source.entries()
+  expect(job).toMatchObject({
+    id: "job1",
+    tab: "jobs",
+    kind: "job",
+    state: "working",
+    live: true,
+    title: "npm run dev",
+  })
+  expect(job!.tail).toEqual({ title: "Latest output", lines: ["first", "ready"] })
+  expect(job!.facts?.map((x) => x.label)).toEqual(["State", "In", "Id"])
+  expect(monitor).toMatchObject({ id: "job2", kind: "monitor", title: "Watch build" })
+  expect(monitor!.facts?.[0]).toEqual({ label: "Command", value: "tail -f build.log" })
+  expect(source.view!("job2")).toEqual({ kind: "background-job", data: { id: "job2" } })
+  expect(source.print!("job1")).toContain("job1 · running")
+  expect(source.print!("job1")).toContain("first\nready")
+  expect(await source.stop!(["job2"])).toEqual({ text: "Stopped job2." })
+  expect(source.entries()[1]).toMatchObject({ state: "stopped", live: false })
+  expect(await source.stop!(["job1", "job2"])).toEqual({ text: "Stopped job1." })
+  expect(await source.stop!(["job1"])).toEqual({ text: "No background job is running." })
+})
+
+test("the combined source sends each action to the entry's own source", async () => {
+  const f = fixture()
+  const agents = agentTasks(f.ctx)
+  const source = combineTasks([agents, jobTasks(f.registry)])
+  expect(source.view!("child")).toEqual({ kind: "subagent", data: { sessionId: "child" } })
+  expect(source.view!("job1")).toEqual({ kind: "background-job", data: { id: "job1" } })
+  expect(source.print!("child")).toBe(
+    subagentTranscriptText(f.session.subagents()[0]!, f.messages, f.session.subagents()),
+  )
+  const stopped = await source.stop!(["child", "idle", "paused", "job1", "job2"])
+  expect(stopped.text).toBe(
+    [
+      "Stopped 3 sub-agents: Build the feature (coder child), Build the feature (coder idle), Build the feature (coder paused).",
+      "Stopped 2 background jobs (job1, job2).",
+    ].join("\n"),
+  )
+  expect(f.stopped).toEqual(["child", "idle", "paused"])
+  expect(f.registry.running()).toEqual([])
+})
+
+test("a sub-agent's entry has its badge, nesting, facts and the last lines of its reply", () => {
+  const f = fixture()
+  const nested = { ...agent("deep"), depth: 2, model: { provider: "mock", model: "m1" } }
+  const list = [...f.session.subagents(), nested]
+  f.session.subagents = () => list
+  const entries = agentTasks(f.ctx).entries()
+  const child = entries.find((e) => e.id === "child")!
+  expect(child).toMatchObject({
+    tab: "agents",
+    kind: "coder",
+    state: "working",
+    live: true,
+    depth: 0,
+    aside: "2s",
+  })
+  expect(child.tail).toEqual({ title: "Latest", lines: ["Working", "Tests pass"] })
+  expect(child.facts?.map((x) => x.label)).toEqual(["State", "Role", "Usage", "Id", "Task"])
+  expect(entries.find((e) => e.id === "finished")).toMatchObject({ state: "done", live: false })
+  expect(entries.find((e) => e.id === "idle")).toMatchObject({ state: "idle", live: true })
+  expect(entries.find((e) => e.id === "paused")).toMatchObject({ state: "paused", live: true })
+  const deep = entries.find((e) => e.id === "deep")!
+  expect(deep.depth).toBe(1)
+  expect(deep.facts?.find((x) => x.label === "Role")?.value).toBe("coder · mock/m1")
+})
+
+test("printing a sub-agent keeps tool-only transcripts, results and fork boundaries", () => {
   const f = fixture()
   f.messages.splice(
     0,
@@ -265,170 +392,16 @@ test("/tasks fallback keeps tool-only transcripts, results and fork boundaries",
       content: [{ type: "text", text: "File missing" }],
     },
   )
-  for (const openView of [undefined, () => false]) {
-    await tasksCommand(f.registry).run("view child", { ...f.ctx, openView })
-    const output = f.output.at(-1)!
-    expect(output).toContain("read feature.ts  ✗ File missing")
-    expect(output).toContain("web_search API docs  ✓ done")
-    expect(output).toContain("⠋ bash bun test")
-    expect(output).toContain("Implement it")
-    expect(output).not.toContain("parent_tool")
-    expect(output).not.toContain("assistant:")
-  }
+  const output = agentTasks(f.ctx).print!("child")!
+  expect(output).toContain("read feature.ts  ✗ File missing")
+  expect(output).toContain("web_search API docs  ✓ done")
+  expect(output).toContain("⠋ bash bun test")
+  expect(output).toContain("Implement it")
+  expect(output).not.toContain("parent_tool")
+  expect(output).not.toContain("assistant:")
 })
 
-test("/tasks picker rows of tasks that end while it is open show the final state and stop their time", async () => {
-  const f = fixture()
-  type Live = () => { optionLabels: string[]; optionStatuses: string[] }
-  let live: Live | undefined
-  let close: (value: undefined) => void = () => {}
-  const ctx = {
-    ...f.ctx,
-    frontend: "tui",
-    ui: {
-      choose: (_title: string, _rows: string[], options: { live: Live }) => {
-        live = options.live
-        return new Promise((resolve) => (close = resolve))
-      },
-    },
-  } as unknown as CommandContext
-  const picking = tasksCommand(f.registry).run("", ctx)
-  await waitFor(() => live !== undefined, "picker")
-  expect(live!().optionStatuses).toEqual(["working", "working", "working", "idle", "paused"])
-  // job2 is stopped and the child agent fails after 1.4 s; job1 keeps running.
-  await f.registry.stop("job2", 0)
-  const child = agent("child", "error")
-  child.durationMs = 1400
-  const agents = f.session.subagents()
-  f.session.subagents = () => agents.map((a) => (a.id === "child" ? child : a))
-  const later = Date.now() + 5000
-  const realNow = Date.now
-  Date.now = () => later
-  try {
-    const shown = live!()
-    expect(shown.optionStatuses).toEqual(["working", "stopped", "failed", "idle", "paused"])
-    expect(shown.optionLabels[2]).toBe("child · 1s · Build the feature")
-    const stoppedAt = shown.optionLabels[1]
-    Date.now = () => later + 3000
-    // An ended row is frozen; a live one keeps counting.
-    expect(live!().optionLabels[1]).toBe(stoppedAt)
-    expect(live!().optionLabels[0]).toBe("job1 · 8s · npm run dev")
-  } finally {
-    Date.now = realNow
-  }
-  close(undefined)
-  await picking
-})
-
-test("/tasks shows idle and paused states without counting them as running, and targets both", async () => {
-  const f = fixture()
-  const command = tasksCommand(f.registry)
-  const rows = tasksPanel(f.registry, () => f.session)
-    .render({
-      width: 160,
-      now: Date.now(),
-      sessionId: "root",
-      collapsed: false,
-    })
-    .map(rowText)
-  expect(rows[0]).toBe("Tasks · 5 tasks · 3 working · 1 idle · 1 paused · /tasks to see or stop")
-  expect(rows.join("\n")).toContain("idle     Build the feature  2s  idle")
-  expect(rows.join("\n")).toContain("paused   Build the feature  2s  paused")
-  expect(command.args!.complete!("view ", f.ctx)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ value: "view idle" }),
-      expect.objectContaining({ value: "view paused" }),
-    ]),
-  )
-  expect(command.args!.complete!("stop ", f.ctx)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ value: "stop idle" }),
-      expect.objectContaining({ value: "stop paused" }),
-    ]),
-  )
-  await command.run("view idle", f.ctx)
-  expect(f.output.at(-1)).toContain("idle Build the feature")
-  await command.run("view paused", f.ctx)
-  expect(f.output.at(-1)).toContain("paused Build the feature")
-  await command.run("stop paused", f.ctx)
-  expect(f.stopped).toEqual(["paused"])
-  await command.run("stop all", f.ctx)
-  expect(f.stopped).toEqual(["paused", "child", "idle"])
-  expect(f.output.at(-1)).toBe("Stopped 4 background tasks.")
-})
-
-test("/tasks stop all includes every nonterminal agent but not completed outcomes", async () => {
-  const f = fixture()
-  const states = ["running", "queued", "idle", "paused", "done", "error", "aborted"] as const
-  f.session.subagents = () =>
-    states.filter((state) => !f.stopped.includes(state)).map((state) => agent(state, state))
-  await tasksCommand(f.registry).run("stop all", f.ctx)
-  expect(f.stopped).toEqual(["running", "queued", "idle", "paused"])
-  expect(f.output.at(-1)).toBe("Stopped 6 background tasks.")
-  expect(
-    tasksPanel(f.registry, () => f.session).render({
-      width: 100,
-      now: Date.now(),
-      sessionId: "root",
-      collapsed: false,
-    }),
-  ).toEqual([])
-})
-
-test("/tasks keeps idle and paused agents visible with no running work", async () => {
-  const f = fixture()
-  await tasksCommand(f.registry).run("stop job1", f.ctx)
-  await tasksCommand(f.registry).run("stop job2", f.ctx)
-  await tasksCommand(f.registry).run("stop child", f.ctx)
-  const rows = tasksPanel(f.registry, () => f.session)
-    .render({
-      width: 160,
-      now: Date.now(),
-      sessionId: "root",
-      collapsed: false,
-    })
-    .map(rowText)
-  expect(rows[0]).toBe("Tasks · 2 tasks · 1 idle · 1 paused · /tasks to see or stop")
-  expect(rows.join("\n")).not.toContain("working")
-  await tasksCommand(f.registry).run("stop idle", f.ctx)
-  expect(f.output.at(-1)).toBe("Stopped idle.")
-  await tasksCommand(f.registry).run("stop paused", f.ctx)
-  expect(f.output.at(-1)).toBe("Stopped paused.")
-})
-
-test("/tasks stops each kind, stops all, handles missing refs and hides at zero", async () => {
-  const f = fixture()
-  const command = tasksCommand(f.registry)
-  await expect(command.run("stop", f.ctx)).rejects.toThrow("/tasks stop <id|all>")
-  await expect(command.run("view", f.ctx)).rejects.toThrow("/tasks view <id>")
-  await expect(command.run("stop unknown", f.ctx)).rejects.toThrow("no live task")
-  expect(command.args!.complete!("stop ", f.ctx)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ value: "stop job1" }),
-      expect.objectContaining({ value: "stop job2" }),
-      expect.objectContaining({ value: "stop child" }),
-      expect.objectContaining({ value: "stop all" }),
-    ]),
-  )
-  await command.run("stop job2", f.ctx)
-  expect(f.registry.get("job2")?.status).toBe("stopped")
-  await command.run("stop all", f.ctx)
-  expect(f.registry.running()).toEqual([])
-  expect(f.stopped).toEqual(["child", "idle", "paused"])
-  expect(f.output.at(-1)).toBe("Stopped 4 background tasks.")
-  expect(
-    tasksPanel(f.registry, () => f.session).render({
-      width: 80,
-      now: Date.now(),
-      sessionId: "root",
-      collapsed: false,
-    }),
-  ).toEqual([])
-  await command.run("", f.ctx)
-  expect(f.output.at(-1)).toContain("No live background tasks.")
-})
-
-test("unified tasks panel, folding, job/agent views and stop-all", async () => {
+test("unified tasks panel, folding, the hub over jobs and agents, its views and stop-all", async () => {
   const f = fixture()
   const app = await setup([], {
     // Wide enough for task ids (about 120 columns), docked so the rows are full width.
@@ -440,6 +413,7 @@ test("unified tasks panel, folding, job/agent views and stop-all", async () => {
       (api) => {
         registerJobs(api, f.registry)
         api.registerView(subagentView(api))
+        api.provideService("agent.tasks", (ctx) => agentTasks(ctx))
       },
     ],
   })
@@ -470,43 +444,39 @@ test("unified tasks panel, folding, job/agent views and stop-all", async () => {
     await waitFor(() => !app.live().includes("job2 monitor"), "folded panel")
     // Folded to one summary line: the counts as status symbols.
     expect(app.live()).toMatch(/▸ Tasks [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]3 ‖1 ○1 +ctrl\+t expand/)
-    app.terminal.send("/tasks\r")
+    app.terminal.send("/jobs\r")
     await waitFor(
-      () => app.live().includes("Background tasks") && /job2 monitor · \d+s · Watch build/.test(app.live()),
-      "combined picker",
+      () => app.live().includes("╭─ Tasks") && app.live().includes("Watch build"),
+      "the hub on Jobs",
     )
+    expect(app.live()).toMatch(/All 6 · Agents 4 · Jobs 2 · Worktrees 0/)
+    expect(app.live()).not.toMatch(/Live \d[\s\S]*Build the feature/)
+    // Enter opens the job's live view; Esc comes back to the hub.
     app.terminal.send("\x1b[B\r")
     await waitFor(() => app.live().includes("job2 · tail -f build.log"), "job view")
     expect(app.live()).toContain("ready")
-    app.terminal.send("q")
-    await waitFor(() => !app.live().includes("job2 · tail -f build.log"), "closed job view")
-    app.terminal.send("/tasks view child\r")
-    await waitFor(
-      () => app.live().includes("Implement it") && app.live().includes("Tests pass"),
-      "agent transcript view",
-    )
-    app.terminal.send("q")
-    await waitFor(() => !app.live().includes("Implement it"), "closed agent view")
-    app.terminal.send("/tasks view paused\r")
-    await waitFor(
-      () => app.live().includes("Implement it") && app.live().includes("paused"),
-      "paused agent transcript view",
-    )
-    app.terminal.send("q")
-    await waitFor(() => !app.live().includes("Implement it"), "closed paused agent view")
-    app.terminal.send("/tasks stop all\r")
-    await app.shows("Stopped 5 background tasks.")
-    await waitFor(() => !app.live().includes("Tasks · 5 tasks · 3 working"), "hidden tasks panel")
+    expect(app.live()).toContain("esc back to tasks")
+    app.terminal.send("\x1b")
+    await waitFor(() => app.live().includes("╭─ Tasks"), "back to the hub")
+    // Two tabs on (Worktrees, then All), X stops every live one after one question.
+    app.terminal.send("\t\t")
+    await waitFor(() => /All 6/.test(app.live()) && app.live().includes("Live 5"), "the All tab")
+    app.terminal.send("X")
+    await waitFor(() => app.live().includes("Stop the 5 live tasks in All"), "the question")
+    app.terminal.send("y")
+    await app.shows("Stopped 3 sub-agents")
+    await waitFor(() => !app.live().includes("Live 5"), "nothing live")
     expect(f.registry.running()).toHaveLength(0)
     expect(f.stopped).toEqual(["child", "idle", "paused"])
+    app.terminal.send("\x1b")
+    await waitFor(() => !app.live().includes("╭─ Tasks"), "closed hub")
     expect(app.screen.altSwitches).toEqual([true])
-    expect(app.screen.mainText).toBe("")
   } finally {
     app.terminal.send("\x03")
     await app.exited
   }
   expect(app.screen.altSwitches).toEqual([true, false])
-  expect(app.screen.mainText).toContain("Stopped 5 background tasks.")
+  expect(app.screen.mainText).toContain("Stopped 2 background jobs (job1, job2).")
 })
 
 test.each([false, true])(
@@ -535,8 +505,7 @@ test.each([false, true])(
       },
     )
     if (followUp) f.messages.push({ role: "user", content: [{ type: "text", text: "Continue with tests" }] })
-    await tasksCommand(f.registry).run("view child", f.ctx)
-    const text = f.output.at(-1)!
+    const text = agentTasks(f.ctx).print!("child")!
     expect(text).toContain("Implement it")
     expect(text).toContain("monitor watch build")
     expect(text).toContain("Started monitor job3")

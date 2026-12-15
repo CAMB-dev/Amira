@@ -6,14 +6,15 @@ import path from "node:path"
 import {
   type AnyEvent,
   type AssistantMessage,
+  type CommandContext,
   defineTool,
   type FrontendView,
   type Message,
   type SessionControl,
   type SubagentInfo,
   subagentTranscriptText,
+  type TasksSource,
   textResult,
-  type UiRequest,
   type ViewDefinition,
 } from "@amira/api"
 import {
@@ -33,7 +34,6 @@ import {
   createAgentExtension,
   createWorktree,
   DISCARD_KEPT,
-  findSubagent,
   hostGit,
   KEEP_KEPT,
   keepChanges,
@@ -138,18 +138,50 @@ async function setup(
     })
     return { ...r, text: r.output.join("\n") }
   }
+  /** What the next /tasks-source run does with the source it gets, inside the command. */
+  let action: ((source: TasksSource, ctx: CommandContext) => unknown) | undefined
+  let captured: TasksSource | undefined
+  await host.load((api) => {
+    api.registerCommand({
+      name: "tasks-source",
+      description: "the agent.tasks source, for tests",
+      async run(_args, ctx) {
+        const source = api.useService("agent.tasks")?.(ctx)
+        if (!source) throw new Error("no agent.tasks service")
+        await source.refresh?.()
+        captured = source
+        await action?.(source, ctx)
+      },
+    })
+  }, "test:tasks-source")
+  /** The agent.tasks source bound to a command's context, its worktrees loaded. */
+  const tasks = async (frontend: "tui" | "rpc" | "print" = "tui") => {
+    action = undefined
+    const r = await run("/tasks-source", frontend)
+    if (!r.ok) throw new Error(r.error)
+    return captured!
+  }
+  /** Runs `fn` on the source inside the command, so what it prints is the command's output. */
+  const act = async (fn: (source: TasksSource, ctx: CommandContext) => unknown) => {
+    action = fn
+    try {
+      return await run("/tasks-source")
+    } finally {
+      action = undefined
+    }
+  }
   roots.push(root)
-  return { root, tree, tools, bus, events, host, commands, control, run, views, screen, home }
+  return { root, tree, tools, bus, events, host, commands, control, run, views, screen, home, tasks, act }
 }
 
 test.each(["maxTurns", "graceful stop"] as const)(
-  "persistent %s displays stopped in live picker, plain output and details without changing done lifecycle",
+  "persistent %s shows stopped in the entries, the printed transcript and the details without changing done lifecycle",
   async (ending) => {
     let finish!: () => void
     const until = new Promise<void>((resolve) => {
       finish = resolve
     })
-    const { root, tree, run, host, bus, control } = await setup(() => ({
+    const { root, tree, host, bus, control, tasks } = await setup(() => ({
       text: "finished work",
       hold: { chunks: 0, until },
     }))
@@ -163,11 +195,8 @@ test.each(["maxTurns", "graceful stop"] as const)(
       ...(ending === "maxTurns" ? { maxTurns: 1 } : {}),
     })
     while (child.state !== "working") await Bun.sleep(1)
-    const picking = run("/agents")
-    while (!host.ui.pending.length) await Bun.sleep(1)
-    const request = host.ui.pending[0]!
-    const options = request.kind === "select" ? [...request.options] : []
-    expect(request).toMatchObject({ optionStatuses: ["working"] })
+    const source = await tasks()
+    expect(source.entries()[0]).toMatchObject({ id: child.id, state: "working", live: true })
     try {
       if (ending === "graceful stop") child.stop("commander requested a stop")
       finish()
@@ -178,36 +207,26 @@ test.each(["maxTurns", "graceful stop"] as const)(
       await bus.flush()
       const info = control.subagents()[0]!
       expect(info).toMatchObject({ status: "done", note: result.note })
-      const updated = host.ui.pending[0]!
-      const plain = (await run("/agents", "print")).text
-      const printed = (await run("/agents 1", "rpc")).text
-      const alreadyEnded = (await run("/agents stop 1", "rpc")).text
+      const entry = source.entries()[0]!
+      expect(entry).toMatchObject({ state: "stopped", live: false })
+      expect(entry.facts?.[0]?.value).toContain(note)
+      const printed = source.print!(child.id)!
+      expect(printed).toContain("‖ stopped")
+      expect(printed).toContain(note)
+      expect(await source.stop!([child.id])).toEqual({ text: "No sub-agent is running." })
       const viewer = new ExtensionViewer(definition, { sessionId: child.id })
       const details = viewer
         .render(100, { theme: monoTheme, color: false, rows: 30 })
         .map(stripAnsi)
         .join("\n")
-      expect(plain).toContain("‖ stopped")
-      expect(printed).toContain("‖ stopped")
-      expect(printed).toContain(note)
-      expect(alreadyEnded).toContain("already ended (stopped)")
       expect(details).toContain("‖ stopped")
       expect(details).toContain(`stopped: ${result.note}`)
       expect(details).not.toContain("── done ──")
-      expect(updated).toMatchObject({ requestId: request.requestId, optionStatuses: ["stopped"] })
-      expect(updated.kind === "select" ? updated.options : []).toEqual(options)
-      host.ui.respond(updated.requestId, options[0]!)
-      expect((await picking).ok).toBe(true)
-      const reopened = run("/agents")
-      while (!host.ui.pending.length) await Bun.sleep(1)
-      expect(host.ui.pending[0]).toMatchObject({ optionStatuses: ["stopped"] })
-      host.ui.cancel(host.ui.pending[0]!.requestId)
-      await reopened
+      // A source made later sees it the same.
+      expect((await tasks()).entries()[0]).toMatchObject({ state: "stopped" })
     } finally {
-      host.ui.cancel(request.requestId)
       finish()
       tree.stop(child.id, "test cleanup")
-      await picking
       await child.result()
       host.unload("test:details")
     }
@@ -256,25 +275,21 @@ test.each([
   ["aborted", "stopped"],
   ["paused", "paused"],
   ["idle", "idle"],
-] as const)("an open /agents picker follows working -> %s through the host API", async (status, badge) => {
+] as const)("a source's entries follow working -> %s through the host API", async (status, badge) => {
   let finish!: () => void
   const until = new Promise<void>((resolve) => {
     finish = resolve
   })
-  const { root, tree, run, host, bus, control } = await setup(() =>
+  const { root, tree, bus, control, tasks } = await setup(() =>
     status === "error"
       ? { error: { message: "failed on purpose" }, delayMs: 100 }
       : { text: "finished", hold: { chunks: 0, until }, usage: { input: 1234, output: 12 } },
   )
   const child = tree.spawn(root, { prompt: "work", persistent: status === "idle" })
   while (child.state !== "working") await Bun.sleep(1)
-  const picking = run("/agents")
-  const deadline = Date.now() + 1000
-  while (!host.ui.pending.length && Date.now() < deadline) await Bun.sleep(1)
-  if (!host.ui.pending.length) throw new Error(`picker missing: ${JSON.stringify(await picking)}`)
-  const request = host.ui.pending[0]!
-  expect(request).toMatchObject({ kind: "select", optionStatuses: ["working"] })
-  const options = request.kind === "select" ? [...request.options] : []
+  const source = await tasks()
+  expect(source.entries().map((e) => e.state)).toEqual(["working"])
+  expect(source.entries()[0]!.facts?.find((f) => f.label === "Usage")?.value).toContain("0 tok")
   try {
     if (status === "paused") tree.pause(child.id)
     else if (status === "aborted") {
@@ -287,25 +302,19 @@ test.each([
       expect(control.subagents()[0]?.status).toBe(status)
     } else await child.result()
     await bus.flush()
-    const updated = host.ui.pending[0]!
-    expect(updated).toMatchObject({ requestId: request.requestId, optionStatuses: [badge] })
-    expect(updated.kind === "select" ? updated.options : []).toEqual(options)
-    if (status === "done" || status === "idle") {
-      expect(updated.kind === "select" ? updated.optionLabels?.[0] : "").toContain("1.2k tok")
-      expect(options[0]).toContain("0 tok")
-    }
-    host.ui.respond(updated.requestId, options[0]!)
-    expect((await picking).ok).toBe(true)
+    const entry = source.entries()[0]!
+    expect(entry.state).toBe(badge)
+    expect(entry.live).toBe(status === "idle" || status === "paused")
+    if (status === "done" || status === "idle")
+      expect(entry.facts?.find((f) => f.label === "Usage")?.value).toContain("1.2k tok")
   } finally {
-    host.ui.cancel(request.requestId)
     tree.stop(child.id, "test cleanup")
     finish()
-    await picking
     await child.result()
   }
 })
 
-test("an open /agents picker follows a working persistent agent back to queued", async () => {
+test("a source's entry follows a working persistent agent back to queued", async () => {
   let finishFirst!: () => void
   let finishBlocker!: () => void
   const firstGate = new Promise<void>((resolve) => {
@@ -314,7 +323,7 @@ test("an open /agents picker follows a working persistent agent back to queued",
   const blockerGate = new Promise<void>((resolve) => {
     finishBlocker = resolve
   })
-  const { root, tree, run, host, bus } = await setup((req) => ({
+  const { root, tree, bus, tasks } = await setup((req) => ({
     text: "finished",
     hold: {
       chunks: 0,
@@ -326,11 +335,8 @@ test("an open /agents picker follows a working persistent agent back to queued",
   }))
   const group = tree.createGroup(root, { name: "One at a time", maxConcurrent: 1 })
   const child = group.spawn({ prompt: "first", persistent: true })
-  const picking = run("/agents")
-  while (!host.ui.pending.length) await Bun.sleep(1)
-  const request = host.ui.pending[0]!
-  expect(request).toMatchObject({ optionStatuses: ["working"] })
-  const options = request.kind === "select" ? [...request.options] : []
+  const source = await tasks()
+  while (source.entries()[0]?.state !== "working") await Bun.sleep(1)
   let blocker: ReturnType<typeof group.spawn> | undefined
   try {
     finishFirst()
@@ -340,65 +346,54 @@ test("an open /agents picker follows a working persistent agent back to queued",
     child.send("another turn")
     while (tree.subagent(child.id)?.info.status !== "queued") await Bun.sleep(1)
     await bus.flush()
-    const updated = host.ui.pending[0]!
-    expect(updated).toMatchObject({ requestId: request.requestId, optionStatuses: ["queued"] })
-    expect(updated.kind === "select" ? updated.options : []).toEqual(options)
-    host.ui.respond(updated.requestId, options[0]!)
-    expect((await picking).ok).toBe(true)
+    const entry = source.entries().find((e) => e.id === child.id)!
+    expect(entry).toMatchObject({ state: "queued", live: true })
+    // Waiting for a place to run, it has no time to show yet.
+    expect(entry.aside).toBeUndefined()
   } finally {
-    host.ui.cancel(request.requestId)
     tree.stop(child.id, "test cleanup")
     if (blocker) tree.stop(blocker.id, "test cleanup")
     finishFirst()
     finishBlocker()
-    await picking
     await child.result()
     await blocker?.result()
   }
 })
 
-test("/agents stop all still stops paused children", async () => {
-  const { root, tree, run, host } = await setup(() => ({ text: "done", delayMs: 100 }))
+test("stop takes paused children too, and the print of a paused one says so", async () => {
+  const { root, tree, tasks } = await setup(() => ({ text: "done", delayMs: 100 }))
   const child = tree.spawn(root, { prompt: "work" })
   while (child.state !== "working") await Bun.sleep(1)
   expect(tree.pause(child.id)).toBe(true)
+  const source = await tasks()
   try {
-    const { text } = await run("/agents 1")
+    const text = source.print!(child.id)!
     expect(text.split("\n")[0]).toContain("◆ ‖ paused ")
     expect(text).not.toContain("… paused")
     expect(text).not.toContain("… still running")
-    const picking = run("/agents")
-    while (!host.ui.pending.length) await Bun.sleep(1)
-    const request = host.ui.pending[0]!
-    expect(request).toMatchObject({ kind: "select", optionStatuses: ["paused"] })
-    expect(request.kind === "select" ? request.options[0] : "").not.toContain("paused")
-    host.ui.cancel(request.requestId)
-    expect((await picking).ok).toBe(true)
+    expect(source.entries()[0]).toMatchObject({ state: "paused", live: true })
   } finally {
-    expect((await run("/agents stop all")).ok).toBe(true)
+    expect((await source.stop!([child.id])).text).toBe(`Stopped work (agent ${child.id}).`)
     expect((await child.result()).status).toBe("aborted")
   }
 })
 
-test("/agents lists the sub-agents; where the frontend has no live view, it prints the one chosen", async () => {
-  const { root, run, host } = await setup(nested)
+test("entries list nested sub-agents under their parent; print gives the transcript", async () => {
+  const { root, tasks, control } = await setup(nested)
   await root.prompt("go")
-  const picking = run("/agents", "rpc")
-  while (!host.ui.pending.length) await Bun.sleep(1)
-  const request = host.ui.pending[0]!
-  expect(request.kind).toBe("select")
-  const options = request.kind === "select" ? request.options : []
-  // Numbered like /agents <n>, and in that position, so a digit in the dialog picks the same one.
-  expect(options[0]).toMatch(
-    /^1\. Fix the bug · coder · s_\w+ · \d+(?:\.\d)?s · 1\.2k tok · \$0\.0021 · fix the bug in a\.ts$/,
-  )
-  expect(options[1]).toMatch(/^2\. {3}Find its uses · explorer · s_\w+ · /)
-  expect(options).toHaveLength(2)
-  expect(request).toMatchObject({ optionStatuses: ["done", "done"] })
-  host.ui.respond(request.requestId, options[0]!)
-  const { text, ok } = await picking
-  expect(ok).toBe(true)
-  const lines = text.split("\n")
+  const source = await tasks("rpc")
+  const [coder, explorer] = control.subagents()
+  const entries = source.entries()
+  expect(entries.map((e) => [e.id, e.tab, e.kind, e.title, e.depth, e.state, e.live])).toEqual([
+    [coder!.id, "agents", "coder", "Fix the bug", 0, "done", false],
+    [explorer!.id, "agents", "explorer", "Find its uses", 1, "done", false],
+  ])
+  expect(entries[0]!.aside).toMatch(/^\d+(?:\.\d)?s$/)
+  expect(entries[0]!.facts?.map((f) => f.label)).toEqual(["State", "Role", "Usage", "Id", "Task"])
+  expect(entries[0]!.facts?.find((f) => f.label === "Usage")?.value).toBe("1.2k tok · $0.0021")
+  expect(entries[0]!.facts?.find((f) => f.label === "Task")?.value).toBe("fix the bug in a.ts")
+  expect(entries[0]!.tail).toEqual({ title: "Latest", lines: ["Fixed the bug.", "All tests pass."] })
+  const lines = source.print!(coder!.id)!.split("\n")
   expect(lines[0]).toMatch(/^◆ ✓ done Fix the bug · coder · s_\w+ · \d+(?:\.\d)?s · 1\.2k tok · \$0\.0021$/)
   expect(lines.slice(1)).toEqual([
     "  › fix the bug",
@@ -416,58 +411,19 @@ test("/agents lists the sub-agents; where the frontend has no live view, it prin
     "  Fixed the bug.",
     "  All tests pass.",
   ])
+  expect(source.print!(explorer!.id)).toContain("  › where is it used")
+  // Enter opens the live view on it; unknown ids have neither.
+  expect(source.view!(explorer!.id)).toEqual({ kind: "subagent", data: { sessionId: explorer!.id } })
+  expect(source.view!("s_nope")).toBeUndefined()
+  expect(source.print!("s_nope")).toBeUndefined()
 })
 
-test("/agents in the TUI: Enter opens the live view on the one chosen, p prints it", async () => {
-  const { root, run, host, views, control, screen } = await setup(nested)
-  await root.prompt("go")
-  const pick = async (answer: (options: string[]) => unknown) => {
-    const picking = run("/agents")
-    while (!host.ui.pending.length) await Bun.sleep(1)
-    const request = host.ui.pending[0]!
-    const options = request.kind === "select" ? request.options : []
-    expect(host.ui.respond(request.requestId, answer(options))).toBeUndefined()
-    return { request, ...(await picking) }
-  }
-  const opened = await pick((options) => options[1])
-  expect(opened.request).toMatchObject({
-    kind: "select",
-    title: "Sub-agents",
-    sections: [{ at: 0, choose: "open", keys: [{ key: "p", label: "print" }] }],
-  })
-  expect(opened.ok).toBe(true)
-  expect(opened.text).toBe("")
-  expect(views).toEqual([{ kind: "subagent", data: { sessionId: control.subagents()[1]!.id } }])
-  // p prints the transcript as it is now, as Enter used to.
-  const printed = await pick((options) => ({ option: options[1], key: "p" }))
-  expect(printed.text).toContain("  › where is it used")
-  expect(views).toHaveLength(1)
-  // The view cannot be shown now: Enter prints instead.
-  screen.free = false
-  const fallback = await pick((options) => options[0])
-  expect(fallback.text).toContain("Fixed the bug.")
-  expect(views).toHaveLength(1)
-})
-
-test("/agents <n|id> prints one directly; unknown ones are an error", async () => {
-  const { root, run, control } = await setup(nested)
-  await root.prompt("go")
-  const [coder, explorer] = control.subagents()
-  expect((await run("/agents 2")).text).toContain("  › where is it used")
-  expect((await run(`/agents ${coder!.id}`)).text).toContain("Fixed the bug.")
-  expect((await run(`/agents ${explorer!.id.slice(0, 2)}`)).ok).toBe(false)
-  expect((await run(`/agents ${explorer!.id.slice(0, 7)}`)).text).toContain("Used in b.ts.")
-  const bad = await run("/agents 9")
-  expect(bad.ok).toBe(false)
-  expect(bad.error).toContain('no sub-agent "9"')
-})
-
-test("a running sub-agent shows its transcript so far", async () => {
+test("a running sub-agent prints its transcript so far", async () => {
   let release!: () => void
   const gate = new Promise<void>((r) => {
     release = r
   })
-  const { root, run, tools, control } = await setup((req) => {
+  const { root, tools, control, tasks } = await setup((req) => {
     const role = who(req)
     const last = req.messages.at(-1)
     if (role === "commander") {
@@ -489,13 +445,17 @@ test("a running sub-agent shows its transcript so far", async () => {
     "test",
   )
   const turn = root.prompt("go")
+  const source = await tasks()
+  const printed = () => {
+    const id = control.subagents()[0]?.id
+    return id ? (source.print!(id) ?? "") : ""
+  }
   const deadline = Date.now() + 3000
-  while (!control.subagents()[0]?.id || !(await run("/agents 1")).text.includes("  └ ⠋ slow the disk")) {
+  while (!printed().includes("  └ ⠋ slow the disk")) {
     if (Date.now() > deadline) throw new Error("the child never called its tool")
     await Bun.sleep(10)
   }
-  const { text } = await run("/agents 1")
-  expect(text.split("\n")).toEqual([
+  expect(printed().split("\n")).toEqual([
     expect.stringMatching(/^◆ ⠋ working Do look · agent · s_\w+ · \d+(?:\.\d)?s · 0 tok$/),
     "  › look",
     "",
@@ -503,47 +463,14 @@ test("a running sub-agent shows its transcript so far", async () => {
     "",
     "  └ ⠋ slow the disk",
   ])
+  expect(source.entries()[0]).toMatchObject({ state: "working", live: true, tail: { lines: ["Checking."] } })
   release()
   await turn
-  expect((await run("/agents 1")).text).toContain("looked")
+  expect(printed()).toContain("looked")
 })
 
-test("/agents view opens the live view where the frontend has one", async () => {
-  const { root, run, views, control } = await setup(nested)
-  expect((await run("/agents")).text).toBe("No sub-agents in this session yet.")
-  await root.prompt("go")
-  const [coder, explorer] = control.subagents()
-  await run("/agents view")
-  await run("/agents view 1")
-  expect(views).toEqual([
-    { kind: "subagent", data: { sessionId: explorer!.id } },
-    { kind: "subagent", data: { sessionId: coder!.id } },
-  ])
-  const rpc = await run("/agents view", "rpc")
-  expect(rpc.ok).toBe(false)
-  expect(rpc.error).toContain("interactive")
-})
-
-test("the argument completes to ids, numbers as themselves, and to view <ref> after view", async () => {
-  const { root, commands, control } = await setup(nested)
-  await root.prompt("go")
-  const [coder, explorer] = control.subagents()
-  const all = await commands.complete("/agents ")
-  expect(all.candidates.map((c) => c.value)).toEqual([coder!.id, explorer!.id, "view", "worktrees"])
-  expect(all.candidates[0]!.description).toMatch(/^1\. ✓ done {4}Fix the bug · coder · /)
-  // A typed number stays a number (the popup keeps an exact match), rather than an id with that digit.
-  expect((await commands.complete("/agents 2")).candidates.map((c) => c.value)).toEqual(["2"])
-  // Nothing after view yet: no candidates, so Enter runs /agents view on the default one.
-  expect((await commands.complete("/agents view ")).candidates).toEqual([])
-  expect((await commands.complete("/agents view s_")).candidates.map((c) => c.value)).toEqual([
-    `view ${coder!.id}`,
-    `view ${explorer!.id}`,
-  ])
-  expect((await commands.complete("/agents view 1")).candidates.map((c) => c.value)).toEqual(["view 1"])
-})
-
-test("/agents stop stops one running sub-agent, or all of them, and completes to running ones", async () => {
-  const { root, run, commands, control, events, bus } = await setup((req) => {
+test("stop stops one running sub-agent or several, and says when none is running", async () => {
+  const { root, control, events, bus, tasks } = await setup((req) => {
     if (who(req) === "commander") {
       // Anything after the first message (the tool result, the stopped ones' reports) is answered.
       return req.messages.length > 1
@@ -567,27 +494,23 @@ test("/agents stop stops one running sub-agent, or all of them, and completes to
     return { text: "slow", delayMs: 30_000 }
   })
   await root.prompt("go")
+  const source = await tasks()
   const [a, b, c] = control.subagents()
-  expect((await commands.complete("/agents stop ")).candidates.map((x) => x.value)).toEqual([
-    `stop ${a!.id}`,
-    `stop ${b!.id}`,
-    `stop ${c!.id}`,
-    "stop all",
-  ])
-  expect((await run("/agents stop 2")).text).toBe(`Stopped Do two (agent ${b!.id}).`)
+  expect(source.entries().map((e) => e.live)).toEqual([true, true, true])
+  expect(await source.stop!([b!.id])).toEqual({ text: `Stopped Do two (agent ${b!.id}).` })
   const ended = async (n: number) => {
     while (events.filter((e) => e.type === "subagent.end").length < n) await Bun.sleep(5)
   }
   await ended(1)
   expect(control.subagents()[1]).toMatchObject({ status: "aborted", error: "stopped by the user" })
-  expect((await run("/agents stop 2")).text).toBe(`Do two (agent ${b!.id}) has already ended (stopped).`)
-  expect((await run("/agents stop")).ok).toBe(false)
-  expect((await run("/agents stop all")).text).toBe(
-    `Stopped 2 sub-agents: Do one (agent ${a!.id}), Do three (agent ${c!.id}).`,
-  )
+  expect(source.entries()[1]).toMatchObject({ state: "stopped", live: false })
+  expect(await source.stop!([b!.id])).toEqual({ text: "No sub-agent is running." })
+  expect(await source.stop!([a!.id, b!.id, c!.id])).toEqual({
+    text: `Stopped 2 sub-agents: Do one (agent ${a!.id}), Do three (agent ${c!.id}).`,
+  })
   await ended(3)
   await bus.flush()
-  expect((await run("/agents stop all")).text).toBe("No sub-agent is running.")
+  expect(await source.stop!([a!.id, b!.id, c!.id])).toEqual({ text: "No sub-agent is running." })
 })
 
 /** A repository with one commit holding f.txt, outside the Amira home. */
@@ -617,11 +540,11 @@ async function repository(git: RunGit) {
 }
 
 test(
-  "/agents lists the worktrees sub-agents kept, to merge, keep or discard each over its diff",
+  "kept worktrees are entries to review over their diff, or to merge, keep or discard at once",
   async () => {
     const git = hostGit({ runCommand: runGitCommand })
     const repo = await repository(git)
-    const { run, host, home } = await setup(nested, { git, cwd: repo })
+    const { host, home, tasks, act } = await setup(nested, { git, cwd: repo })
     const kept = async (name: string, title: string) => {
       const wt = await createWorktree(git, { cwd: repo, home, name, about: { title, role: "coder" } })
       if ("error" in wt) throw new Error(wt.error)
@@ -639,44 +562,46 @@ test(
     utimesSync(old.dir, then, then)
     writeFileSync(`${old.dir}.expiring`, "")
     const next = async () => {
-      await waitForSpawnCondition("kept-worktree picker", () => host.ui.pending.length > 0)
+      await waitForSpawnCondition("a dialog", () => host.ui.pending.length > 0)
       return host.ui.pending[0]!
     }
-    const answer = async (
-      line: string,
-      pick: (r: UiRequest) => unknown,
-      review?: string,
-      confirm?: boolean,
-    ) => {
-      const running = run(line)
-      const list = await next()
-      host.ui.respond(list.requestId, pick(list))
-      if (review) {
-        const diff = await next()
-        expect(diff.kind).toBe("diff-review")
-        host.ui.respond(diff.requestId, review)
-        if (confirm !== undefined) {
-          const ask = await next()
-          expect(ask.kind).toBe("confirm")
-          host.ui.respond(ask.requestId, confirm)
-        }
-        return { list, diff, ...(await running) }
+    /** Reviews a kept worktree inside the command, answering the diff (and the confirm). */
+    const review = async (id: string, choice: string, confirm?: boolean) => {
+      const running = act((source, ctx) => source.review!(id, ctx))
+      const diff = await next()
+      expect(diff.kind).toBe("diff-review")
+      host.ui.respond(diff.requestId, choice)
+      if (confirm !== undefined) {
+        const ask = await next()
+        expect(ask.kind).toBe("confirm")
+        host.ui.respond(ask.requestId, confirm)
       }
-      return { list, diff: undefined, ...(await running) }
+      return { diff, ...(await running) }
     }
-    const first = await answer("/agents", (r) => (r.kind === "select" ? r.options[1] : ""), KEEP_KEPT)
-    expect(first.list).toMatchObject({
-      kind: "select",
-      title: "Worktrees sub-agents left with their changes",
-      options: ["Fix the parser · coder · 1 file, +1 -1", "Tidy the docs · coder · 1 file, +1 -0"],
-      sections: [{ at: 0, choose: "review" }],
-    })
-    // Under each: how old it is, when the cleanup deletes it, and where it is.
-    const descriptions = first.list.kind === "select" ? (first.list.descriptions ?? []) : []
-    expect(descriptions.map((d) => d.replaceAll("\\", "/"))).toEqual([
-      expect.stringMatching(/^changed today · deleted in 8 days at the earliest · .*\/sa_fix$/),
-      expect.stringMatching(/^changed 9 days ago · deleted in 1 day \(announced\) · .*\/sa_old$/),
+    const source = await tasks()
+    const entries = source.entries()
+    expect(entries.map((e) => [e.id, e.tab, e.kind, e.title, e.aside, e.live, e.warn])).toEqual([
+      ["sa_fix", "worktrees", "worktree", "Fix the parser", "+1 -1", false, undefined],
+      ["sa_old", "worktrees", "worktree", "Tidy the docs", "+1 -0", false, true],
     ])
+    // Its details: whose, how much, which files, when the cleanup deletes it and where it is.
+    const facts = (id: string) =>
+      Object.fromEntries(
+        (source.entries().find((e) => e.id === id)?.facts ?? []).map((f) => [f.label, f.value]),
+      )
+    expect(facts("sa_fix")).toMatchObject({
+      "Sub-agent": "coder",
+      Changes: "1 file, +1 -1",
+      "": "f.txt",
+      Cleanup: "changed today · deleted in 8 days at the earliest",
+      Id: "sa_fix",
+    })
+    expect(facts("sa_fix").Path?.replaceAll("\\", "/")).toMatch(/\/sa_fix$/)
+    expect(facts("sa_old").Cleanup).toBe("changed 9 days ago · deleted in 1 day (announced)")
+    expect(source.view!("sa_fix")).toBeUndefined()
+    expect(source.print!("sa_fix")).toContain("(/tasks merges, keeps or discards them;")
+
+    const first = await review("sa_old", KEEP_KEPT)
     expect(first.diff).toMatchObject({
       title: 'The changes "Tidy the docs" (coder) left in its worktree (1 file, +1 -0)',
       options: [MERGE_KEPT, KEEP_KEPT, DISCARD_KEPT],
@@ -685,19 +610,21 @@ test(
       'Keeping the worktree of "Tidy the docs" (coder); deleted in 8 days at the earliest.',
     )
     expect(existsSync(`${old.dir}.expiring`)).toBe(false)
-    const fixRow = (r: UiRequest) =>
-      r.kind === "select" ? r.options.find((o) => o.startsWith("Fix the parser")) : ""
     // Changed in the working tree meanwhile: nothing is merged, the worktree stays.
     writeFileSync(path.join(repo, "f.txt"), "a\nX\nc\n")
-    const conflict = await answer("/agents", fixRow, MERGE_KEPT)
+    const conflict = await review("sa_fix", MERGE_KEPT)
     expect(conflict.output[0]).toStartWith(
       'The changes of "Fix the parser" (coder) do not apply cleanly to the working tree, so nothing was merged; they stay in',
     )
     expect(existsSync(fix.dir)).toBe(true)
+    // The same at once with m: the outcome comes back, as a warning.
+    const direct = await source.merge!("sa_fix")
+    expect(direct.level).toBe("warning")
+    expect(direct.text).toContain("nothing was merged")
     writeFileSync(path.join(repo, "f.txt"), "a\nb\nc\n")
     // Changed in the worktree since the sub-agent ended: the review shows it as it is now.
     writeFileSync(path.join(fix.dir, "g.txt"), "g\n")
-    const merged = await answer("/agents", fixRow, MERGE_KEPT)
+    const merged = await review("sa_fix", MERGE_KEPT)
     expect(merged.diff?.title).toBe(
       'The changes "Fix the parser" (coder) left in its worktree (2 files, +2 -1)',
     )
@@ -708,37 +635,37 @@ test(
     expect(readFileSync(path.join(repo, "f.txt"), "utf8").replace(/\r\n/g, "\n")).toBe("a\nB\nc\n")
     expect(existsSync(fix.dir)).toBe(false)
     expect(existsSync(`${fix.dir}.json`)).toBe(false)
-    expect((await run("/agents worktrees")).text).toContain(
-      "Tidy the docs · coder · 1 file, +1 -0 · changed today",
-    )
-    const cancelled = await answer(
-      "/agents",
-      (r) => (r.kind === "select" ? r.options[0] : ""),
-      DISCARD_KEPT,
-      false,
-    )
+    // Reloaded (as the hub does after a review), only the other one is left.
+    await source.refresh?.()
+    expect(source.entries().map((e) => e.id)).toEqual(["sa_old"])
+    const cancelled = await review("sa_old", DISCARD_KEPT, false)
     expect(cancelled.text).toBe('Kept the worktree of "Tidy the docs" (coder).')
     expect(existsSync(old.dir)).toBe(true)
-    const discarded = await answer(
-      "/agents",
-      (r) => (r.kind === "select" ? r.options[0] : ""),
-      DISCARD_KEPT,
-      true,
-    )
-    expect(discarded.text).toBe('Discarded the worktree of "Tidy the docs" (coder).')
+    // k at once: kept, the cleanup starts over.
+    expect(await source.keep!("sa_old")).toEqual({
+      text: 'Keeping the worktree of "Tidy the docs" (coder); deleted in 8 days at the earliest.',
+    })
+    // d at once (the hub has asked): gone with its changes, and gone from the list.
+    expect(await source.discard!("sa_old")).toEqual({
+      text: 'Discarded the worktree of "Tidy the docs" (coder).',
+    })
     expect(existsSync(old.dir)).toBe(false)
     expect(existsSync(path.join(repo, "new.txt"))).toBe(false)
-    expect((await run("/agents")).text).toBe("No sub-agents in this session yet.")
+    expect(source.entries()).toEqual([])
+    expect(await source.merge!("sa_old")).toEqual({
+      text: "The worktree sa_old is no longer kept.",
+      level: "warning",
+    })
   },
   SPAWN_TEST_TIMEOUT_MS,
 )
 
 test(
-  "with sub-agents too, the kept worktrees follow them under a heading of their own",
+  "with sub-agents too, the kept worktrees follow them as entries of their own tab",
   async () => {
     const git = hostGit({ runCommand: runGitCommand })
     const repo = await repository(git)
-    const { root, run, host, home } = await setup(nested, { git, cwd: repo })
+    const { root, home, tasks } = await setup(nested, { git, cwd: repo })
     const wt = await createWorktree(git, {
       cwd: repo,
       home,
@@ -749,25 +676,14 @@ test(
     writeFileSync(path.join(wt.dir, "f.txt"), "x\n")
     await keepChanges(git, wt)
     await root.prompt("go")
-    const running = run("/agents")
-    await waitForSpawnCondition("sub-agent worktree picker", () => host.ui.pending.length > 0)
-    const r = host.ui.pending[0]!
-    expect(r).toMatchObject({
-      title: "Sub-agents",
-      optionStatuses: ["done", "done", undefined],
-      sections: [
-        { at: 0, choose: "open", keys: [{ key: "p", label: "print" }] },
-        { at: 2, title: "Worktrees kept with their changes", choose: "review" },
-      ],
-    })
-    expect(r.kind === "select" ? r.options[2] : "").toBe("Fix it · coder · 1 file, +1 -3")
-    expect(r.kind === "select" ? r.descriptions : []).toEqual([
-      "",
-      "",
-      expect.stringMatching(/^changed today · /),
+    const entries = (await tasks()).entries()
+    expect(entries.map((e) => [e.tab, e.state])).toEqual([
+      ["agents", "done"],
+      ["agents", "done"],
+      ["worktrees", undefined],
     ])
-    host.ui.cancel(r.requestId)
-    expect((await running).text).toBe("")
+    expect(entries[2]).toMatchObject({ id: "sa_x", title: "Fix it", aside: "+1 -3" })
+    expect(entries[2]!.facts?.find((f) => f.label === "Cleanup")?.value).toMatch(/^changed today · /)
   },
   SPAWN_TEST_TIMEOUT_MS,
 )
@@ -880,32 +796,19 @@ test("plain summaries and transcript headings use static badges before titles an
   }
 })
 
-test("/agents print mode keeps numbering and static badges without opening a select", async () => {
-  const { root, commands, host } = await setup(nested)
-  await root.prompt("go")
-  const result = await commands.run("/agents", { frontend: "print" })
-  expect(result.ok).toBe(true)
-  const lines = result.output.join("\n").split("\n")
-  expect(lines[0]).toMatch(
-    /^1\. ✓ done {4}Fix the bug · coder · s_\w+ · \d+(?:\.\d)?s · 1\.2k tok · \$0\.0021 · /,
-  )
-  expect(lines[1]).toMatch(/^2\. {3}✓ done {4}Find its uses · explorer · s_\w+ · /)
-  expect(host.ui.pending).toEqual([])
-})
-
-test("/agents uses the public subagentTranscriptText renderer and keeps its legacy export alias", async () => {
-  const { root, control, run } = await setup(nested)
+test("print uses the public subagentTranscriptText renderer and keeps its legacy export alias", async () => {
+  const { root, control, tasks } = await setup(nested)
   await root.prompt("go")
   const agents = control.subagents()
   const info = agents[0]!
   const expected = subagentTranscriptText(info, control.subagentMessages(info.id) ?? [], agents)
-  expect((await run(`/agents ${info.id}`, "print")).text).toBe(expected)
+  expect((await tasks("print")).print!(info.id)).toBe(expected)
   const extension = await import("../src/index.ts")
   expect(extension.transcriptText).toBe(subagentTranscriptText)
   expect("subagentOwnMessages" in extension).toBe(false)
 })
 
-test("findSubagent takes a number, an id or a unique start of one", () => {
+test("transcripts and summaries of ended sub-agents say how they ended", () => {
   const info = (id: string) => ({
     id,
     parentSessionId: "p",
@@ -917,10 +820,6 @@ test("findSubagent takes a number, an id or a unique start of one", () => {
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   })
   const list = [info("s_aa11"), info("s_ab22")]
-  expect(findSubagent(list, "2")?.id).toBe("s_ab22")
-  expect(findSubagent(list, "s_aa11")?.id).toBe("s_aa11")
-  expect(findSubagent(list, "s_a")).toBeUndefined()
-  expect(findSubagent(list, "s_ab")?.id).toBe("s_ab22")
   expect(subagentTranscriptText({ ...list[0]!, status: "error", error: "boom" }, [], list)).toContain(
     "✗ boom",
   )

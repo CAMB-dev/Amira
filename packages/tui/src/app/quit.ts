@@ -12,7 +12,7 @@ export function runningJobCount(read?: () => number): number {
 export function interruptedText(children: number): string {
   return children
     ? chromeText(
-        `${INTERRUPTED_NOTICE} · ${children} sub-agent${children === 1 ? "" : "s"} still running · /agents`,
+        `${INTERRUPTED_NOTICE} · ${children} sub-agent${children === 1 ? "" : "s"} still running · /tasks`,
       )
     : INTERRUPTED_NOTICE
 }

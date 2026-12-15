@@ -7,9 +7,6 @@ import type {
 } from "@amira/api"
 import {
   type BackgroundJobDetails,
-  type CommandCandidate,
-  type CommandContext,
-  type CommandDefinition,
   clip,
   clipMiddle,
   type ExtensionAPI,
@@ -18,7 +15,9 @@ import {
   type JobListDetails,
   type PanelDefinition,
   plural,
-  type SelectSection,
+  type TaskEntry,
+  type TaskFact,
+  type TasksSource,
   type ToolLine,
   type ToolPresenter,
   type ViewControl,
@@ -38,9 +37,9 @@ import { NOT_CONTAINED_WARNING } from "./shell-notes.ts"
 import { registerTasks, tasksPanel } from "./tasks-ui.ts"
 
 /**
- * Background jobs for the user: the unified tasks panel, /jobs to list them with their
- * output and stop them, a notice when one ends on its own, and the clean-up: a sub-agent's jobs
- * stop when it ends, and every job when Amira exits.
+ * Background jobs for the user: the unified tasks panel, their entries in the tasks hub
+ * (/tasks) with a live view on each, a notice when one ends on its own, and the clean-up: a
+ * sub-agent's jobs stop when it ends, and every job when Amira exits.
  */
 
 export const JOB_VIEW = "background-job"
@@ -193,17 +192,8 @@ export function jobView(registry: JobRegistry): ViewDefinition<{ id: string }> {
                 run({ id }: { id: string }, view: ViewControl) {
                   const target = registry.get(id)
                   if (!target) return
-                  const now = Date.now()
-                  const lines = [
-                    jobRow(target, now, 200),
-                    ...headerLines(target, now)
-                      .slice(1)
-                      .map((l) => l.text),
-                    "",
-                    ...outputLines(registry, target.id, PRINT_LINES).map((l) => l.text),
-                  ]
                   view.close()
-                  view.print(lines.join("\n"))
+                  view.print(jobText(registry, target))
                 },
               } satisfies ViewKey<{ id: string }>,
             ]
@@ -213,146 +203,99 @@ export function jobView(registry: JobRegistry): ViewDefinition<{ id: string }> {
   }
 }
 
-/** A job by id ("job2") or list number ("2"). */
-function findJob(list: JobInfo[], ref: string): JobInfo | undefined {
-  const n = Number(ref)
-  if (Number.isInteger(n) && n >= 1 && String(n) === ref) return list[n - 1]
-  return list.find((j) => j.id === ref)
-}
-
-/** Prints a job: its row, facts and the end of its output. */
-function printJob(ctx: CommandContext, registry: JobRegistry, job: JobInfo) {
-  const now = Date.now()
-  const lines = [
+/** A job as `p` prints it: its row, facts and the end of its output. */
+export function jobText(registry: JobRegistry, job: JobInfo, now = Date.now()): string {
+  return [
     jobRow(job, now, 200),
     ...headerLines(job, now)
       .slice(1)
       .map((l) => l.text),
     "",
     ...outputLines(registry, job.id, PRINT_LINES).map((l) => l.text),
-  ]
-  ctx.print(lines.join("\n"))
+  ].join("\n")
 }
 
-async function stopJobs(ctx: CommandContext, registry: JobRegistry, list: JobInfo[], ref: string) {
-  if (ref === "all") {
-    const live = list.filter(isLive)
-    if (!live.length) return ctx.print("No background job is running.")
-    await registry.stopAll((j) => live.some((l) => l.id === j.id), STOP_GRACE_MS)
-    return ctx.print(`Stopped ${plural(live.length, "background job")}.`)
+/** The last lines of output that are not blank, escape sequences left out. */
+function lastLines(registry: JobRegistry, id: string, max: number): string[] {
+  return (
+    registry
+      .tail(id, 4000)
+      .split(/\r?\n/)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences would garble the pane
+      .map((line) => line.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").trimEnd())
+      .filter((line) => line.trim())
+      .slice(-max)
+  )
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
+
+/** A job or monitor as an entry of the tasks hub. */
+function jobEntry(registry: JobRegistry, job: JobInfo, now: number, sep: string): TaskEntry {
+  const monitor = job.kind === "monitor"
+  const described = typeof job.meta.description === "string" ? oneLine(job.meta.description) : ""
+  const command = oneLine(job.command)
+  const latest = lastLines(registry, job.id, 6)
+  const facts: TaskFact[] = [
+    ...(described && described !== command ? [{ label: "Command", value: command }] : []),
+    {
+      label: "State",
+      value: `${jobState(job, now)}${job.pid !== undefined && isLive(job) ? ` ${sep} pid ${job.pid}` : ""}`,
+      tone: isLive(job) ? "accent" : job.status === "exited" && job.exitCode === 0 ? "success" : "warning",
+    },
+    { label: "In", value: shortPath(job.cwd, 200, "…") },
+    ...(job.logPath ? [{ label: "Log", value: shortPath(job.logPath, 200, "…") }] : []),
+    { label: "Id", value: job.id },
+  ]
+  return {
+    id: job.id,
+    tab: "jobs",
+    kind: monitor ? "monitor" : "job",
+    state: jobStatusState(job),
+    live: isLive(job),
+    title: described || command,
+    aside: formatElapsed((job.endedAt ?? now) - job.startedAt),
+    facts,
+    tail: { title: "Latest output", lines: latest.length ? latest : ["(no output yet)"] },
   }
-  const job = findJob(list, ref)
-  if (!job) throw new Error(`no background job "${ref}"; /jobs lists them`)
-  if (!isLive(job)) return ctx.print(`${job.id} is not running: it ${endText(job)}.`)
-  const ended = await registry.stop(job.id, STOP_GRACE_MS)
-  ctx.print(isLive(ended) ? `${job.id} was told to stop but has not exited yet.` : `Stopped ${job.id}.`)
 }
 
 /**
- * /jobs: the background jobs. Without arguments a list: Enter opens the live view on a job
- * (prints its output where the frontend has no views), x stops it, p prints it. `/jobs <n|id>`
- * prints one; `/jobs stop <n|id|all>` stops one or every running one.
+ * The background jobs and monitors as entries of the tasks hub: Enter opens a job's live
+ * output, p prints its end, x stops it.
  */
-export function jobsCommand(registry: JobRegistry): CommandDefinition {
+export function jobTasks(
+  registry: JobRegistry,
+  now: () => number = Date.now,
+  separator: () => string = () => "·",
+): TasksSource {
   return {
-    name: "jobs",
-    description: "Show the background jobs, their output, and stop them",
-    args: {
-      hint: "[<n>|<id>|stop <n>|<id>|all]",
-      complete(prefix) {
-        const list = registry.list()
-        const now = Date.now()
-        const stopping = /^stop\s+(.*)$/.exec(prefix)
-        if (stopping) {
-          const live = list.filter(isLive)
-          return live.length
-            ? [
-                ...live.map((j) => ({ value: `stop ${j.id}`, description: jobRow(j, now) })),
-                { value: "stop all", description: "Stop every running job" },
-              ]
-            : []
-        }
-        const out: CommandCandidate[] = list.map((j) => ({ value: j.id, description: jobRow(j, now) }))
-        if (list.some(isLive)) out.push({ value: "stop", description: "Stop a running job" })
-        return out
-      },
+    entries: () => {
+      const t = now()
+      const sep = separator()
+      return registry.list().map((job) => jobEntry(registry, job, t, sep))
     },
-    async run(args, ctx) {
-      const list = registry.list()
-      if (!list.length)
-        return ctx.print("No background jobs. The shell tools start them with background: true.")
-      const stopping = /^stop(?:\s+(.*))?$/.exec(args)
-      if (stopping) {
-        const ref = stopping[1]?.trim()
-        if (!ref) throw new Error("say which job to stop: /jobs stop <n|id|all>")
-        return stopJobs(ctx, registry, list, ref)
-      }
-      if (args) {
-        const job = findJob(list, args)
-        if (!job) throw new Error(`no background job "${args}"; /jobs lists them`)
-        return printJob(ctx, registry, job)
-      }
-      const now = Date.now()
-      // The list numbers them itself; a digit picks that one.
-      if (ctx.frontend === "print")
-        return ctx.print(list.map((j, i) => `${i + 1}. ${jobRow(j, now)}`).join("\n"))
-      const running = list.filter(isLive)
-      const finished = list.filter((j) => !isLive(j))
-      const ordered = [...running, ...finished]
-      const sepGlyph = () => ctx.glyphs?.().separator ?? "·"
-      const moreGlyph = () => ctx.glyphs?.().more ?? "…"
-      const rows = ordered.map((j) => jobRow(j, now, 60, sepGlyph(), moreGlyph()))
-      const sections: SelectSection[] = []
-      if (running.length) {
-        sections.push({
-          at: 0,
-          ...(finished.length ? { title: "Running" } : {}),
-          choose: ctx.openView ? "open" : "print",
-          keys: [{ key: "x", label: "stop" }, ...(ctx.openView ? [{ key: "p", label: "print" }] : [])],
-        })
-      }
-      if (finished.length) {
-        sections.push({
-          at: running.length,
-          ...(running.length ? { title: "Finished" } : {}),
-          choose: ctx.openView ? "open" : "print",
-          ...(ctx.openView ? { keys: [{ key: "p", label: "print" }] } : {}),
-        })
-      }
-      const pick = await ctx.ui.choose("Background jobs", rows, {
-        sections,
-        optionStatuses: ordered.map(jobStatusState),
-        descriptions: ordered.map((j) => lastLine(registry, j.id)),
-        live: () => {
-          const current = ordered.map((j) => registry.get(j.id) ?? j)
-          const t = Date.now()
-          return {
-            optionLabels: current.map((j) => jobRow(j, t, 60, sepGlyph(), moreGlyph())),
-            optionStatuses: current.map(jobStatusState),
-            descriptions: current.map((j) => lastLine(registry, j.id)),
-          }
-        },
-        signal: ctx.signal,
+    view: (id) => (registry.get(id) ? { kind: JOB_VIEW, data: { id } } : undefined),
+    print(id) {
+      const job = registry.get(id)
+      return job ? jobText(registry, job, now()) : undefined
+    },
+    async stop(ids) {
+      const live = ids.flatMap((id) => {
+        const job = registry.get(id)
+        return job && isLive(job) ? [job] : []
       })
-      if (!pick) return
-      const chosen = ordered[rows.indexOf(pick.option)]
-      if (!chosen) return
-      if (pick.key === "x") {
-        const current = registry.get(chosen.id)
-        if (!current || !isLive(current))
-          return ctx.print(`${chosen.id} is not running${current ? `: it ${endText(current)}.` : "."}`)
-        const ok = await ctx.ui.confirm(
-          `Stop ${chosen.id}?`,
-          clip(chosen.command.replace(/\s+/g, " ").trim(), 120),
-          { signal: ctx.signal, tone: "warning" },
-        )
-        if (!ok) return
-        return stopJobs(ctx, registry, list, chosen.id)
+      if (!live.length) return { text: "No background job is running." }
+      const ended = await Promise.all(live.map((job) => registry.stop(job.id, STOP_GRACE_MS)))
+      const lingering = ended.filter(isLive)
+      if (live.length === 1)
+        return lingering.length
+          ? { text: `${live[0]!.id} was told to stop but has not exited yet.`, level: "warning" }
+          : { text: `Stopped ${live[0]!.id}.` }
+      return {
+        text: `Stopped ${plural(live.length, "background job")} (${live.map((j) => j.id).join(", ")}).${lingering.length ? ` ${lingering.map((j) => j.id).join(", ")} ${lingering.length === 1 ? "has" : "have"} not exited yet.` : ""}`,
+        ...(lingering.length ? { level: "warning" as const } : {}),
       }
-      const job = registry.get(chosen.id)
-      if (!job) return ctx.print(`${chosen.id} is no longer kept.`)
-      if (pick.key !== "p" && ctx.openView?.({ kind: JOB_VIEW, data: { id: job.id } })) return
-      printJob(ctx, registry, job)
     },
   }
 }
@@ -473,7 +416,6 @@ export function registerJobs(api: ExtensionAPI, registry: JobRegistry = hostBack
     }),
   )
   registerTasks(api, registry)
-  api.registerCommand(jobsCommand(registry))
   api.registerView(jobView(registry))
   // The session host stops a sub-agent's jobs when its owner ends.
   // Every job ends with Amira: asked to stop first, killed when the exit cannot wait longer.

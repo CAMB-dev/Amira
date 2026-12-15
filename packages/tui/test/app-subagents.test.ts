@@ -100,7 +100,7 @@ test("with sub-agents running, Esc says they go on, and quitting takes a second 
   await waitFor(() => (agent.tree?.children.length ?? 0) === 1, "the child")
   await Bun.sleep(100)
   terminal.send("\x1b[27u")
-  await shows("Interrupted · 1 sub-agent still running · /agents")
+  await shows("Interrupted · 1 sub-agent still running · /tasks")
   await idle()
   let quit = false
   void exited.then(() => {
@@ -276,7 +276,7 @@ test("after an interrupt, stopped and surviving sub-agents retain their final st
   await waitFor(() => /└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Stop me · explorer · \d+s · 0 tok/.test(live()), "both running")
   terminal.send("\x1b[27u")
   // The one it stopped may not have ended yet when the turn does.
-  await waitFor(() => /Interrupted · [12] sub-agents? still running · \/agents/.test(all()), "the interrupt")
+  await waitFor(() => /Interrupted · [12] sub-agents? still running · \/tasks/.test(all()), "the interrupt")
   await survivor!.result()
   await idle()
   await bus.flush()

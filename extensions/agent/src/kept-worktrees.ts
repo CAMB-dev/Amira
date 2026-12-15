@@ -1,6 +1,6 @@
 import path from "node:path"
 import type { ExtensionAPI } from "@amira/api"
-import type { KeptWorktreeInfo, KeptWorktrees } from "./agents-command.ts"
+import type { KeptWorktreeInfo, KeptWorktrees } from "./agent-tasks.ts"
 import {
   discardKept,
   extendKept,
@@ -27,7 +27,7 @@ export function sweepNotices(api: Pick<ExtensionAPI, "notify">): (sweep: SweepRe
     if (sweep.expiring.length) {
       const n = sweep.expiring.length
       api.notify(
-        `${n} sub-agent worktree${n === 1 ? "" : "s"} kept from earlier sessions ${n === 1 ? "is" : "are"} over ${days} days old and will be deleted from tomorrow on: ${sweep.expiring.map((w) => w.patch ?? w.dir).join(", ")}. /agents lists them to merge, keep or discard.`,
+        `${n} sub-agent worktree${n === 1 ? "" : "s"} kept from earlier sessions ${n === 1 ? "is" : "are"} over ${days} days old and will be deleted from tomorrow on: ${sweep.expiring.map((w) => w.patch ?? w.dir).join(", ")}. /tasks lists them to merge, keep or discard.`,
         "warning",
       )
     }
@@ -52,7 +52,7 @@ export async function inRepo<T>(git: RunGit, cwd: string, work: (root: string) =
   return work(root)
 }
 
-/** The worktrees of this repository that sub-agents left behind (not the ones in use), for /agents. */
+/** The worktrees of this repository that sub-agents left behind (not the ones in use), for /tasks. */
 export function keptWorktrees(deps: KeptWorktreesDeps): KeptWorktrees {
   return {
     list: async () => {

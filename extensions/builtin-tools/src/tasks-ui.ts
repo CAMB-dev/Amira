@@ -16,12 +16,13 @@ import {
   plural,
   type SessionControl,
   type SubagentInfo,
-  subagentTranscriptText,
+  type TaskEntry,
+  type TasksSource,
+  type TasksTab,
   textCells,
   type ViewSegment,
 } from "@amira/api"
-import { STOP_GRACE_MS } from "./jobs.ts"
-import { JOB_VIEW, jobsCommand } from "./jobs-ui.ts"
+import { jobTasks } from "./jobs-ui.ts"
 
 interface Task {
   kind: "job" | "monitor" | "agent"
@@ -101,39 +102,6 @@ function tasks(
 const taskName = (task: Task) => (task.kind === "monitor" ? `${task.id} monitor` : task.id)
 const taskTime = (task: Task, now: number) =>
   task.startedAt === undefined ? "" : formatElapsed((task.endedAt ?? now) - task.startedAt)
-
-/** A task that left the live list while it was still shown: its final state and end time. */
-function endedTask(task: Task, registry: BackgroundJobRegistry, session: SessionControl, now: number): Task {
-  if (task.kind === "agent") {
-    const agent = session.subagents().find((agent) => agent.id === task.id)
-    if (!agent) return { ...task, state: "stopped", endedAt: now }
-    const state = agentStatusState(agent)
-    const startedAt = agent.startedAt ?? task.startedAt
-    const endedAt =
-      startedAt !== undefined && agent.durationMs !== undefined ? startedAt + agent.durationMs : now
-    return {
-      ...task,
-      state: state === "working" || state === "queued" ? "stopped" : state,
-      startedAt,
-      endedAt,
-    }
-  }
-  const job = registry.get(task.id)
-  const state: AgentStatusState =
-    job?.status === "exited"
-      ? job.exitCode === 0
-        ? "done"
-        : "failed"
-      : job?.status === "failed"
-        ? "failed"
-        : "stopped"
-  return { ...task, state, endedAt: job?.endedAt ?? now }
-}
-
-/** "job1 · 7s · bun run dev --watch", as the /tasks picker and completions show a task. */
-function taskRow(task: Task, now: number, separator = "·"): string {
-  return [taskName(task), taskTime(task, now), task.label].filter(Boolean).join(` ${separator} `)
-}
 
 /**
  * Row widths from which a field shows. The id needs about a 120-column terminal (the margins
@@ -267,138 +235,113 @@ export function tasksPanel(
   }
 }
 
-/** Reuse the existing job output and sub-agent transcript views. */
-async function show(task: Task, registry: BackgroundJobRegistry, ctx: CommandContext) {
-  if (task.kind !== "agent") {
-    if (ctx.openView?.({ kind: JOB_VIEW, data: { id: task.id } })) return
-    return jobsCommand(registry).run(task.id, ctx)
-  }
-  if (ctx.openView?.({ kind: "subagent", data: { sessionId: task.id } })) return
-  const agents = ctx.session.subagents()
-  const agent = agents.find((agent) => agent.id === task.id)
-  if (!agent) throw new Error(`sub-agent ${task.id} is gone`)
-  ctx.print(subagentTranscriptText(agent, ctx.session.subagentMessages(task.id) ?? [], agents))
+/** The tab each command opens the hub on: /agents and /jobs are old names kept working. */
+const HUB_COMMANDS = [
+  { name: "tasks", tab: "all", hidden: false },
+  { name: "agents", tab: "agents", hidden: true },
+  { name: "jobs", tab: "jobs", hidden: true },
+] as const
+
+const HUB_TABS: { tab: Exclude<TasksTab, "all">; title: string }[] = [
+  { tab: "agents", title: "Sub-agents" },
+  { tab: "jobs", title: "Background jobs and monitors" },
+  { tab: "worktrees", title: "Worktrees kept with their changes" },
+]
+
+/** What the hub lists, as plain text for frontends without it (print mode, RPC). */
+export function tasksSummaryText(entries: readonly TaskEntry[], separator = "·"): string {
+  if (!entries.length)
+    return "Nothing in the background: no sub-agents, background jobs, monitors or kept worktrees."
+  const groups = HUB_TABS.flatMap(({ tab, title }) => {
+    const rows = entries.filter((e) => e.tab === tab)
+    if (!rows.length) return []
+    const width = Math.max(
+      ...rows.map((e) => (e.state ? AGENT_STATUS_BADGES[e.state].label : "review").length),
+    )
+    return [
+      `${title} (${rows.length})`,
+      ...rows.map((e) => {
+        const status = (e.state ? AGENT_STATUS_BADGES[e.state].label : "review").padEnd(width)
+        const fields = [e.id, e.title, e.kind, e.aside].filter(Boolean).join(` ${separator} `)
+        return `  ${"  ".repeat(e.depth ?? 0)}${status}  ${fields}`
+      }),
+    ]
+  })
+  return [
+    ...groups,
+    "Stopping, opening and reviewing these needs the interactive terminal UI: /tasks there.",
+  ].join("\n")
 }
 
-async function stop(task: Task, registry: BackgroundJobRegistry, ctx: CommandContext): Promise<boolean> {
-  if (task.kind === "agent") {
-    const agent = ctx.session.subagents().find((agent) => agent.id === task.id)
-    return !!agent && liveAgent(agent) && ctx.session.stopSubagent(task.id)
-  }
-  const job = registry.get(task.id)
-  if (!job || (job.status !== "starting" && job.status !== "running")) return false
-  const ended = await registry.stop(task.id, STOP_GRACE_MS)
-  return ended.status !== "starting" && ended.status !== "running"
+/** The ids each source lists, so an action goes to the one that knows the entry. */
+function owner(sources: readonly TasksSource[], id: string): TasksSource | undefined {
+  return sources.find((s) => s.entries().some((e) => e.id === id))
 }
 
-export function tasksCommand(registry: BackgroundJobRegistry): CommandDefinition {
+/** One source over several: their entries one after another, each action to the entry's own. */
+export function combineTasks(sources: readonly TasksSource[]): TasksSource {
   return {
-    name: "tasks",
-    description: "Show or stop live jobs, monitors and sub-agents",
-    args: {
-      hint: "[list|view <id>|<id>|stop <id|all>]",
-      complete(prefix, ctx) {
-        const live = tasks(registry, ctx.session)
-        const action = /^(stop|view)\s/.exec(prefix)?.[1]
-        const candidates = live.map((task) => ({
-          value: `${action ? `${action} ` : ""}${task.id}`,
-          description: `${AGENT_STATUS_BADGES[task.state].label} · ${taskRow(task, Date.now())}`,
-        }))
-        if (action === "stop" && live.length)
-          candidates.push({ value: "stop all", description: "Stop every live task" })
-        if (!action)
-          candidates.push(
-            { value: "list", description: "List live tasks" },
-            { value: "view", description: "View a live task" },
-            { value: "stop", description: "Stop a live task" },
-          )
-        return candidates
-      },
+    entries: () => sources.flatMap((s) => s.entries()),
+    refresh: async () => {
+      await Promise.all(sources.map((s) => s.refresh?.()))
     },
-    async run(args, ctx) {
-      const live = tasks(registry, ctx.session)
-      const stopping = /^stop(?:\s+(.*))?$/.exec(args)
-      const viewing = /^view(?:\s+(.*))?$/.exec(args)
-      const ref = (stopping?.[1] ?? viewing?.[1] ?? args).trim()
-      if (stopping && !stopping[1]?.trim()) throw new Error("say which task to stop: /tasks stop <id|all>")
-      if (viewing && !viewing[1]?.trim()) throw new Error("say which task to view: /tasks view <id>")
-      if (stopping && ref === "all") {
-        const stopped = await Promise.all(live.map((task) => stop(task, registry, ctx)))
-        const count = stopped.filter(Boolean).length
-        return ctx.print(
-          live.length
-            ? `Stopped ${plural(count, "background task")}.${count < live.length ? " Some tasks have ended or are still stopping." : ""}`
-            : "No live background tasks.",
-        )
+    view: (id) => owner(sources, id)?.view?.(id),
+    print: (id) => owner(sources, id)?.print?.(id),
+    async stop(ids) {
+      const outcomes = []
+      for (const source of sources) {
+        const mine = ids.filter((id) => source.entries().some((e) => e.id === id))
+        if (mine.length && source.stop) outcomes.push(await source.stop(mine))
       }
-      if (args && args !== "list") {
-        const task = live.find((task) => task.id === ref)
-        if (!task) throw new Error(`no live task "${ref}"; /tasks lists them`)
-        if (stopping)
-          return ctx.print(
-            (await stop(task, registry, ctx))
-              ? `Stopped ${task.id}.`
-              : `${task.id} has ended or is still stopping.`,
-          )
-        return show(task, registry, ctx)
+      if (!outcomes.length) return { text: "Nothing to stop." }
+      return {
+        text: outcomes.map((o) => o.text).join("\n"),
+        ...(outcomes.some((o) => o.level === "warning") ? { level: "warning" as const } : {}),
       }
-      if (!live.length) return ctx.print("No live background tasks. /jobs and /agents show completed work.")
-      const separator = () => ctx.glyphs?.().separator ?? "·"
-      const rows = live.map((task) => taskRow(task, Date.now(), separator()))
-      const ended: (Task | undefined)[] = []
-      if (ctx.frontend === "print")
-        return ctx.print(
-          live.map((task, i) => `${AGENT_STATUS_BADGES[task.state].label} ${rows[i]}`).join("\n"),
-        )
-      const pick = await ctx.ui.choose("Background tasks", rows, {
-        sections: [{ at: 0, choose: ctx.openView ? "open" : "print", keys: [{ key: "x", label: "stop" }] }],
-        optionStatuses: live.map((task) => task.state),
-        descriptions: live.map((task) => oneLine(task.last)),
-        // The same tasks in the same order: only their times, states and last lines move on.
-        // One that ends keeps its row with its final state and its time stopped at the end.
-        live: () => {
-          const now = new Map(tasks(registry, ctx.session).map((task) => [task.id, task]))
-          const shown = live.map((task, i) => {
-            const current = now.get(task.id)
-            if (current) return current
-            ended[i] ??= endedTask(task, registry, ctx.session, Date.now())
-            return ended[i]
-          })
-          return {
-            optionLabels: shown.map((task) => taskRow(task, Date.now(), separator())),
-            optionStatuses: shown.map((task) => task.state),
-            descriptions: shown.map((task) => oneLine(task.last)),
-          }
-        },
-        signal: ctx.signal,
-      })
-      if (!pick) return
-      const task = live[rows.indexOf(pick.option)]
-      if (!task) return
-      if (pick.key === "x") {
-        const current = tasks(registry, ctx.session).find((t) => t.id === task.id)
-        if (!current) return ctx.print(`${task.id} has already ended.`)
-        const ok = await ctx.ui.confirm(`Stop ${task.id}?`, clip(task.label, 120), {
-          signal: ctx.signal,
-          tone: "warning",
-        })
-        if (!ok) return
-        return ctx.print(
-          (await stop(task, registry, ctx))
-            ? `Stopped ${task.id}.`
-            : `${task.id} has ended or is still stopping.`,
-        )
-      }
-      await show(task, registry, ctx)
     },
+    review: async (id, ctx) => owner(sources, id)?.review?.(id, ctx),
+    merge: (id) => owner(sources, id)?.merge?.(id) ?? Promise.resolve({ text: `${id} is gone.` }),
+    keep: (id) => owner(sources, id)?.keep?.(id) ?? Promise.resolve({ text: `${id} is gone.` }),
+    discard: (id) => owner(sources, id)?.discard?.(id) ?? Promise.resolve({ text: `${id} is gone.` }),
   }
+}
+
+/**
+ * /tasks: the tasks hub, one interactive place for sub-agents, background jobs, monitors and
+ * the worktrees sub-agents kept. It takes no arguments: viewing, stopping, printing and
+ * reviewing are keys inside it. /agents and /jobs open it on their tab and are left out of
+ * completion and /help. Frontends without the hub get a plain-text summary.
+ */
+export function tasksCommands(
+  registry: BackgroundJobRegistry,
+  agents: (ctx: CommandContext) => TasksSource | undefined = () => undefined,
+): CommandDefinition[] {
+  return HUB_COMMANDS.map(({ name, tab, hidden }) => ({
+    name,
+    description: "Sub-agents, background jobs, monitors and kept worktrees: see, open, stop or review them",
+    ...(hidden ? { hidden } : {}),
+    async run(args, ctx) {
+      if (args)
+        ctx.print(
+          `/${name} takes no arguments: the tasks hub is interactive, its keys open, print, stop and review.`,
+        )
+      const agentSource = agents(ctx)
+      const separator = () => ctx.glyphs?.().separator ?? "·"
+      const jobs = jobTasks(registry, Date.now, separator)
+      const source = combineTasks([...(agentSource ? [agentSource] : []), jobs])
+      await source.refresh?.()
+      if (ctx.openTasks && (await ctx.openTasks(source, { tab }))) return
+      ctx.print(tasksSummaryText(source.entries(), ctx.glyphs?.().separator))
+    },
+  }))
 }
 
 export function registerTasks(api: ExtensionAPI, registry: BackgroundJobRegistry): void {
   const streams = new Map<string, string>()
   let lastDeltaRender = 0
   api.registerPanel(tasksPanel(registry, () => api.session?.(), streams))
-  api.registerCommand(tasksCommand(registry))
+  for (const command of tasksCommands(registry, (ctx) => api.useService("agent.tasks")?.(ctx)))
+    api.registerCommand(command)
   api.on("message.start", (e) => {
     if (e.parentSessionId !== undefined) streams.delete(e.sessionId)
   })

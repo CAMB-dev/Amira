@@ -1,16 +1,11 @@
 import { expect, test } from "bun:test"
 import { type CommandContext, type Extension, emptyUsage, type SubagentInfo } from "@amira/api"
 import { Agent } from "@amira/core"
-import { agentsCommand } from "../../../extensions/agent/src/agents-command.ts"
-import { subagentView } from "../../../extensions/agent/src/subagent-view.ts"
 import { closeImageApp, exchange, userTexts, waitFor } from "./app-harness.ts"
 import { focusFixture } from "./conversation-focus-fixture.ts"
+import { tasksHub } from "./tasks-hub-fixture.ts"
 
 const F6 = "\x1b[17~"
-const agentViews: Extension = (api) => {
-  api.registerCommand(agentsCommand())
-  api.registerView(subagentView(api))
-}
 
 async function agentsFixture(mode: "fullscreen") {
   const child: SubagentInfo = {
@@ -27,7 +22,7 @@ async function agentsFixture(mode: "fullscreen") {
   const s = await focusFixture(mode, [{ text: "Owned reply" }], "/work/design", {
     cols: 90,
     rows: 32,
-    extensions: [agentViews],
+    extensions: [tasksHub],
     control: {
       subagents: () => [child],
       subagentMessages: () => [],
@@ -52,14 +47,10 @@ async function close(s: Awaited<ReturnType<typeof focusFixture>>) {
 
 async function selectMainChildThenFocus(s: Awaited<ReturnType<typeof agentsFixture>>) {
   s.terminal.send("/agents\r")
-  await waitFor(
-    () => s.live().includes("Sub-agents") && s.live().includes("Main child"),
-    "main agents picker",
-  )
-  expect(s.host.ui.pending).toHaveLength(1)
-  // One terminal chunk: the picker resolves synchronously, /design focuses the owned
-  // conversation, then the /agents promise resumes and attempts to open the main child.
-  s.terminal.send("\r/design\r")
+  await waitFor(() => s.live().includes("this session") && s.live().includes("Main child"), "main tasks hub")
+  // One terminal chunk: the main child is selected, the hub closes and /design focuses the
+  // owned conversation; nothing of the main session's may follow it into the foreground.
+  s.terminal.send("\x03/design\r")
   await waitFor(() => !!s.context(), "design command from the same input chunk")
   await s.bus.flush()
   await Bun.sleep(80)
@@ -103,34 +94,35 @@ function delayedView(placement: "fullscreen" | "dock") {
 }
 
 for (const mode of ["fullscreen"] as const) {
-  test(`${mode}: /agents picker continuation cannot show a main child over owned focus or steal input`, async () => {
+  test(`${mode}: the tasks hub closed in the same chunk cannot show a main child over owned focus or steal input`, async () => {
     const s = await agentsFixture(mode)
     try {
       await selectMainChildThenFocus(s)
       expect(s.live()).toContain("Design · fixture")
       expect(s.live()).not.toContain("task: MAIN CHILD PRIVATE TASK")
       expect(s.live()).not.toContain("x stop")
-      s.terminal.send("Owned input after agents picker\r")
+      expect(s.live()).not.toContain("this session")
+      s.terminal.send("Owned input after the tasks hub\r")
       await waitFor(
-        () => userTexts(s.owned).includes("Owned input after agents picker"),
-        "owned input after picker continuation",
+        () => userTexts(s.owned).includes("Owned input after the tasks hub"),
+        "owned input after the hub",
       )
       await s.ownedBus.flush()
       expect(userTexts(s.agent)).toEqual(["Main history"])
-      expect(userTexts(s.owned)).toEqual(["Design history", "Owned input after agents picker"])
+      expect(userTexts(s.owned)).toEqual(["Design history", "Owned input after the tasks hub"])
     } finally {
       await close(s)
     }
   })
 
-  test(`${mode}: a late /agents main child view cannot confirm or stop a child while owned focus is foreground`, async () => {
+  test(`${mode}: after the tasks hub, x and y cannot stop a main child while owned focus is foreground`, async () => {
     const s = await agentsFixture(mode)
     try {
       await selectMainChildThenFocus(s)
       s.terminal.send("x")
       await Bun.sleep(80)
       const confirmations = s.host.ui.pending.filter((request) => request.kind === "confirm")
-      // Exercise the real confirmation keys too: a leaked main view must never gain
+      // Exercise the real confirmation keys too: a leaked main hub or view must never gain
       // authority to stop its child just because the next keys answer its dialog.
       s.terminal.send("y\r")
       await Bun.sleep(80)

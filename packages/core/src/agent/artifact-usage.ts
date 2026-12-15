@@ -113,7 +113,7 @@ export async function pruneArtifacts(
 ): Promise<{ removed: number; bytes: number }> {
   if (session.children.length) {
     throw new Error(
-      "cannot prune artifacts while a sub-agent is running, queued or idle; wait for it to finish or stop it (/agents stop)",
+      "cannot prune artifacts while a sub-agent is running, queued or idle; wait for it to finish or stop it (/tasks)",
     )
   }
   let removed = 0

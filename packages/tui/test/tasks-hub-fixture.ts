@@ -1,4 +1,28 @@
-import type { TaskEntry, TaskOutcome, TasksSource } from "@amira/api"
+import type { Extension, TaskEntry, TaskOutcome, TasksSource } from "@amira/api"
+import { JobRegistry } from "@amira/proc"
+import { agentTasks } from "../../../extensions/agent/src/agent-tasks.ts"
+import { subagentView } from "../../../extensions/agent/src/subagent-view.ts"
+import { registerJobs } from "../../../extensions/builtin-tools/src/jobs-ui.ts"
+
+/** The sub-agent viewer and `/view-subagent <id>`, which opens it on that sub-agent. */
+export const subagentViewer: Extension = (api) => {
+  api.registerView(subagentView(api))
+  api.registerCommand({
+    name: "view-subagent",
+    description: "Open a sub-agent's view (test)",
+    run: (args, ctx) => {
+      const id = args.trim() || ctx.session.subagents().at(-1)?.id
+      if (!id || !ctx.openView?.({ kind: "subagent", data: { sessionId: id } })) ctx.print("No sub-agents.")
+    },
+  })
+}
+
+/** The tasks hub as the builtin tools and the agent extension provide it, over no real jobs. */
+export const tasksHub: Extension = (api) => {
+  registerJobs(api, new JobRegistry({ start: () => ({ stop: () => {} }) }))
+  api.provideService("agent.tasks", (ctx) => agentTasks(ctx))
+  api.registerView(subagentView(api))
+}
 
 /** A sub-agent, a nested one, a finished and a failed one, two jobs, a monitor and two kept worktrees. */
 export function sampleEntries(): TaskEntry[] {

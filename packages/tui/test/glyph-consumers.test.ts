@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test"
 import { emptyUsage } from "@amira/api"
 import { ThemeRegistry } from "@amira/host"
-import { agentsCommand } from "../../../extensions/agent/src/index.ts"
-import { subagentView } from "../../../extensions/agent/src/subagent-view.ts"
 import { setup, waitFor } from "./app-harness.ts"
+import { subagentViewer } from "./tasks-hub-fixture.ts"
 
 function asciiThemes() {
   const themes = new ThemeRegistry()
@@ -17,7 +16,7 @@ function asciiThemes() {
   return themes
 }
 
-test("the actual /agents viewer uses configured ASCII message and Markdown glyphs", async () => {
+test("the actual sub-agent viewer uses configured ASCII message and Markdown glyphs", async () => {
   const app = await setup([], {
     cols: 80,
     rows: 30,
@@ -45,16 +44,11 @@ test("the actual /agents viewer uses configured ASCII message and Markdown glyph
         },
       ],
     },
-    extensions: [
-      (api) => {
-        api.registerCommand(agentsCommand())
-        api.registerView(subagentView(api))
-      },
-    ],
+    extensions: [subagentViewer],
   })
   app.host.setSessionControl(app.commands!.control, () => app.agent)
   try {
-    app.terminal.send("/agents view child\r")
+    app.terminal.send("/view-subagent child\r")
     await waitFor(() => app.screen.inAltScreen && app.live().includes("ASCII bullet"), "agents Markdown")
     expect(app.live()).toContain("* ASCII bullet")
     expect(app.live()).toContain("> ASCII quote")
