@@ -159,12 +159,19 @@ export interface ProviderAdmin {
    * account or a remembered registration) again, a new account with `new`, or by default the
    * active account when it is signed out, else the only signed-out one, else the only
    * remembered registration, else a new account. `onUrl` gets a URL to show in case no browser
-   * opens (without identifying hints). The account becomes the active one. Rejects with a
-   * message to show.
+   * opens (without identifying hints). `onBrowser` then says whether the system browser was
+   * started (false: no opener, e.g. no display; hosts before API 0.1.79 never call it). The
+   * account becomes the active one. Rejects with a message to show.
    */
   login?(
     provider: string,
-    opts?: { account?: string; new?: boolean; onUrl?: (url: string) => void; signal?: AbortSignal },
+    opts?: {
+      account?: string
+      new?: boolean
+      onUrl?: (url: string) => void
+      onBrowser?: (opened: boolean) => void
+      signal?: AbortSignal
+    },
   ): Promise<ProviderLoginResult>
   /**
    * Signs out `account` (default the active one), or all with `all`, removing it from

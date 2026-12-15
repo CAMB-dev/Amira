@@ -11,6 +11,7 @@ import {
   type ChatgptOptions,
   chatgptAccountsOf,
   fileCapabilityMemory,
+  openBrowser,
   readChatgptModels,
   withChatgptProvider,
 } from "../src/chatgpt.ts"
@@ -383,4 +384,12 @@ test("plan models carry no price, so plan usage costs nothing in Amira", async (
   const { ai, admin } = setup()
   await admin.login!("chatgpt")
   expect(ai.model("chatgpt/gpt-plan-1").cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
+})
+
+test("login says whether the browser was started; Linux without a display has none to start", async () => {
+  const { admin } = setup()
+  const said: boolean[] = []
+  await admin.login!("chatgpt", { onBrowser: (opened) => said.push(opened) })
+  expect(said).toEqual([true])
+  expect(await openBrowser("https://example.com/", "linux", {})).toBe(false)
 })
