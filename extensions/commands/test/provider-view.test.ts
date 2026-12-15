@@ -37,6 +37,8 @@ function makeHub(
   const pages: ProviderPage[] = []
   const printed: string[] = []
   let confirmAnswer = true
+  /** Each confirmation asked, with the message on screen when it was asked. */
+  const asked: { question: string; message?: string }[] = []
   const admin: ProviderAdmin = {
     dialects: () => ["openai-chat", "openai-responses", "anthropic-messages", "google-gemini"],
     cachedVendors: () => [
@@ -143,7 +145,10 @@ function makeHub(
       printed.push(text)
     },
     prompt: async () => undefined,
-    confirm: async () => confirmAnswer,
+    confirm: async (question) => {
+      asked.push({ question, ...(data.message ? { message: data.message.text } : {}) })
+      return confirmAnswer
+    },
     setState: (patch) => {
       lastPatch = patch
     },
@@ -173,6 +178,7 @@ function makeHub(
     confirm: (answer: boolean) => {
       confirmAnswer = answer
     },
+    asked,
     closed: () => closed,
     redraws: () => redraws,
     lastPatch: () => lastPatch,
@@ -183,7 +189,11 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
 }
 
-function withChatgpt(hub: ReturnType<typeof makeHub>, accounts: ProviderAccount[]) {
+function withChatgpt(
+  hub: ReturnType<typeof makeHub>,
+  accounts: ProviderAccount[],
+  opts: { ignoreAbort?: boolean } = {},
+) {
   const calls: string[] = []
   let finish: ((firstUse: boolean) => void) | undefined
   Object.assign(hub.data.admin, {
@@ -195,7 +205,7 @@ function withChatgpt(hub: ReturnType<typeof makeHub>, accounts: ProviderAccount[
       calls.push(`login ${o?.account ?? (o?.new ? "new" : "default")}`)
       o?.onUrl?.("https://auth.example/authorize")
       return new Promise((resolve, reject) => {
-        o?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
+        if (!opts.ignoreAbort) o?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
         finish = (firstUse) =>
           resolve({
             message: "Signed in as new@example.com.",
@@ -408,7 +418,7 @@ test("ChatGPT page: accounts with the active one, signed-out rows, switch and si
   hub.event({ type: "activate", id: "chatgpt.cancel", key: "chatgpt.cancel" })
   await settle()
   expect(hub.data.login).toBeUndefined()
-  expect(hub.data.message?.text).toBe("Sign-in cancelled; nothing changed.")
+  expect(hub.data.message?.text).toBe("Sign-in cancelled.")
   expect(hub.closed()).toBe(0)
 })
 
@@ -427,9 +437,7 @@ test("Continue with ChatGPT waits for the browser in the page, then shows the on
   expect(json).toContain("You're using your ChatGPT plan")
   expect(json).toContain('"label":"Got it"')
   // The new account is active, but the model stays: pick one with u.
-  expect(hub.data.message?.text).toBe(
-    "Signed in as new@example.com. Pick a model with u to start using your ChatGPT plan.",
-  )
+  expect(hub.data.message?.text).toBe("Signed in as new@example.com. Pick a model with u.")
   hub.event({ type: "activate", id: "chatgpt.notice.ok", key: "chatgpt.notice.ok" })
   await settle()
   expect(chat.calls).toEqual(["login new", "notice u9"])
@@ -478,4 +486,130 @@ test("remembered registrations are Sign in again rows; Enter on one signs it in 
   hub.event({ type: "activate", id: "chatgpt.accounts", key: "remembered:r1" })
   expect(chat.calls).toEqual(["login r1"])
   expect(hub.json()).toContain("Signing in again as old@example.com")
+})
+
+test("while signing in, an action that closes the hub asks first; Close and Esc cancel the sign-in and say so", async () => {
+  const hub = makeHub(PLAN)
+  withChatgpt(hub, [{ id: "u1", email: "a@example.com", active: true, signedOut: false }])
+  hub.event({ type: "activate", id: "providers.cards", key: CHATGPT_KEY })
+  hub.event({ type: "activate", id: "chatgpt.continue", key: "chatgpt.continue" })
+  const login = hub.data.login!
+  // No: the sign-in goes on and the hub stays.
+  hub.confirm(false)
+  hub.event({ type: "key", key: "u" })
+  await settle()
+  expect(hub.asked.at(-1)?.question).toBe("Cancel the sign-in in progress?")
+  expect(hub.actions).toEqual([])
+  expect(hub.closed()).toBe(0)
+  expect(hub.data.login).toBe(login)
+  expect(hub.data.message?.text).toBe("Still waiting for the browser.")
+  // Yes: cancelled, then the action.
+  hub.confirm(true)
+  hub.event({ type: "activate", id: "providers.close", key: "providers.close" })
+  await settle()
+  expect(login.controller.signal.aborted).toBe(true)
+  expect(hub.actions.at(-1)).toEqual({ kind: "close" })
+  expect(hub.closed()).toBe(1)
+  expect(hub.printed.at(-1)).toBe("Sign-in cancelled.")
+  // Esc (the host closing the view) cannot ask: it cancels and says so.
+  const hub2 = makeHub(PLAN)
+  withChatgpt(hub2, [])
+  hub2.ctx.state.selected["providers.cards"] = CHATGPT_KEY
+  hub2.event({ type: "key", key: "c" })
+  expect(hub2.data.login).toBeDefined()
+  hub2.view.onClose!(hub2.data)
+  await settle()
+  expect(hub2.printed.at(-1)).toBe("Sign-in cancelled.")
+})
+
+test("c on the wall opens the ChatGPT page and starts the sign-in there; the Add page button does too", () => {
+  const hub = makeHub(PLAN)
+  const chat = withChatgpt(hub, [])
+  hub.ctx.state.selected["providers.cards"] = CHATGPT_KEY
+  hub.event({ type: "key", key: "c" })
+  expect(hub.pages).toEqual([{ page: "chatgpt" }])
+  expect(chat.calls).toEqual(["login new"])
+  const json = hub.json()
+  expect(json).toContain("https://auth.example/authorize")
+  expect(json).toContain('"id":"chatgpt.cancel"')
+  // Without an opened browser the page does not claim one opened.
+  expect(json).toContain("Open this link in a browser on this computer:")
+  expect(json).not.toContain("Amira opened your browser")
+
+  const add = makeHub(PLAN)
+  const addChat = withChatgpt(add, [])
+  add.event({ type: "key", key: "a" })
+  expect(add.json()).toContain('"label":"Continue with ChatGPT"')
+  add.event({ type: "activate", id: "providers.add.chatgpt", key: "providers.add.chatgpt" })
+  // One page at a time over the wall: the ChatGPT page replaced the Add page.
+  expect(add.pages).toEqual([{ page: "chatgpt" }])
+  expect(addChat.calls).toEqual(["login new"])
+})
+
+test("a sign-in that finishes after Cancel says so and keeps the first-use notice", async () => {
+  const hub = makeHub(PLAN)
+  const chat = withChatgpt(hub, [], { ignoreAbort: true })
+  hub.event({ type: "activate", id: "providers.cards", key: CHATGPT_KEY })
+  hub.event({ type: "key", key: "c" })
+  hub.event({ type: "activate", id: "chatgpt.cancel", key: "chatgpt.cancel" })
+  expect(hub.data.message?.text).toBe("Cancelling the sign-in.")
+  chat.finish(true)
+  await settle()
+  expect(hub.data.message?.text).toBe(
+    "The sign-in finished before it could be cancelled. Signed in as new@example.com. Pick a model with u.",
+  )
+  expect(hub.data.notice).toEqual({ account: "u9" })
+})
+
+test("Switch and Sign out act on the selected row only, and the buttons follow the selection", async () => {
+  const hub = makeHub(PLAN, { provider: "chatgpt", model: "gpt-plan-1" })
+  const chat = withChatgpt(hub, [
+    { id: "u1", email: "a@example.com", active: true, signedOut: false },
+    { id: "u3", email: "c@example.com", active: false, signedOut: true },
+  ])
+  Object.assign(hub.data.admin, { rememberedAccounts: () => [{ id: "r1", email: "old@example.com" }] })
+  // On the wall, s and o open the page to pick the account.
+  hub.ctx.state.selected["providers.cards"] = CHATGPT_KEY
+  hub.event({ type: "key", key: "s" })
+  expect(hub.pages).toEqual([{ page: "chatgpt" }])
+  expect(hub.data.message?.text).toBe("Pick the account to switch to.")
+  // The first row (the active account) is selected: Sign out, no Switch.
+  let json = hub.json()
+  expect(json).toContain('"label":"Sign out"')
+  expect(json).not.toContain('"label":"Switch"')
+  hub.event({ type: "key", key: "s" })
+  expect(hub.data.message?.text).toBe("a@example.com is already the active account.")
+  // A signed-out row: Sign in again, and s/o say why not.
+  hub.ctx.state.selected["chatgpt.accounts"] = "u3"
+  hub.event({ type: "select", id: "chatgpt.accounts", key: "u3" })
+  json = hub.json()
+  expect(json).toContain('"label":"Sign in again"')
+  expect(json).not.toContain('"label":"Sign out"')
+  hub.event({ type: "key", key: "s" })
+  expect(hub.data.message?.text).toBe("c@example.com is already signed out; sign in again first.")
+  hub.event({ type: "key", key: "o" })
+  expect(hub.data.message?.text).toBe("c@example.com is already signed out; sign in again first.")
+  hub.ctx.state.selected["chatgpt.accounts"] = "remembered:r1"
+  hub.event({ type: "select", id: "chatgpt.accounts", key: "remembered:r1" })
+  hub.event({ type: "key", key: "o" })
+  expect(hub.data.message?.text).toBe("old@example.com is already signed out; sign in again first.")
+  await settle()
+  expect(chat.calls).toEqual([])
+  hub.event({ type: "activate", id: "chatgpt.again", key: "chatgpt.again" })
+  expect(chat.calls).toEqual(["login r1"])
+})
+
+test("signing out the account in use warns in the view before the user confirms", async () => {
+  const hub = makeHub(PLAN, { provider: "chatgpt", model: "gpt-plan-1" })
+  const chat = withChatgpt(hub, [{ id: "u1", email: "a@example.com", active: true, signedOut: false }])
+  hub.event({ type: "activate", id: "providers.cards", key: CHATGPT_KEY })
+  hub.confirm(true)
+  hub.event({ type: "key", key: "o" })
+  await settle()
+  expect(hub.asked.at(-1)?.question).toBe("Sign out a@example.com?")
+  expect(hub.asked.at(-1)?.message).toContain(
+    "It is the account in use: requests to ChatGPT plan models will fail",
+  )
+  expect(hub.asked.at(-1)?.message).toContain("Amira remembers the account (without tokens)")
+  expect(chat.calls).toEqual(["logout u1"])
 })

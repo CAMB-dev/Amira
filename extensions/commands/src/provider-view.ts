@@ -12,16 +12,19 @@ import {
   type ViewDefinition,
 } from "@amira/api"
 import { accountName, CONTINUE_WITH_CHATGPT, canSignIn } from "./chatgpt-command.ts"
+import { addPage } from "./provider-add-page.ts"
 import {
-  addPage,
   BTN,
   BTN_ADD_CHATGPT,
   BTN_ADD_SELECTED_VENDOR,
   BTN_CUSTOM,
   CARDS_ID,
   CHATGPT,
+  CLOSE_ID,
   COPY,
+  cellWidth,
   chatgptPage,
+  hintBar,
   type LoginState,
   MANAGE_USAGE,
   messageNode,
@@ -32,6 +35,7 @@ import {
   providerPage,
   REMEMBERED,
   SEARCH_ID,
+  selectedAccountRow,
   VENDOR_FILTER_ID,
   VENDOR_LIST_ID,
   wallCards,
@@ -83,6 +87,8 @@ export interface ProviderHubData {
   selected?: string
   /** The account selected on the ChatGPT page. */
   account?: string
+  /** The button to focus on the page `open` opens, e.g. the one that was used. */
+  focus?: string
 }
 
 const KEYS = ["a", "u", "e", "k", "t", "d", "c", "s", "o", "m"] as const
@@ -96,6 +102,8 @@ function pageContext(
     session: data.session,
     admin: data.admin,
     tests: data.tests,
+    // One frame reads accounts and settings once.
+    memo: new Map(),
     sep: ctx.glyphs?.separator ?? "·",
     more: ctx.glyphs?.more ?? "…",
     width: ctx.width,
@@ -119,6 +127,7 @@ function wall(data: ProviderHubData, ctx: UiContext): UiNode {
   const query = ctx.state.inputValues[SEARCH_ID] ?? ""
   const cards = wallCards(pc, query)
   const shown = listedProviders(pc).length + (canSignIn(data.admin) ? 1 : 0)
+  const title = `Providers  ${shown}`
   return {
     type: "column",
     children: [
@@ -130,7 +139,7 @@ function wall(data: ProviderHubData, ctx: UiContext): UiNode {
             { kind: "text", text: "Providers" },
             { kind: "muted", text: `  ${shown}` },
           ],
-          right: nowLine(pc),
+          right: nowLine(pc, ctx.width - cellWidth(title) - 3),
         },
       },
       {
@@ -141,29 +150,50 @@ function wall(data: ProviderHubData, ctx: UiContext): UiNode {
       ...noticeNode(pc),
       ...(query.trim() && cards.length === 1 ? [fixedText(`No provider matches "${query.trim()}".`)] : []),
       { node: { type: "cards", id: CARDS_ID, items: cards, minWidth: 32, maxColumns: 4 } },
-      { size: 1, node: { type: "bar", left: wallHint(pc, ctx.state.selected[CARDS_ID]) } },
+      { size: 1, node: hintBar(wallHint(pc, ctx.state.selected[CARDS_ID])) },
     ],
   }
 }
 
 /** Unified provider hub: a wall of status cards; Enter drills into a full-width page per provider. */
 export function providerView(): ViewDefinition<ProviderHubData> {
-  // Always deliver the chosen action BEFORE control.close(), because close() synchronously triggers
-  // onClose() -> onAction({ kind: "close" }); settling the real action first prevents close from winning.
-  const dispatch = (data: ProviderHubData, control: UiControl, action: ProviderHubAction) => {
-    data.onAction(action)
-    control.close()
-  }
-
   const say = (data: ProviderHubData, control: UiControl, text: string, tone: Status["tone"] = "text") => {
     data.message = { text, tone }
     control.requestRender()
   }
 
-  const openPage = (data: ProviderHubData, control: UiControl, page: ProviderPage) => {
+  /** The view may have closed when a sign-in settles; printing then is best effort. */
+  const print = (control: UiControl, text: string, level?: "info" | "warning" | "error") => {
+    try {
+      control.print(text, level)
+    } catch {}
+  }
+
+  // Always deliver the chosen action BEFORE control.close(), because close() synchronously triggers
+  // onClose() -> onAction({ kind: "close" }); settling the real action first prevents close from winning.
+  // A sign-in in progress is cancelled only when the user agrees.
+  const dispatch = (data: ProviderHubData, control: UiControl, action: ProviderHubAction) => {
+    const go = () => {
+      data.onAction(action)
+      control.close()
+    }
+    const login = data.login
+    if (!login) return go()
+    void control
+      .confirm("Cancel the sign-in in progress?", { yes: "cancels it", no: "keeps waiting" })
+      .then((yes) => {
+        if (!yes) return say(data, control, "Still waiting for the browser.", "muted")
+        if (data.login === login) cancelLogin(data)
+        go()
+      })
+  }
+
+  /** Opens a page over the wall; one at a time, so Esc always goes back to the wall. */
+  const openPage = (data: ProviderHubData, control: UiControl, page: ProviderPage, focus?: string) => {
     data.message = undefined
     const focused =
-      page.page === "chatgpt"
+      focus ??
+      (page.page === "chatgpt"
         ? data.notice
           ? CHATGPT.gotIt
           : chatgptSummary({ ...data, sep: "·" }).ready
@@ -171,7 +201,9 @@ export function providerView(): ViewDefinition<ProviderHubData> {
             : CHATGPT.continue
         : page.page === "provider"
           ? BTN.use
-          : undefined
+          : undefined)
+    if (data.page) control.popPage()
+    data.page = page
     control.pushPage({ data: page, ...(focused ? { state: { focused } } : {}) })
   }
 
@@ -199,64 +231,94 @@ export function providerView(): ViewDefinition<ProviderHubData> {
     }
   }
 
+  const rememberedAccounts = (data: ProviderHubData) => {
+    try {
+      return canSignIn(data.admin) ? (data.admin.rememberedAccounts?.(CHATGPT_PROVIDER) ?? []) : []
+    } catch {
+      return []
+    }
+  }
+
+  /** Which accounts are signed in, to tell whether a cancelled sign-in changed anything. */
+  const signedInSet = (data: ProviderHubData) =>
+    accounts(data)
+      .filter((a) => !a.signedOut)
+      .map((a) => a.id)
+      .sort()
+      .join(" ")
+
   const startLogin = (data: ProviderHubData, control: UiControl, account?: string) => {
     if (!canSignIn(data.admin)) return
     if (data.login) return say(data, control, "Already waiting for the browser.", "muted")
     const known = account ? accounts(data).find((a) => a.id === account) : undefined
-    const remembered = account
-      ? data.admin.rememberedAccounts?.(CHATGPT_PROVIDER).find((r) => r.id === account)
-      : undefined
+    const remembered = account ? rememberedAccounts(data).find((r) => r.id === account) : undefined
     const again = known ? accountName(known) : remembered ? (remembered.email ?? remembered.id) : undefined
+    const before = signedInSet(data)
     const controller = new AbortController()
     const login: LoginState = { controller, ...(again ? { again } : {}) }
+    const settled = () => {
+      if (data.login === login) data.login = undefined
+    }
     data.login = login
     data.message = undefined
-    control.print(`${CONTINUE_WITH_CHATGPT}: opening your browser to sign in…`)
+    print(control, `${CONTINUE_WITH_CHATGPT}: signing in through your browser…`)
     control.requestRender()
     data.admin
       .login(CHATGPT_PROVIDER, {
         ...(account ? { account } : { new: true }),
         onUrl: (url) => {
           login.url = url
-          control.print(`If no browser opened, visit: ${url}`)
+          print(control, `If no browser opened, open this link in a browser on this computer: ${url}`)
+          control.requestRender()
+        },
+        onBrowser: (opened) => {
+          login.browser = opened
           control.requestRender()
         },
         signal: controller.signal,
       })
       .then((r) => {
-        if (data.login !== login) return
-        data.login = undefined
-        control.print(r.message)
+        settled()
+        print(control, r.message)
         const usingPlan = data.session.info().model.provider === CHATGPT_PROVIDER
+        const signedIn = `Signed in as ${accountName(r.account)}.${usingPlan ? "" : " Pick a model with u."}`
+        // Cancel came too late: the tokens were already saved.
         say(
           data,
           control,
-          usingPlan ? r.message : `${r.message} Pick a model with u to start using your ChatGPT plan.`,
+          login.cancelled ? `The sign-in finished before it could be cancelled. ${signedIn}` : signedIn,
           "success",
         )
         if (r.firstUse) {
           data.notice = { account: r.account.id }
-          control.print(CHATGPT_FIRST_USE_TEXT)
+          print(control, CHATGPT_FIRST_USE_TEXT)
           control.focus(CHATGPT.gotIt)
         }
       })
       .catch((error: unknown) => {
-        if (data.login !== login) return
-        data.login = undefined
-        if (controller.signal.aborted)
-          return say(data, control, "Sign-in cancelled; nothing changed.", "muted")
+        settled()
+        if (login.cancelled || controller.signal.aborted) {
+          const text =
+            signedInSet(data) === before
+              ? "Sign-in cancelled."
+              : "Sign-in cancelled, but an account had already signed in; see the account list."
+          print(control, text)
+          return say(data, control, text, "muted")
+        }
         const message = error instanceof Error ? error.message : String(error)
-        control.print(message, "error")
+        print(control, message, "error")
         say(data, control, message, "error")
       })
   }
 
+  /** Stops waiting; the sign-in reports how it ended (it may have finished first). */
   const cancelLogin = (data: ProviderHubData, control?: UiControl) => {
     const login = data.login
     if (!login) return
+    login.cancelled = true
     login.controller.abort()
     data.login = undefined
-    if (control) say(data, control, "Sign-in cancelled; nothing changed.", "muted")
+    if (control) say(data, control, "Cancelling the sign-in.", "muted")
   }
 
   const gotIt = (data: ProviderHubData, control?: UiControl) => {
@@ -268,44 +330,81 @@ export function providerView(): ViewDefinition<ProviderHubData> {
   }
 
   /** c and the button: a signed-out or remembered registration to reuse, as the host picks, else a new one. */
-  const continueWithChatgpt = (data: ProviderHubData, control: UiControl) =>
+  const continueWithChatgpt = (data: ProviderHubData, control: UiControl) => {
+    if (!canSignIn(data.admin)) return
+    // On the ChatGPT page, where the address and Cancel show.
+    if (data.page?.page !== "chatgpt") openPage(data, control, { page: "chatgpt" }, CHATGPT.cancel)
+    else if (!data.login) control.focus(CHATGPT.cancel)
     startLogin(data, control, chatgptSummary({ ...data, sep: "·" }).reuse?.id)
+  }
 
-  const switchAccount = (data: ProviderHubData, control: UiControl, id?: string) => {
-    const list = accounts(data)
-    const account =
-      list.find((a) => a.id === id && !a.active && !a.signedOut) ??
-      list.find((a) => !a.active && !a.signedOut)
-    if (!account)
-      return say(data, control, `No other signed-in account; add one with ${CONTINUE_WITH_CHATGPT}.`, "muted")
+  /** The account row the page acts on (the selected one), or undefined off the page. */
+  const selectedRow = (data: ProviderHubData) =>
+    data.page?.page === "chatgpt"
+      ? selectedAccountRow({ accounts: accounts(data), remembered: rememberedAccounts(data) }, data.account)
+      : undefined
+
+  /** s and o on the wall: the page, to pick the account there. */
+  const pickOnPage = (data: ProviderHubData, control: UiControl, what: string) => {
+    openPage(data, control, { page: "chatgpt" }, CHATGPT.accounts)
+    say(data, control, `Pick the account to ${what}.`, "muted")
+  }
+
+  /** The selected row, when it is a signed-in account; else says why not. */
+  const signedInRow = (data: ProviderHubData, control: UiControl) => {
+    const key = selectedRow(data)
+    if (!key) {
+      say(data, control, `No accounts yet: ${CONTINUE_WITH_CHATGPT} to sign in.`, "muted")
+      return
+    }
+    if (key.startsWith(REMEMBERED)) {
+      const r = rememberedAccounts(data).find((x) => `${REMEMBERED}${x.id}` === key)
+      say(data, control, `${r?.email ?? r?.id ?? "It"} is already signed out; sign in again first.`, "muted")
+      return
+    }
+    const account = accounts(data).find((a) => a.id === key)
+    if (!account) return
+    if (account.signedOut) {
+      say(data, control, `${accountName(account)} is already signed out; sign in again first.`, "muted")
+      return
+    }
+    return account
+  }
+
+  const switchAccount = (data: ProviderHubData, control: UiControl) => {
+    if (data.page?.page !== "chatgpt") return pickOnPage(data, control, "switch to")
+    const account = signedInRow(data, control)
+    if (!account) return
+    if (account.active)
+      return say(data, control, `${accountName(account)} is already the active account.`, "muted")
     void data.admin.useAccount!(CHATGPT_PROVIDER, account.id).then(
       (message) => {
-        control.print(message)
+        print(control, message)
         say(data, control, message)
       },
       (error: unknown) => say(data, control, error instanceof Error ? error.message : String(error), "error"),
     )
   }
 
-  const signOut = (data: ProviderHubData, control: UiControl, id?: string) => {
-    const list = accounts(data)
-    const account =
-      list.find((a) => a.id === id && !a.signedOut) ?? list.find((a) => a.active && !a.signedOut)
-    if (!account) return say(data, control, "No signed-in account to sign out.", "muted")
-    say(data, control, COPY.signOutExplained, "warning")
+  const signOut = (data: ProviderHubData, control: UiControl) => {
+    if (data.page?.page !== "chatgpt") return pickOnPage(data, control, "sign out")
+    const account = signedInRow(data, control)
+    if (!account) return
+    const inUse = data.session.info().model.provider === CHATGPT_PROVIDER && account.active
+    // What sign-out does, and that requests will fail, before the user answers.
+    say(
+      data,
+      control,
+      inUse ? `${COPY.signOutInUse} ${COPY.signOutExplained}` : COPY.signOutExplained,
+      "warning",
+    )
     void control
       .confirm(COPY.signOutQuestion(accountName(account)), { yes: "signs out", no: "keeps it" })
       .then(async (yes) => {
         if (!yes) return say(data, control, "Kept it.", "muted")
-        if (data.session.info().model.provider === CHATGPT_PROVIDER && account.active) {
-          control.print(
-            "It is the account in use: requests to chatgpt/… models fail until you sign in again.",
-            "warning",
-          )
-        }
         try {
           const message = await data.admin.logout!(CHATGPT_PROVIDER, { account: account.id })
-          control.print(message)
+          print(control, message)
           say(data, control, message)
         } catch (error) {
           say(data, control, error instanceof Error ? error.message : String(error), "error")
@@ -314,17 +413,22 @@ export function providerView(): ViewDefinition<ProviderHubData> {
   }
 
   const manageUsage = (data: ProviderHubData, control: UiControl) => {
-    control.print(`${MANAGE_USAGE}: ${CHATGPT_USAGE_URL}`)
+    print(control, `${MANAGE_USAGE}: ${CHATGPT_USAGE_URL}`)
     say(data, control, `${MANAGE_USAGE}: ${CHATGPT_USAGE_URL}`, "accent")
   }
 
-  /** Enter on an account row: sign it in again, switch to it, or say it is in use. */
-  const accountAction = (data: ProviderHubData, control: UiControl, id: string) => {
-    if (id.startsWith(REMEMBERED)) return startLogin(data, control, id.slice(REMEMBERED.length))
+  /** Enter on an account row (or Sign in again): sign it in again, switch to it, or say it is in use. */
+  const accountAction = (data: ProviderHubData, control: UiControl, id: string | undefined) => {
+    if (!id) return
+    const again = (account: string) => {
+      control.focus(CHATGPT.cancel)
+      startLogin(data, control, account)
+    }
+    if (id.startsWith(REMEMBERED)) return again(id.slice(REMEMBERED.length))
     const account = accounts(data).find((a) => a.id === id)
     if (!account) return
-    if (account.signedOut) return startLogin(data, control, account.id)
-    if (!account.active) return switchAccount(data, control, account.id)
+    if (account.signedOut) return again(account.id)
+    if (!account.active) return switchAccount(data, control)
     say(data, control, `${accountName(account)} is the active account.`, "muted")
   }
 
@@ -336,9 +440,8 @@ export function providerView(): ViewDefinition<ProviderHubData> {
       if (!canSignIn(data.admin)) return
       const s = chatgptSummary({ ...data, sep: "·" })
       if (key === "c") return continueWithChatgpt(data, control)
-      if (key === "s")
-        return switchAccount(data, control, data.page?.page === "chatgpt" ? data.account : undefined)
-      if (key === "o") return signOut(data, control, data.page?.page === "chatgpt" ? data.account : undefined)
+      if (key === "s") return switchAccount(data, control)
+      if (key === "o") return signOut(data, control)
       if (key === "m") return manageUsage(data, control)
       if (key === "u") {
         if (!s.ready) return say(data, control, `Sign in first: ${CONTINUE_WITH_CHATGPT}.`, "warning")
@@ -364,8 +467,12 @@ export function providerView(): ViewDefinition<ProviderHubData> {
     keys: KEYS.map((key) => ({ key, label: "" })),
     onOpen: (data, control) => {
       if (data.open) {
-        openPage(data, control, data.open)
+        // What /provider says about the action it ran shows on the page it reopens.
+        const message = data.message
+        openPage(data, control, data.open, data.focus)
+        if (message) data.message = message
         data.open = undefined
+        data.focus = undefined
       }
       if (data.vendors || data.admin.cachedVendors?.()?.length || !data.admin.vendors) return
       data.vendorsLoading = true
@@ -419,17 +526,23 @@ export function providerView(): ViewDefinition<ProviderHubData> {
       if (event.type === "key") return letter(data, control, event.key)
       if (event.type !== "activate") return
       const id = event.id
+      if (id === CLOSE_ID) return dispatch(data, control, { kind: "close" })
       if (id === CARDS_ID) return openPage(data, control, cardPage(event.key))
       if (id === CHATGPT.gotIt) return gotIt(data, control)
       if (id === CHATGPT.cancel) return cancelLogin(data, control)
       if (id === CHATGPT.continue) return continueWithChatgpt(data, control)
       if (id === CHATGPT.accounts) return accountAction(data, control, event.key)
-      if (id === CHATGPT.switch) return switchAccount(data, control, data.account)
-      if (id === CHATGPT.signOut) return signOut(data, control, data.account ?? accounts(data)[0]?.id)
+      if (id === CHATGPT.switch) return switchAccount(data, control)
+      if (id === CHATGPT.signOut) return signOut(data, control)
+      if (id === CHATGPT.again) return accountAction(data, control, selectedRow(data))
       if (id === CHATGPT.usage) return manageUsage(data, control)
       if (id === CHATGPT.use) return letter(data, control, "u")
       if (id === CHATGPT.test) return letter(data, control, "t")
-      if (id === BTN_ADD_CHATGPT) return openPage(data, control, { page: "chatgpt" })
+      if (id === BTN_ADD_CHATGPT) {
+        // Continue with ChatGPT starts the sign-in; Manage N accounts opens the page.
+        if (accounts(data).length) return openPage(data, control, { page: "chatgpt" })
+        return continueWithChatgpt(data, control)
+      }
       if (id === BTN_CUSTOM) return dispatch(data, control, { kind: "add" })
       if (
         id.startsWith("vendor:") ||

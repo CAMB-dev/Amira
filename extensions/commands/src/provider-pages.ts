@@ -33,6 +33,7 @@ import {
   type Status,
   type SummaryContext,
   shortTest,
+  testPassed,
 } from "./provider-summary.ts"
 import { safeProviderUrl } from "./provider-url.ts"
 
@@ -46,6 +47,10 @@ export interface LoginState {
   again?: string
   /** The address to open by hand when no browser opened. */
   url?: string
+  /** Whether Amira started the system browser; unknown until the host says. */
+  browser?: boolean
+  /** Cancel was asked for; the sign-in may still have finished first. */
+  cancelled?: boolean
 }
 
 /** What the pages draw from: the session, the admin, and what happened in the view. */
@@ -72,6 +77,7 @@ export const VENDOR_LIST_ID = "providers.vendors"
 export const BTN_ADD_SELECTED_VENDOR = "providers.add.vendor"
 export const BTN_CUSTOM = "providers.add.custom"
 export const BTN_ADD_CHATGPT = "providers.add.chatgpt"
+export const CLOSE_ID = "providers.close"
 export const BTN = {
   use: "provider.use",
   edit: "provider.edit",
@@ -84,6 +90,7 @@ export const CHATGPT = {
   continue: "chatgpt.continue",
   switch: "chatgpt.switch",
   signOut: "chatgpt.signout",
+  again: "chatgpt.again",
   usage: "chatgpt.usage",
   use: "chatgpt.use",
   test: "chatgpt.test",
@@ -98,57 +105,44 @@ export const COPY = {
   waiting: "Waiting for you to sign in in your browser",
   signingInAgain: (name: string) => `Signing in again as ${name}`,
   browserOpened:
-    "Amira opened your browser. If it did not open, open this link in a browser on this computer:",
+    "Amira opened your browser. If you don't see it, open this link in a browser on this computer:",
+  openLink: "Open this link in a browser on this computer:",
   loopback: "Amira waits on a local 127.0.0.1 address for the browser to come back. No API key is created.",
   signOutQuestion: (name: string) => `Sign out ${name}?`,
-  signOutExplained: `Amira revokes this sign-in and deletes its tokens from ~/.amira/auth.json. You can sign in again later with ${CONTINUE_WITH_CHATGPT}.`,
+  signOutExplained:
+    "Sign-out revokes this sign-in and deletes its tokens from ~/.amira/auth.json. Amira remembers the account (without tokens) so you can sign in again. If revoking fails, the tokens are still deleted here.",
+  signOutInUse:
+    "It is the account in use: requests to ChatGPT plan models will fail until you sign in again.",
   noAccounts:
-    "Sign in with your ChatGPT Plus or Pro account. Amira opens your browser; no API key is needed.",
+    "Sign in with your ChatGPT account to use your ChatGPT plan. You sign in in your browser; no API key is needed.",
   expired: (names: string) =>
     `${names}: the sign-in expired or was revoked. ${CONTINUE_WITH_CHATGPT} to sign in again.`,
   missingEnvKey: (variable: string) =>
     `No key: set ${variable} in your shell, or press k to store one in ~/.amira/auth.json.`,
   missingStoredKey: "No key: press k to store one in ~/.amira/auth.json.",
   accountsHelp: `${CONTINUE_WITH_CHATGPT} adds another account. Enter on a row switches to it or signs it in again.`,
-  storedIn: "~/.amira/auth.json, one entry per account",
-  signOutDeletes: "Sign out revokes the sign-in and deletes it.",
+  storedIn: "~/.amira/auth.json: the sign-in tokens, one entry per signed-in account",
+  signOutDeletes:
+    "Sign-out revokes the sign-in and deletes its tokens; Amira remembers the account (no tokens) so you can sign in again. If revoking fails, the tokens are still deleted locally.",
   addIntro:
-    "Sign in with an account, or connect with an API key. Providers are saved to settings.json; keys go to ~/.amira/auth.json.",
+    "Sign in with an account, or connect with an API key. Providers are saved to your user settings.json (~/.amira/settings.json), not a project's .amira/settings.json. A key you paste is stored in ~/.amira/auth.json; a key in an environment variable stays in your shell.",
 } as const
 
 export const USING_PLAN = "Using ChatGPT plan"
 export const MANAGE_USAGE = "Manage usage"
 
-const POPULAR_ROW_1 = [
-  { id: "anthropic", label: "Anthropic" },
-  { id: "openai", label: "OpenAI" },
-  { id: "google", label: "Google" },
-  { id: "deepseek", label: "DeepSeek" },
-] as const
-
-const POPULAR_ROW_2 = [
-  { id: "openrouter", label: "OpenRouter" },
-  { id: "groq", label: "Groq" },
-  { id: "mistral", label: "Mistral" },
-  { id: "xai", label: "xAI" },
-] as const
-
-const PROTOCOL_BUTTONS = [
-  { id: "openai-chat", label: "OpenAI-Compat" },
-  { id: "openai-responses", label: "Responses" },
-  { id: "anthropic-messages", label: "Anthropic API" },
-  { id: "google-gemini", label: "Gemini API" },
-] as const
-
-const POPULAR_IDS = new Set<string>([...POPULAR_ROW_1, ...POPULAR_ROW_2].map((v) => v.id))
-
-const seg = (text: string, kind: ViewTextTone = "text"): ViewSegment => ({ kind, text })
-const row = (...parts: ViewSegment[]): ViewLine => ({ kind: "segments", parts })
+export const seg = (text: string, kind: ViewTextTone = "text"): ViewSegment => ({ kind, text })
+export const row = (...parts: ViewSegment[]): ViewLine => ({ kind: "segments", parts })
 const label = (name: string) => seg(name.padEnd(10), "muted")
-const text = (lines: ViewLine[], id?: string): UiNode => ({ type: "text", ...(id ? { id } : {}), lines })
-const fixed = (node: UiNode, size = 1) => ({ size, node })
-const button = (id: string, name: string, accent = false, key?: string): { size: number; node: UiNode } => ({
-  size: name.length + 4,
+export const text = (lines: ViewLine[], id?: string): UiNode => ({
+  type: "text",
+  ...(id ? { id } : {}),
+  lines,
+})
+export const fixed = (node: UiNode, size = 1) => ({ size, node })
+export type Sized = { size: number; node: UiNode }
+export const button = (id: string, name: string, accent = false, key?: string): Sized => ({
+  size: cellWidth(name) + 4,
   node: {
     type: "button",
     id,
@@ -157,11 +151,33 @@ const button = (id: string, name: string, accent = false, key?: string): { size:
     ...(key ? { key } : {}),
   },
 })
-const buttons = (...items: { size: number; node: UiNode }[]): UiNode => ({
+export const buttons = (...items: Sized[]): UiNode => ({
   type: "row",
   gap: 1,
   children: [...items, { node: { type: "spacer" } }],
 })
+
+/** Buttons in as many rows as they need at `width`, a cell apart, instead of cut. */
+export function buttonRows(width: number, items: Sized[]): Sized {
+  const rows: Sized[][] = [[]]
+  let used = 0
+  for (const item of items) {
+    const current = rows.at(-1)!
+    // The row's trailing spacer takes a gap cell too.
+    if (current.length && used + 1 + item.size + 1 > width) {
+      rows.push([item])
+      used = item.size
+    } else {
+      used += (current.length ? 1 : 0) + item.size
+      current.push(item)
+    }
+  }
+  if (rows.length === 1) return fixed(buttons(...rows[0]!))
+  return {
+    size: rows.length,
+    node: { type: "column", children: rows.map((r) => fixed(buttons(...r))) },
+  }
+}
 
 /** "k set key": the key, then what it does. */
 const step = (key: string, what: string, tone: ViewTextTone = "accent"): ViewSegment[] => [
@@ -176,13 +192,35 @@ function formatTokens(n: number | undefined): string {
   return String(n)
 }
 
-/** Rows `text` takes when wrapped at spaces to `width` (long words are cut). */
+const wideChar = (c: number) =>
+  (c >= 0x1100 && c <= 0x115f) ||
+  (c >= 0x2e80 && c <= 0xa4cf) ||
+  (c >= 0xac00 && c <= 0xd7a3) ||
+  (c >= 0xf900 && c <= 0xfaff) ||
+  (c >= 0xfe30 && c <= 0xfe4f) ||
+  (c >= 0xff00 && c <= 0xff60) ||
+  (c >= 0xffe0 && c <= 0xffe6) ||
+  (c >= 0x1f300 && c <= 0x1faff) ||
+  (c >= 0x20000 && c <= 0x3fffd)
+
+/** Terminal cells `text` takes: wide (CJK, emoji) characters two, combining marks none. */
+export function cellWidth(text: string): number {
+  let n = 0
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!
+    if (c < 32 || (c >= 0x300 && c <= 0x36f) || c === 0x200d || (c >= 0xfe00 && c <= 0xfe0f)) continue
+    n += wideChar(c) ? 2 : 1
+  }
+  return n
+}
+
+/** Rows `text` takes when wrapped at spaces to `width` cells (long words are cut). */
 export function wrapCount(text: string, width: number): number {
   const w = Math.max(1, width)
   let rows = 1
   let used = 0
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    const n = word.length
+    const n = cellWidth(word)
     if (used && used + 1 + n > w) {
       rows++
       used = 0
@@ -202,7 +240,7 @@ const padded = (node: UiNode): UiNode => ({
   children: [{ size: 1, node: { type: "spacer" } }, { node }, { size: 1, node: { type: "spacer" } }],
 })
 
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+export const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
 // ───────── card wall ─────────
 
@@ -212,7 +250,7 @@ function keyCard(s: KeyProviderSummary, sep: string): UiCard {
     ? step("k", "set key")
     : !s.models
       ? step("e", "add models")
-      : s.test && !s.test.includes("passed")
+      : s.test && !testPassed(s.test)
         ? step("t", "test again")
         : s.active
           ? [seg("in use", "accent")]
@@ -268,7 +306,7 @@ function addCard(admin: ProviderAdmin): UiCard {
     title: [seg("+ Add provider", "accent")],
     lines: canSignIn(admin)
       ? [
-          [seg("Sign in with ChatGPT,", "text")],
+          [seg(`${CONTINUE_WITH_CHATGPT},`, "text")],
           [seg("an API key, or a local server", "text")],
           [],
           [],
@@ -310,19 +348,31 @@ export function wallCards(ctx: PageContext, query = ""): UiCard[] {
   return [...shown, addCard(ctx.admin)]
 }
 
-/** "Now provider/model", and the plan line while ChatGPT is in use. */
-export function nowLine(ctx: PageContext): ViewSegment[] {
+const plainWidth = (parts: ViewSegment[]) =>
+  parts.reduce((n, p) => n + ("text" in p && typeof p.text === "string" ? cellWidth(p.text) : 1), 0)
+
+/**
+ * "Now provider/model", and the plan line while ChatGPT is in use, shortened to `room` cells
+ * (the bar's left side, the breadcrumb, keeps its place).
+ */
+export function nowLine(ctx: PageContext, room = Number.POSITIVE_INFINITY): ViewSegment[] {
   const current = ctx.session.info().model
-  if (!current.provider) return [seg("No model in use", "muted")]
-  const out = [seg("Now ", "muted"), seg(`${current.provider}/${current.model}`, "accent")]
+  if (!current.provider) {
+    const none = [seg("No model in use", "muted")]
+    return plainWidth(none) <= room ? none : []
+  }
+  const model = seg(`${current.provider}/${current.model}`, "accent")
+  const short = [seg("Now ", "muted"), model]
+  const variants = [short, [model]]
   if (current.provider === CHATGPT_PROVIDER && canSignIn(ctx.admin) && chatgptSummary(ctx).ready)
-    out.push(
+    variants.unshift([
+      ...short,
       seg(`  ${ctx.sep}  `, "dim"),
       seg(USING_PLAN, "text"),
       seg(` ${ctx.sep} `, "dim"),
       seg(MANAGE_USAGE, "accent"),
-    )
-  return out
+    ])
+  return variants.find((v) => plainWidth(v) <= room) ?? []
 }
 
 /** The keys the selected card answers to, as the wall's hint row shows them. */
@@ -362,7 +412,7 @@ export function chatgptKeys(s: ChatgptSummary): [string, string][] {
     ["c", CONTINUE_WITH_CHATGPT],
     ...(others ? ([["s", "switch"]] as [string, string][]) : []),
     ...(s.accounts.some((a) => !a.signedOut) ? ([["o", "sign out"]] as [string, string][]) : []),
-    ["m", "manage usage"],
+    ["m", MANAGE_USAGE],
     ...(s.ready ? ([["u", "use model"]] as [string, string][]) : []),
   ]
 }
@@ -406,7 +456,8 @@ export function noticeNode(ctx: PageContext): { size: number; node: UiNode }[] {
   ]
 }
 
-function loginNode(ctx: PageContext, width: number): { size: number; node: UiNode }[] {
+/** The sign-in in progress: the address wraps in full so it can be copied from the page. */
+function loginNode(ctx: PageContext, width: number): Sized[] {
   const login = ctx.login
   if (!login) return []
   const lines: ViewLine[] = [
@@ -414,11 +465,11 @@ function loginNode(ctx: PageContext, width: number): { size: number; node: UiNod
       { kind: "spinner" },
       seg(` ${login.again ? COPY.signingInAgain(login.again) : COPY.waiting}${ctx.more}`, "text"),
     ),
-    { kind: "muted", text: COPY.browserOpened },
-    login.url ? row(seg(login.url, "accent")) : row(seg(`waiting for the address${ctx.more}`, "dim")),
+    { kind: "muted", text: login.browser ? COPY.browserOpened : COPY.openLink },
+    login.url ? { kind: "accent", text: login.url } : row(seg(`waiting for the address${ctx.more}`, "dim")),
     { kind: "muted", text: COPY.loopback },
   ]
-  const height = lines.reduce((n, l) => n + ("text" in l ? wrapCount(l.text, width - 4) : 1), 0)
+  const height = linesHeight(lines, width - 4)
   return [
     {
       size: height + 4,
@@ -441,23 +492,55 @@ const WIDE = 100
 /** The left half's width in split(). */
 const leftWidth = (width: number) => (width >= WIDE ? Math.floor(((width - 3) * 55) / 100) : width)
 
-/** Left and right halves side by side when wide, else one under the other. */
-function split(ctx: PageContext, left: UiNode, right: UiNode): UiNode {
-  return ctx.width >= WIDE
-    ? { type: "row", gap: 3, children: [{ size: "55%", node: left }, { node: right }] }
-    : { type: "column", gap: 1, children: [{ node: left }, { node: right }] }
+/** Fixed rows one under another, and the rows they take. */
+function stack(items: Sized[]): { node: UiNode; height: number } {
+  return {
+    node: { type: "column", children: items },
+    height: items.reduce((n, i) => n + i.size, 0),
+  }
 }
 
-function page(ctx: PageContext, name: string, body: UiNode, hintItems: [string, string][]): UiNode {
+/**
+ * Left and right halves side by side when wide, else one under the other: the left (status
+ * and actions) at its own height, the right (models, scrollable) in the rows left over.
+ */
+function split(ctx: PageContext, left: Sized[], right: UiNode): UiNode {
+  const { node, height } = stack(left)
+  return ctx.width >= WIDE
+    ? {
+        type: "row",
+        gap: 3,
+        children: [
+          { size: "55%", node: { type: "column", children: [...left, { node: { type: "spacer" } }] } },
+          { node: right },
+        ],
+      }
+    : { type: "column", gap: 1, children: [{ size: height, node }, { node: right }] }
+}
+
+/** The bottom row: the page's keys, and a Close button for the mouse. */
+export function hintBar(items: ViewSegment[]): UiNode {
+  return {
+    type: "row",
+    gap: 1,
+    children: [
+      { node: { type: "bar", left: items } },
+      { size: 9, node: { type: "button", id: CLOSE_ID, label: "Close" } },
+    ],
+  }
+}
+
+export function page(ctx: PageContext, name: string, body: UiNode, hintItems: [string, string][]): UiNode {
+  const left = crumb(name)
   return {
     type: "column",
     children: [
-      fixed({ type: "bar", left: crumb(name), right: nowLine(ctx) }),
+      fixed({ type: "bar", left, right: nowLine(ctx, ctx.width - plainWidth(left) - 3) }),
       fixed({ type: "spacer" }),
       ...messageNode(ctx.message, ctx.width),
       ...noticeNode(ctx),
       { node: body },
-      fixed({ type: "bar", left: hint(hintItems, ctx.sep) }),
+      fixed(hintBar(hint(hintItems, ctx.sep))),
     ],
   }
 }
@@ -491,6 +574,13 @@ function modelLines(
 
 // ───────── provider page ─────────
 
+const WRAPPING = new Set<string>(["text", "muted", "accent", "success", "warning", "error"])
+
+/** Rows lines take at `width`: text lines wrap, the others take one. */
+function linesHeight(lines: ViewLine[], width: number): number {
+  return lines.reduce((n, l) => n + (WRAPPING.has(l.kind) && "text" in l ? wrapCount(l.text, width) : 1), 0)
+}
+
 const previews = new WeakMap<ProviderAdmin, { key: string; lines: string[] }>()
 
 /** The form's own settings.json preview of the saved entry. */
@@ -501,8 +591,10 @@ function settingsPreview(admin: ProviderAdmin, draft: ProviderDraft): string[] {
   let lines: string[]
   try {
     const spec = providerFormSpec(admin, draft)
-    const [, ...rest] = spec.preview?.(formDefaults(spec)) ?? []
-    lines = rest.flatMap((l) => l.split("\n"))
+    const out = spec.preview?.(formDefaults(spec)) ?? []
+    // [title, entry, key line]: the key line describes a pending save; the page shows the
+    // key's current state in its API key row instead.
+    lines = (out.length > 1 ? out[1]! : (out[0] ?? "")).split("\n")
   } catch (err) {
     lines = [err instanceof Error ? err.message : String(err)]
   }
@@ -560,23 +652,18 @@ export function providerPage(ctx: PageContext, p: ProviderInfo): UiNode {
       text: s.source === "env" && s.variable ? COPY.missingEnvKey(s.variable) : COPY.missingStoredKey,
     })
   }
-  const left: UiNode = {
-    type: "column",
-    gap: 1,
-    children: [
-      fixed(text(details), details.length + (s.keyMissing ? 1 : 0)),
-      fixed(
-        buttons(
-          button(BTN.use, "Use model", true),
-          button(BTN.edit, "Edit"),
-          ...(s.source === "none" ? [] : [button(BTN.key, "Set key")]),
-          button(BTN.test, "Test"),
-          button(BTN.remove, "Remove"),
-        ),
-      ),
-      { node: { type: "spacer" } },
-    ],
-  }
+  const lw = leftWidth(ctx.width)
+  const left: Sized[] = [
+    fixed(text(details), linesHeight(details, lw)),
+    fixed({ type: "spacer" }),
+    buttonRows(lw, [
+      button(BTN.use, "Use model", true),
+      button(BTN.edit, "Edit"),
+      ...(s.source === "none" ? [] : [button(BTN.key, "Set key")]),
+      button(BTN.test, "Test"),
+      button(BTN.remove, "Remove"),
+    ]),
+  ]
   const models = draft?.models ?? []
   const right: ViewLine[] = [
     ...modelLines(ctx.admin, draft, models, current, p.id, sep),
@@ -662,17 +749,20 @@ export function chatgptPage(ctx: PageContext): UiNode {
     row(label("Test"), ...fullTest(s.test)),
   ]
   const testable = !!ctx.admin.draft(CHATGPT_PROVIDER)
-  const actions = buttons(
+  const lw = leftWidth(ctx.width)
+  const actions = buttonRows(lw, [
     ...(s.ready ? [button(CHATGPT.use, "Use model", true)] : []),
     ...(s.ready && testable ? [button(CHATGPT.test, "Test")] : []),
     button(CHATGPT.usage, MANAGE_USAGE),
-  )
+  ])
   const expired = s.accounts.filter((x) => x.signedOut)
-  const lw = leftWidth(ctx.width)
   const expiredText = COPY.expired(expired.map(accountName).join(", "))
-  const selected = s.accounts.find((x) => x.id === ctx.account) ?? s.accounts[0]
   const rows = s.accounts.length + s.remembered.length
-  const accountBlock: { size?: number; node: UiNode }[] = rows
+  const picked = selectedAccountRow(s, ctx.account)
+  const account = s.accounts.find((x) => x.id === picked)
+  const signedIn = !!account && !account.signedOut
+  const reuse = s.reuse ? `${CONTINUE_WITH_CHATGPT}: signs in again as ${s.reuse.name}` : ""
+  const accountBlock: Sized[] = rows
     ? [
         {
           size: Math.min(rows, 8),
@@ -681,39 +771,30 @@ export function chatgptPage(ctx: PageContext): UiNode {
         ...(expired.length
           ? [fixed(text([{ kind: "warning", text: expiredText }]), wrapCount(expiredText, lw))]
           : []),
-        fixed(
-          buttons(
-            ...(selected && !selected.signedOut && !selected.active
-              ? [button(CHATGPT.switch, "Switch")]
-              : []),
-            ...(selected && !selected.signedOut ? [button(CHATGPT.signOut, "Sign out")] : []),
-            button(CHATGPT.continue, CONTINUE_WITH_CHATGPT, !s.ready),
-          ),
-        ),
-        ...(s.reuse
-          ? [fixed(text([row(seg(`${CONTINUE_WITH_CHATGPT}: signs in again as ${s.reuse.name}`, "muted"))]))]
-          : []),
-        ...(s.reuse
-          ? []
-          : [fixed(text([{ kind: "muted", text: COPY.accountsHelp }]), wrapCount(COPY.accountsHelp, lw))]),
+        // From the selected row: what it can do.
+        buttonRows(lw, [
+          ...(signedIn && !account.active ? [button(CHATGPT.switch, "Switch")] : []),
+          ...(signedIn ? [button(CHATGPT.signOut, "Sign out")] : []),
+          ...(picked && !signedIn ? [button(CHATGPT.again, "Sign in again")] : []),
+          button(CHATGPT.continue, CONTINUE_WITH_CHATGPT, !s.ready),
+        ]),
+        reuse
+          ? fixed(text([{ kind: "muted", text: reuse }]), wrapCount(reuse, lw))
+          : fixed(text([{ kind: "muted", text: COPY.accountsHelp }]), wrapCount(COPY.accountsHelp, lw)),
       ]
     : [
         fixed(text([{ kind: "text", text: COPY.noAccounts }]), wrapCount(COPY.noAccounts, lw)),
         fixed(buttons(button(CHATGPT.continue, CONTINUE_WITH_CHATGPT, true))),
       ]
-  const left: UiNode = {
-    type: "column",
-    children: [
-      ...loginNode(ctx, leftWidth(ctx.width)),
-      fixed(text(details), details.length),
-      fixed({ type: "spacer" }),
-      fixed(actions),
-      fixed({ type: "spacer" }),
-      fixed({ type: "rule", label: `Accounts (${rows})` }),
-      ...accountBlock,
-      { node: { type: "spacer" } },
-    ],
-  }
+  const left: Sized[] = [
+    ...loginNode(ctx, lw),
+    fixed(text(details), linesHeight(details, lw)),
+    fixed({ type: "spacer" }),
+    actions,
+    fixed({ type: "spacer" }),
+    fixed({ type: "rule", label: `Accounts (${rows})` }),
+    ...accountBlock,
+  ]
   const models = chatgptModels(ctx.session)
   const draft = ctx.admin.draft(CHATGPT_PROVIDER)
   const right: ViewLine[] = [
@@ -735,131 +816,11 @@ export function chatgptPage(ctx: PageContext): UiNode {
   return page(ctx, "ChatGPT", split(ctx, left, rightNode), chatgptKeys(s))
 }
 
-// ───────── Add page ─────────
-
-export function addPage(ctx: PageContext, filterQuery: string, selectedVendorId: string | undefined): UiNode {
-  const dialects = new Set(ctx.admin.dialects())
-  const availableProtocols = PROTOCOL_BUTTONS.filter((p) => dialects.has(p.id))
-  const vendors = ctx.vendors
-  const q = filterQuery.trim().toLowerCase()
-  const filteredVendors = vendors
-    .filter((v) => !q || v.id.toLowerCase().includes(q) || v.name.toLowerCase().includes(q))
-    .sort((a, b) => {
-      const ap = POPULAR_IDS.has(a.id) ? 0 : 1
-      const bp = POPULAR_IDS.has(b.id) ? 0 : 1
-      return ap - bp || a.name.localeCompare(b.name)
-    })
-  const vendorItems: UiTreeItem[] = filteredVendors.slice(0, 40).map((v) => ({
-    key: v.id,
-    row: [seg(v.name, "text"), seg(` (${v.id})`, "muted")],
-    aside: [seg(v.dialect ?? "pick protocol", v.dialect ? "muted" : "warning")],
-  }))
-  const pickedVendor = filteredVendors.find((v) => v.id === selectedVendorId) ?? filteredVendors[0]
-  const buttonRow = (items: readonly { id: string; label: string }[], prefix: string): UiNode => ({
-    type: "row",
-    gap: 1,
-    children: items.map((item) => ({
-      size: Math.max(10, item.label.length + 5),
-      node: { type: "button" as const, id: `${prefix}:${item.id}`, key: item.id, label: item.label },
-    })),
-  })
-  const catalogBlock: UiNode = ctx.vendorsLoading
-    ? {
-        type: "text",
-        lines: [
-          row(
-            { kind: "spinner", tone: "accent" },
-            seg(` Loading vendor catalog from models.dev${ctx.more}`, "muted"),
-          ),
-        ],
-      }
-    : vendorItems.length
-      ? { type: "tree", id: VENDOR_LIST_ID, items: vendorItems }
-      : text([
-          {
-            kind: "muted",
-            text: q
-              ? `No catalog vendor matches "${filterQuery.trim()}". Use a protocol button above or Custom form.`
-              : "Catalog unavailable offline: pick a protocol button above or open Custom form.",
-          },
-        ])
-  const filterChildren: { node: UiNode; size?: number }[] = [
-    {
-      node: {
-        type: "input",
-        id: VENDOR_FILTER_ID,
-        activate: "/",
-        placeholder: `Filter vendors (e.g. kimi, qwen, ollama, together)${ctx.more}`,
-      },
-    },
-  ]
-  if (pickedVendor) {
-    const name = `Add ${pickedVendor.id}`
-    filterChildren.push({
-      size: Math.min(24, Math.max(12, name.length + 5)),
-      node: {
-        type: "button",
-        id: BTN_ADD_SELECTED_VENDOR,
-        key: pickedVendor.id,
-        label: name,
-        tone: "accent",
-      },
-    })
-  }
-  const signIn: { size?: number; node: UiNode }[] = []
-  if (canSignIn(ctx.admin)) {
-    const s = chatgptSummary(ctx)
-    signIn.push(fixed({ type: "rule", label: "Sign in" }), {
-      size: 1,
-      node: {
-        type: "row",
-        gap: 2,
-        children: [
-          fixed(text([row(seg("ChatGPT", "text"))]), 10),
-          { node: text([row(seg("Use your ChatGPT plan (Plus or Pro)", "muted"))]) },
-          s.accounts.length
-            ? button(BTN_ADD_CHATGPT, `Manage ${plural(s.accounts.length, "account")}`)
-            : button(BTN_ADD_CHATGPT, CONTINUE_WITH_CHATGPT, true),
-        ],
-      },
-    })
-  }
-  const body: UiNode = {
-    type: "column",
-    children: [
-      fixed(text([{ kind: "muted", text: COPY.addIntro }]), wrapCount(COPY.addIntro, ctx.width)),
-      fixed({ type: "spacer" }),
-      ...signIn,
-      fixed({ type: "rule", label: "API key: popular vendors" }),
-      fixed(buttonRow(POPULAR_ROW_1, "vendor")),
-      fixed(buttonRow(POPULAR_ROW_2, "vendor")),
-      fixed({ type: "rule", label: "Custom / local protocols" }),
-      fixed({
-        type: "row",
-        gap: 1,
-        children: [
-          ...availableProtocols.map((p) => ({
-            size: Math.max(12, p.label.length + 5),
-            node: { type: "button" as const, id: `protocol:${p.id}`, key: p.id, label: p.label },
-          })),
-          {
-            size: 18,
-            node: { type: "button" as const, id: BTN_CUSTOM, label: "Custom form", tone: "accent" as const },
-          },
-        ],
-      }),
-      fixed({
-        type: "rule",
-        label: vendors.length
-          ? `Search catalog (${filteredVendors.length}/${vendors.length} vendors, / to filter)`
-          : "Search catalog (/ to filter)",
-      }),
-      fixed({ type: "row", gap: 1, children: filterChildren }),
-      { node: catalogBlock },
-    ],
-  }
-  return page(ctx, "Add", body, [
-    ["enter", "choose"],
-    ["/", "filter vendors"],
-  ])
+/** The account row the page acts on: the selected one, else the first (as the list shows). */
+export function selectedAccountRow(
+  s: Pick<ChatgptSummary, "accounts" | "remembered">,
+  selected: string | undefined,
+): string | undefined {
+  const keys = [...s.accounts.map((a) => a.id), ...s.remembered.map((r) => `${REMEMBERED}${r.id}`)]
+  return selected !== undefined && keys.includes(selected) ? selected : keys[0]
 }

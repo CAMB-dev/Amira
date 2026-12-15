@@ -14,7 +14,8 @@ import {
 import { canSignIn, chatgptSummary, isPlanProvider, manageChatgpt } from "./chatgpt-command.ts"
 import { table } from "./format.ts"
 import { pickModel } from "./model-command.ts"
-import { CARDS_ID } from "./provider-pages.ts"
+import { BTN, CARDS_ID, CHATGPT as CHATGPT_BUTTONS } from "./provider-pages.ts"
+import type { Status } from "./provider-summary.ts"
 import { ProviderConnectionTests } from "./provider-tests.ts"
 import {
   ADD_PROVIDER_KEY,
@@ -253,13 +254,26 @@ async function manageWithHub(
       ? CHATGPT_KEY
       : current || undefined)
   let open = initialPage
+  // The button that was used, focused again on the reopened page, and what went wrong.
+  let focus: string | undefined
+  let message: Status | undefined
+  const failed = (error: unknown) => {
+    const text = error instanceof Error ? error.message : String(error)
+    ctx.print(text, "error")
+    message = { text, tone: "error" }
+  }
   while (!ctx.signal.aborted) {
     const sessionId = ctx.session.info().id
     const a = tests.wrap(sessionId, admin(ctx))
+    const shown = { focus, message }
+    focus = undefined
+    message = undefined
     const action = await openProviderHub(ctx, {
       sessionId,
       ...(highlight ? { highlight } : {}),
       ...(open ? { open } : {}),
+      ...(open && shown.focus ? { focus: shown.focus } : {}),
+      ...(shown.message ? { message: shown.message } : {}),
       session: ctx.session,
       admin: a,
       tests,
@@ -272,7 +286,7 @@ async function manageWithHub(
         highlight = saved ?? ADD_PROVIDER_KEY
       } catch (error) {
         if (ctx.signal.aborted) return
-        ctx.print(error instanceof Error ? error.message : String(error), "error")
+        failed(error)
         highlight = ADD_PROVIDER_KEY
       }
       open = pageOf(highlight)
@@ -281,6 +295,7 @@ async function manageWithHub(
     const plan = action.id === CHATGPT_PROVIDER && canSignIn(a)
     highlight = plan ? CHATGPT_KEY : action.id
     open = pageOf(highlight)
+    focus = plan ? (action.kind === "test" ? CHATGPT_BUTTONS.test : CHATGPT_BUTTONS.use) : BTN[action.kind]
     try {
       if (action.kind === "use") {
         const switched = await useProviderModel(ctx, action.id, a)
@@ -300,7 +315,7 @@ async function manageWithHub(
       }
     } catch (error) {
       if (ctx.signal.aborted) return
-      ctx.print(error instanceof Error ? error.message : String(error), "error")
+      failed(error)
     }
   }
 }

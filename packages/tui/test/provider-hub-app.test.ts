@@ -121,6 +121,8 @@ test("fullscreen /provider: the card wall drills into pages, opens forms and ret
     await waitFor(() => app.live().includes("Edit provider · anthropic"), "edit form opened", 1000)
     clickText("[ Cancel ]")
     await waitFor(() => app.live().includes("Providers / anthropic"), "back on the page after cancel", 1000)
+    // Focus is back on the button that was used.
+    expect(app.live()).toContain("› [Edit]")
 
     // 3. a opens the Add page; a protocol opens the add form, Cancel returns to the Add page.
     app.terminal.send("a")
@@ -131,11 +133,18 @@ test("fullscreen /provider: the card wall drills into pages, opens forms and ret
     clickText("[ Cancel ]")
     await waitFor(() => app.live().includes("Custom / local protocols"), "back on the add page", 1000)
 
-    // 4. Esc walks back to the wall and closes it.
+    // 4. Esc walks back to the wall; d on the provider in use fails, and the reopened page says why.
     app.terminal.send("\x1b")
     await waitFor(() => app.live().includes("+ Add provider"), "wall again", 1000)
-    app.terminal.send("\x1b")
-    await waitFor(() => !app.live().includes("+ Add provider"), "hub closed", 1000)
+    app.terminal.send("\x1b[H")
+    await waitFor(() => app.live().includes("› deepseek"), "deepseek selected", 1000)
+    app.terminal.send("d")
+    await waitFor(() => app.live().includes("Providers / deepseek"), "deepseek page after the error", 1000)
+    expect(app.live()).toContain('provider "deepseek" is in use')
+
+    // 5. The Close button closes the hub.
+    clickText("[Close]")
+    await waitFor(() => !app.live().includes("Providers / deepseek"), "hub closed", 1000)
     expect(savedIds).toEqual([])
   } finally {
     app.terminal.send("\x03")

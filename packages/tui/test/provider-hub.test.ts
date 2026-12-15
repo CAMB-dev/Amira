@@ -80,11 +80,15 @@ test("each card spells out its status and its next step key", () => {
 
 test("each card's next-step key works on the wall", async () => {
   const f = hubFixture({ accounts: [] })
-  // ChatGPT is first: c continues with ChatGPT.
+  // ChatGPT is first: c continues with ChatGPT on its page, with the address and Cancel.
   f.press("home")
   f.press("c")
   expect(f.calls).toEqual(["login new"])
-  expect(f.plain().join("\n")).toContain("waiting for the browser")
+  const signingIn = f.plain().join("\n")
+  expect(signingIn).toContain("Providers / ChatGPT")
+  expect(signingIn).toContain("Waiting for you to sign in in your browser")
+  expect(signingIn).toContain("https://auth.example/authorize?state=1")
+  expect(signingIn).toContain("› [Cancel]")
   // The anthropic card: k sets its key.
   const g = hubFixture()
   g.press("right")
@@ -165,19 +169,22 @@ test("the ChatGPT page lists accounts and switches, signs out with a confirmatio
   expect(page).toContain("kai@example.org: the sign-in expired or was revoked.")
   expect(page).toContain("Billing   your ChatGPT plan · no API key")
 
-  // s switches to the other signed-in account.
+  // s switches to the selected account; on the active one it says so.
+  f.press("s")
+  expect(f.plain().join("\n")).toContain("alice@example.com is already the active account.")
+  for (let i = 0; i < 3; i++) f.press("tab")
+  f.press("down")
+  expect(f.plain().join("\n")).toContain("[Switch]")
   f.press("s")
   await f.settle()
   expect(f.calls).toEqual(["use a2"])
   expect(f.plain().join("\n")).toContain("ChatGPT account: a2")
 
   // o asks before signing out the selected account; any key but y keeps it.
-  for (let i = 0; i < 3; i++) f.press("tab")
-  f.press("down")
   f.press("o")
   expect(f.plain().join("\n")).toContain("Sign out sam@work.example? y signs out")
   expect(f.plain().join("\n")).toContain(
-    "Amira revokes this sign-in and deletes its tokens from ~/.amira/auth.json.",
+    "Sign-out revokes this sign-in and deletes its tokens from ~/.amira/auth.json.",
   )
   f.press("n")
   await f.settle()
@@ -212,7 +219,6 @@ test("a signed-out active account: c signs it in again, and a failed sign-in say
   expect(f.plain(160, 40).join("\n")).toContain("signed out · alice@example.com")
   f.press("c")
   expect(f.calls).toEqual(["login a1"])
-  f.press("enter")
   expect(f.plain().join("\n")).toContain("Signing in again as alice@example.com")
   f.failLogin!("The browser sign-in timed out.")
   await f.settle()
@@ -232,4 +238,96 @@ test("registrations signed out of earlier are rows that sign in again", async ()
   f.press("enter")
   expect(f.calls).toEqual(["login r1"])
   expect(f.plain().join("\n")).toContain("Signing in again as old@example.com")
+})
+
+/** The screen's text with box sides and line breaks folded, to find wrapped sentences. */
+const flat = (rows: string[]) =>
+  rows
+    .map((r) => r.replace(/^[│|]\s?|\s?[│|]$/g, "").trim())
+    .join(" ")
+    .replace(/\s+/g, " ")
+
+test("below 100 columns the pages stack: status and buttons first at their own height, models after", () => {
+  // ChatGPT, signed out, 80x24: the whole intro and Continue with ChatGPT.
+  const a = hubFixture({ accounts: [] })
+  a.press("home")
+  a.press("enter")
+  const signedOutPage = a.plain(80, 24)
+  expect(flat(signedOutPage)).toContain(
+    "Sign in with your ChatGPT account to use your ChatGPT plan. You sign in in your browser; no API key is needed.",
+  )
+  expect(signedOutPage.join("\n")).toContain("[Continue with ChatGPT]")
+
+  // Two accounts and a remembered one: every row and the selected row's buttons.
+  const b = hubFixture({
+    accounts: [signedIn, otherAccount],
+    remembered: [{ id: "r1", email: "old@example.com" }],
+  })
+  b.press("home")
+  b.press("enter")
+  for (let i = 0; i < 3; i++) b.press("tab")
+  b.press("down")
+  for (const [w, h] of [
+    [80, 24],
+    [99, 30],
+    [60, 30],
+  ] as const) {
+    const page = b.plain(w, h).join("\n")
+    for (const text of [
+      "alice@example.com",
+      "sam@work.example",
+      "Sign in again as old@example.com",
+      "[Switch]",
+      "[Sign out]",
+      "[Continue with ChatGPT]",
+    ])
+      expect(`${w}x${h} ${page.includes(text) ? "" : "missing "}${text}`).toBe(`${w}x${h} ${text}`)
+  }
+
+  // The sign-in box at 60x40 keeps its last line and Cancel.
+  const c = hubFixture({ accounts: [] })
+  c.press("home")
+  c.press("c")
+  const signingIn = c.plain(60, 40)
+  expect(flat(signingIn)).toContain("No API key is created.")
+  expect(signingIn.join("\n")).toContain("[Cancel]")
+
+  // A provider missing its key at 80x24: the warning and the buttons.
+  const d = hubFixture()
+  d.press("right")
+  d.press("enter")
+  const missing = d.plain(80, 24)
+  expect(flat(missing)).toContain(
+    "No key: set ANTHROPIC_API_KEY in your shell, or press k to store one in ~/.amira/auth.json.",
+  )
+  expect(missing.join("\n")).toMatch(/\[Use model\].*\[Set key\].*\[Remove\]/)
+
+  // A healthy provider at 80x22.
+  const e = hubFixture()
+  e.press("enter")
+  expect(e.plain(80, 22).join("\n")).toMatch(/\[Use model\].*\[Edit\].*\[Test\].*\[Remove\]/)
+  // Narrower, the buttons wrap instead of being cut.
+  const narrow = e.plain(51, 22).join("\n")
+  for (const name of ["[Use model]", "[Edit]", "[Set key]", "[Test]", "[Remove]"])
+    expect(narrow).toContain(name)
+})
+
+test("the sign-in address wraps in full, and the breadcrumb keeps its place on a narrow page", () => {
+  const f = hubFixture({ accounts: [] })
+  f.press("home")
+  f.press("c")
+  const url =
+    "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&state=abc"
+  f.data.login!.url = url
+  const rows = f.plain(60, 40)
+  const box = rows.filter((r) => r.startsWith("│")).map((r) => r.slice(2, -2).trimEnd())
+  expect(box.join("")).toContain(url)
+  // Without word about the browser, the page does not claim it opened.
+  expect(rows.join("\n")).toContain("Open this link in a browser on this computer:")
+  f.data.login!.browser = true
+  expect(flat(f.plain(60, 40))).toContain("Amira opened your browser. If you don't see it, open this link")
+
+  const g = hubFixture({ current: { provider: "deepseek", model: "deepseek-reasoner-with-a-long-name" } })
+  g.press("enter")
+  expect(g.plain(40, 24)[0]).toMatch(/^Providers \/ deepseek/)
 })
