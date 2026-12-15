@@ -725,3 +725,13 @@ test("a write or rename that fails for a moment is tried again; a damaged file i
   await expect(updateChatgptAuth(file, (x) => x, { retryAll: true })).rejects.toThrow()
   expect(Date.now() - started).toBeLessThan(500)
 })
+
+test("a rejection compares the token that was refused", async () => {
+  const a = accounts()
+  await login(a)
+  const current = readChatgptAuth(file)!.accounts.oaiapp_1!.accessToken!
+  await a.rejected("oaiapp_1", "some-older-token")
+  expect(a.list()[0]!.signedOut).toBe(false)
+  await a.providerAuth().rejected?.("oaiapp_1", current)
+  expect(a.list()[0]!.signedOut).toBe(true)
+})

@@ -332,10 +332,10 @@ export class ChatgptAccounts {
    * The server refused a freshly refreshed token of a registration (default: the active one):
    * it is marked signed out, unless its tokens changed since that token was handed out.
    */
-  async rejected(account?: string): Promise<void> {
+  async rejected(account?: string, token?: string): Promise<void> {
     const id = account ?? this.#tryRead()?.active
     if (!id) return
-    const sent = this.#handed.get(id)
+    const sent = token ?? this.#handed.get(id)
     await this.#markSignedOut(id, sent ? { accessToken: sent } : {})
   }
 
@@ -349,7 +349,7 @@ export class ChatgptAccounts {
         return Boolean(a?.accessToken && !a.signedOut)
       },
       token: (o) => this.token(o ?? {}),
-      rejected: (account) => this.rejected(account),
+      rejected: (account, token) => this.rejected(account, token),
       account: () => this.#tryRead()?.active,
       label: (account) => {
         const auth = this.#tryRead()

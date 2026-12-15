@@ -44,9 +44,9 @@ function fakeAuth(tokens: string[]) {
       if (o?.force) state.forced++
       return tokens[Math.min(state.forced, tokens.length - 1)]!
     },
-    rejected: (account) => {
+    rejected: (account, token) => {
       state.rejected++
-      state.accounts.push(`rejected ${account}`)
+      state.accounts.push(`rejected ${account} ${token}`)
     },
     account: () => state.active,
     label: (account) => (account === "acct" ? "a@example.com" : undefined),
@@ -525,7 +525,8 @@ test("only the forced-refresh retry's own 401 signs out, naming the account that
     auth,
   )
   const last = (await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT), ctx))).at(-1)!
-  expect(state.accounts).toEqual(["acct", "acct", "rejected acct"])
+  // The rejection names the token that was refused: the forced one.
+  expect(state.accounts).toEqual(["acct", "acct", "rejected acct new"])
   expect(last.type === "error" && last.error.account).toBe("a@example.com")
   if (last.type !== "error") return
   const info = describeModelError(last.error)
@@ -632,4 +633,44 @@ test("reasoning is signed for its account and not replayed for another", async (
     (chatgptBody(req(CHATGPT_DIALECT, { messages }), new Set(), account).input as any[]).map((i) => i.type)
   expect(items("acct")).toContain("reasoning")
   expect(items("other")).not.toContain("reasoning")
+})
+
+test("after one forced refresh, a feature retry sends without forcing another", async () => {
+  const { auth, state } = fakeAuth(["old", "new", "newer"])
+  const { ctx, seen } = ctxWith(
+    [
+      json(401, { detail: "expired" }),
+      json(400, {
+        error: { code: "subscription_sharing_unsupported_capability", param: "reasoning", message: "no" },
+      }),
+      () => sse(namedSSE([completed])),
+    ],
+    auth,
+  )
+  const evs = await events(
+    openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT, { reasoning: { effort: "high" } }), ctx),
+  )
+  expect(evs.at(-1)?.type).toBe("done")
+  expect(state.forced).toBe(1)
+  expect(seen.map((s) => s.headers.authorization)).toEqual(["Bearer old", "Bearer new", "Bearer new"])
+})
+
+test("a 401 to a later, unforced send is reported without signing out", async () => {
+  const { auth, state } = fakeAuth(["old", "new"])
+  const { ctx } = ctxWith(
+    [
+      json(401, { detail: "expired" }),
+      json(400, {
+        error: { code: "subscription_sharing_unsupported_capability", param: "reasoning", message: "no" },
+      }),
+      json(401, { detail: "again" }),
+    ],
+    auth,
+  )
+  const last = (
+    await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT, { reasoning: { effort: "high" } }), ctx))
+  ).at(-1)!
+  expect(state.forced).toBe(1)
+  expect(state.rejected).toBe(0)
+  expect(last.type === "error" && last.error.code).not.toBe("chatgpt_signed_out")
 })
