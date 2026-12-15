@@ -66,6 +66,32 @@ export interface ProviderModelInfo {
   inCatalog: boolean
 }
 
+/** The provider of ChatGPT plan usage (Sign in with ChatGPT); its models are `chatgpt/<slug>`. */
+export const CHATGPT_PROVIDER = "chatgpt"
+/** Where a ChatGPT plan's usage is managed ("Manage usage"). */
+export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
+
+/** An account a sign-in provider holds; never with its tokens. */
+export interface ProviderAccount {
+  /** Stable id (the account's subject). */
+  id: string
+  email?: string
+  name?: string
+  /** The account requests use. */
+  active: boolean
+  /** The sign-in no longer works or was signed out: sign in again to use it. */
+  signedOut: boolean
+}
+
+/** What a sign-in came to. */
+export interface ProviderLoginResult {
+  /** Fit to show. */
+  message: string
+  account: ProviderAccount
+  /** The account's first use here: show the one-time plan notice, then call noticeShown. */
+  firstUse: boolean
+}
+
 export interface ProviderTestResult {
   ok: boolean
   latencyMs: number
@@ -107,6 +133,23 @@ export interface ProviderAdmin {
   remove(id: string, opts: { removeKey: boolean }): Promise<string>
   /** Stores a new key for the provider in auth.json and uses it at once. */
   setKey(id: string, apiKey: string): Promise<string>
+  /** Accounts of a provider that signs in instead of using a key (CHATGPT_PROVIDER). */
+  accounts?(provider: string): ProviderAccount[]
+  /**
+   * Signs in through the browser ("Continue with ChatGPT"): a new account, or `account` (email
+   * or id) again. `onUrl` gets the URL to show in case no browser opens (identifying hints
+   * masked). The account becomes the active one. Rejects with a message to show.
+   */
+  login?(
+    provider: string,
+    opts?: { account?: string; onUrl?: (url: string) => void; signal?: AbortSignal },
+  ): Promise<ProviderLoginResult>
+  /** Signs out `account` (default the active one), or all with `all`; says what happened. */
+  logout?(provider: string, opts?: { account?: string; all?: boolean }): Promise<string>
+  /** Makes a saved account the one requests use. */
+  useAccount?(provider: string, account: string): Promise<string>
+  /** Records that the one-time plan notice was shown for an account. */
+  noticeShown?(provider: string, account: string): Promise<void>
 }
 
 /** "provider/model", or "(no model)" while none is selected (NO_MODEL has no provider). */
