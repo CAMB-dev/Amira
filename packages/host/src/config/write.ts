@@ -117,6 +117,28 @@ export function setAuthKey(file: string, id: string, apiKey: string | undefined)
   })
 }
 
+/**
+ * Changes one entry of auth.json under its lock, keeping the others: `change` gets the entry
+ * (undefined when there is none) and returns the new one, or undefined to remove it. Written
+ * atomically and, on POSIX systems, readable by its owner only (see restrictToCurrentUser for
+ * Windows). Returns whether the file changed.
+ */
+export function updateAuthEntry(file: string, id: string, change: (current: unknown) => unknown): boolean {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return withLock(file, () => {
+    const raw = readJsonFile(file) ?? {}
+    if (!isPlainObject(raw)) throw new SettingsError(file, ["must hold a JSON object"])
+    const before = Object.hasOwn(raw, id) ? raw[id] : undefined
+    const after = change(before === undefined ? undefined : structuredClone(before))
+    if (isDeepStrictEqual(after, before)) return false
+    const next: Record<string, unknown> = { ...raw }
+    if (after === undefined) delete next[id]
+    else next[id] = after
+    writeJsonAtomic(file, next, 0o600)
+    return true
+  })
+}
+
 /** Holds `<file>.lock` while `fn` runs, so two writers cannot drop each other's change. */
 function withLock<T>(file: string, fn: () => T): T {
   const lock = `${file}.lock`

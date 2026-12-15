@@ -365,6 +365,8 @@ export function validateSettings(raw: unknown, file: string): { settings: Settin
 
 const apiKeyAuth = object({ type: oneOf("api_key"), apiKey: string }, ["apiKey"])
 const auth = record((v, key, out) => {
+  // A ChatGPT sign-in holds no API key; its own reader checks it (chatgpt/store.ts).
+  if (isPlainObject(v) && v.type === "chatgpt_oauth") return undefined
   if (isPlainObject(v) && v.type !== undefined && v.type !== "api_key") {
     out.warnings.push(`unknown auth type for provider "${key}" (ignored)`)
     return undefined
