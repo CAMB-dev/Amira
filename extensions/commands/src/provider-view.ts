@@ -30,6 +30,7 @@ import {
   type PageContext,
   type ProviderPage,
   providerPage,
+  REMEMBERED,
   SEARCH_ID,
   VENDOR_FILTER_ID,
   VENDOR_LIST_ID,
@@ -201,9 +202,13 @@ export function providerView(): ViewDefinition<ProviderHubData> {
   const startLogin = (data: ProviderHubData, control: UiControl, account?: string) => {
     if (!canSignIn(data.admin)) return
     if (data.login) return say(data, control, "Already waiting for the browser.", "muted")
-    const again = account ? accounts(data).find((a) => a.id === account) : undefined
+    const known = account ? accounts(data).find((a) => a.id === account) : undefined
+    const remembered = account
+      ? data.admin.rememberedAccounts?.(CHATGPT_PROVIDER).find((r) => r.id === account)
+      : undefined
+    const again = known ? accountName(known) : remembered ? (remembered.email ?? remembered.id) : undefined
     const controller = new AbortController()
-    const login: LoginState = { controller, ...(again ? { again: accountName(again) } : {}) }
+    const login: LoginState = { controller, ...(again ? { again } : {}) }
     data.login = login
     data.message = undefined
     control.print(`${CONTINUE_WITH_CHATGPT}: opening your browser to sign in…`)
@@ -262,11 +267,9 @@ export function providerView(): ViewDefinition<ProviderHubData> {
     control?.requestRender()
   }
 
-  /** c: the active account again when it is signed out, else a new one. */
-  const continueWithChatgpt = (data: ProviderHubData, control: UiControl) => {
-    const active = accounts(data).find((a) => a.active)
-    startLogin(data, control, active?.signedOut ? active.id : undefined)
-  }
+  /** c and the button: a signed-out or remembered registration to reuse, as the host picks, else a new one. */
+  const continueWithChatgpt = (data: ProviderHubData, control: UiControl) =>
+    startLogin(data, control, chatgptSummary({ ...data, sep: "·" }).reuse?.id)
 
   const switchAccount = (data: ProviderHubData, control: UiControl, id?: string) => {
     const list = accounts(data)
@@ -317,6 +320,7 @@ export function providerView(): ViewDefinition<ProviderHubData> {
 
   /** Enter on an account row: sign it in again, switch to it, or say it is in use. */
   const accountAction = (data: ProviderHubData, control: UiControl, id: string) => {
+    if (id.startsWith(REMEMBERED)) return startLogin(data, control, id.slice(REMEMBERED.length))
     const account = accounts(data).find((a) => a.id === id)
     if (!account) return
     if (account.signedOut) return startLogin(data, control, account.id)
@@ -418,7 +422,7 @@ export function providerView(): ViewDefinition<ProviderHubData> {
       if (id === CARDS_ID) return openPage(data, control, cardPage(event.key))
       if (id === CHATGPT.gotIt) return gotIt(data, control)
       if (id === CHATGPT.cancel) return cancelLogin(data, control)
-      if (id === CHATGPT.continue) return startLogin(data, control)
+      if (id === CHATGPT.continue) return continueWithChatgpt(data, control)
       if (id === CHATGPT.accounts) return accountAction(data, control, event.key)
       if (id === CHATGPT.switch) return switchAccount(data, control, data.account)
       if (id === CHATGPT.signOut) return signOut(data, control, data.account ?? accounts(data)[0]?.id)

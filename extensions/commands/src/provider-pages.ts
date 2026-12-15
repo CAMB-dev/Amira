@@ -8,6 +8,7 @@ import {
   type ProviderAdmin,
   type ProviderDraft,
   type ProviderInfo,
+  type ProviderRememberedAccount,
   type ProviderVendor,
   providerFormSpec,
   type UiCard,
@@ -594,7 +595,23 @@ export function providerPage(ctx: PageContext, p: ProviderInfo): UiNode {
 
 // ───────── ChatGPT page ─────────
 
-function accountItems(accounts: ProviderAccount[]): UiTreeItem[] {
+/** Tree keys of remembered registrations; account ids never start with it. */
+export const REMEMBERED = "remembered:"
+
+function accountItems(accounts: ProviderAccount[], remembered: ProviderRememberedAccount[]): UiTreeItem[] {
+  const again = remembered.map((r): UiTreeItem => {
+    const name = r.email ?? r.id
+    const twin = remembered.some((o) => o !== r && (o.email ?? o.id) === name)
+    return {
+      key: `${REMEMBERED}${r.id}`,
+      row: [seg(`Sign in again as ${name}`, "text"), ...(twin ? [seg(`  (${r.id})`, "dim")] : [])],
+      aside: [seg("signed out", "muted")],
+    }
+  })
+  return [...accountRows(accounts), ...again]
+}
+
+function accountRows(accounts: ProviderAccount[]): UiTreeItem[] {
   return accounts.map((a) => {
     const state: Status = a.signedOut
       ? { text: "signed out", tone: "warning" }
@@ -625,7 +642,9 @@ export function chatgptPage(ctx: PageContext): UiNode {
   const status: ViewSegment[] = s.error
     ? [seg(s.error, "error")]
     : !s.accounts.length
-      ? [seg("not signed in", "muted")]
+      ? s.remembered.length
+        ? [seg("signed out", "warning"), seg(` ${sep} sign in again to use it`, "muted")]
+        : [seg("not signed in", "muted")]
       : !a
         ? [seg("no active account", "warning")]
         : a.signedOut
@@ -652,11 +671,12 @@ export function chatgptPage(ctx: PageContext): UiNode {
   const lw = leftWidth(ctx.width)
   const expiredText = COPY.expired(expired.map(accountName).join(", "))
   const selected = s.accounts.find((x) => x.id === ctx.account) ?? s.accounts[0]
-  const accountBlock: { size?: number; node: UiNode }[] = s.accounts.length
+  const rows = s.accounts.length + s.remembered.length
+  const accountBlock: { size?: number; node: UiNode }[] = rows
     ? [
         {
-          size: Math.min(s.accounts.length, 8),
-          node: { type: "tree", id: CHATGPT.accounts, items: accountItems(s.accounts) },
+          size: Math.min(rows, 8),
+          node: { type: "tree", id: CHATGPT.accounts, items: accountItems(s.accounts, s.remembered) },
         },
         ...(expired.length
           ? [fixed(text([{ kind: "warning", text: expiredText }]), wrapCount(expiredText, lw))]
@@ -670,7 +690,12 @@ export function chatgptPage(ctx: PageContext): UiNode {
             button(CHATGPT.continue, CONTINUE_WITH_CHATGPT, !s.ready),
           ),
         ),
-        fixed(text([{ kind: "muted", text: COPY.accountsHelp }]), wrapCount(COPY.accountsHelp, lw)),
+        ...(s.reuse
+          ? [fixed(text([row(seg(`${CONTINUE_WITH_CHATGPT}: signs in again as ${s.reuse.name}`, "muted"))]))]
+          : []),
+        ...(s.reuse
+          ? []
+          : [fixed(text([{ kind: "muted", text: COPY.accountsHelp }]), wrapCount(COPY.accountsHelp, lw))]),
       ]
     : [
         fixed(text([{ kind: "text", text: COPY.noAccounts }]), wrapCount(COPY.noAccounts, lw)),
@@ -684,7 +709,7 @@ export function chatgptPage(ctx: PageContext): UiNode {
       fixed({ type: "spacer" }),
       fixed(actions),
       fixed({ type: "spacer" }),
-      fixed({ type: "rule", label: `Accounts (${s.accounts.length})` }),
+      fixed({ type: "rule", label: `Accounts (${rows})` }),
       ...accountBlock,
       { node: { type: "spacer" } },
     ],

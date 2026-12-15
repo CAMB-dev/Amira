@@ -3,6 +3,7 @@ import {
   type ProviderAccount,
   type ProviderAdmin,
   type ProviderInfo,
+  type ProviderRememberedAccount,
   type SessionControl,
   type ViewSegment,
   type ViewTextTone,
@@ -43,6 +44,10 @@ export interface KeyProviderSummary {
 export interface ChatgptSummary {
   kind: "chatgpt"
   accounts: ProviderAccount[]
+  /** Registrations signed out of earlier: "Sign in again as …". */
+  remembered: ProviderRememberedAccount[]
+  /** What Continue with ChatGPT signs in again, when there is one to reuse (as the host picks). */
+  reuse?: { id: string; name: string }
   activeAccount?: ProviderAccount
   /** The active account works: requests can use the plan. */
   ready: boolean
@@ -124,9 +129,11 @@ export function chatgptModels(session: SessionControl): string[] {
 
 export function chatgptSummary(ctx: SummaryContext): ChatgptSummary {
   let accounts: ProviderAccount[] = []
+  let remembered: ProviderRememberedAccount[] = []
   let error: string | undefined
   try {
     accounts = canSignIn(ctx.admin) ? ctx.admin.accounts(CHATGPT_PROVIDER) : []
+    remembered = canSignIn(ctx.admin) ? (ctx.admin.rememberedAccounts?.(CHATGPT_PROVIDER) ?? []) : []
   } catch (err) {
     error = err instanceof Error ? err.message : String(err)
   }
@@ -135,7 +142,9 @@ export function chatgptSummary(ctx: SummaryContext): ChatgptSummary {
   const status: Status = error
     ? { text: error, tone: "error" }
     : !accounts.length
-      ? { text: "not signed in", tone: "muted" }
+      ? remembered.length
+        ? { text: `signed out ${ctx.sep} ${remembered[0]!.email ?? remembered[0]!.id}`, tone: "warning" }
+        : { text: "not signed in", tone: "muted" }
       : !activeAccount
         ? { text: "no active account", tone: "warning" }
         : activeAccount.signedOut
@@ -144,9 +153,18 @@ export function chatgptSummary(ctx: SummaryContext): ChatgptSummary {
   const test = ctx.admin.draft(CHATGPT_PROVIDER)
     ? ctx.tests.status(ctx.sessionId, ctx.admin, CHATGPT_PROVIDER)
     : undefined
+  // As the host picks for Continue with ChatGPT: an account whose sign-in no longer works,
+  // else the only remembered registration; with several signed out, a new account.
+  const signedOut = accounts.filter((a) => a.signedOut)
+  const again =
+    signedOut.find((a) => a.active) ??
+    (signedOut.length === 1 ? signedOut[0] : undefined) ??
+    (!signedOut.length && remembered.length === 1 ? remembered[0] : undefined)
   return {
     kind: "chatgpt",
     accounts,
+    remembered,
+    ...(again ? { reuse: { id: again.id, name: again.email ?? again.id } } : {}),
     ...(activeAccount ? { activeAccount } : {}),
     ready,
     status,
