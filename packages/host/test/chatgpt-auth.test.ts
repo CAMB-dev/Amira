@@ -735,3 +735,30 @@ test("a rejection compares the token that was refused", async () => {
   await a.providerAuth().rejected?.("oaiapp_1", current)
   expect(a.list()[0]!.signedOut).toBe(true)
 })
+
+const revoked = () =>
+  fake.requests.filter((r) => r.path === "/api/accounts/oauth/revoke").map((r) => r.form.get("token"))
+
+test("an ID token that fails its checks gives the just-issued refresh token back", async () => {
+  fake.set.claims = (c) => ({ ...c, nonce: "x" })
+  await expect(login()).rejects.toThrow("nonce")
+  expect(revoked()).toEqual([expect.stringMatching(/^rt-/)])
+})
+
+test("a sign-in whose tokens cannot be saved gives them back", async () => {
+  const a = accounts(undefined, {
+    update: (f, change, o) =>
+      updateChatgptAuth(
+        f,
+        (cur) => {
+          const next = change(cur)
+          if (Object.values(next.accounts).some((x) => x.accessToken)) throw new Error("disk full")
+          return next
+        },
+        o,
+      ),
+  })
+  await expect(login(a)).rejects.toThrow("disk full")
+  expect(revoked()).toEqual([expect.stringMatching(/^rt-/)])
+  expect(readChatgptAuth(file)?.accounts ?? {}).toEqual({})
+})

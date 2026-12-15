@@ -200,31 +200,39 @@ export class ChatgptAccounts {
     const planned = hasPlanScope(tokens.scope)
     if (!planned && tokens.refreshToken)
       await this.oauth.revoke(issued, tokens.refreshToken).catch(() => false)
-    const after = await this.#update((auth) => {
-      const { pending: _, ...rest } = auth
-      const old = auth.accounts[issued]
-      const base: ChatgptAccount = {
-        clientId: issued,
-        sub: claims.sub,
-        ...(claims.email ? { email: claims.email } : {}),
-        ...(claims.name ? { name: claims.name } : {}),
-        ...(old?.noticeShown ? { noticeShown: true } : {}),
-      }
-      // Without plan usage only the registration is kept, signed out, for the next try.
-      if (!planned) {
-        return { ...rest, accounts: { ...auth.accounts, [issued]: { ...base, signedOut: true } } }
-      }
-      const account: ChatgptAccount = {
-        ...base,
-        accessToken: tokens.accessToken,
-        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
-        ...(tokens.idToken ? { idToken: tokens.idToken } : {}),
-        expiresAt: tokens.expiresAt,
-        ...(tokens.earliestRefreshAt !== undefined ? { earliestRefreshAt: tokens.earliestRefreshAt } : {}),
-        ...(tokens.scope !== undefined ? { scope: tokens.scope } : {}),
-      }
-      return { ...rest, active: issued, accounts: { ...auth.accounts, [issued]: account } }
-    })
+    let after: ChatgptAuth
+    try {
+      after = await this.#update((auth) => {
+        const { pending: _, ...rest } = auth
+        const old = auth.accounts[issued]
+        const base: ChatgptAccount = {
+          clientId: issued,
+          sub: claims.sub,
+          ...(claims.email ? { email: claims.email } : {}),
+          ...(claims.name ? { name: claims.name } : {}),
+          ...(old?.noticeShown ? { noticeShown: true } : {}),
+        }
+        // Without plan usage only the registration is kept, signed out, for the next try.
+        if (!planned) {
+          return { ...rest, accounts: { ...auth.accounts, [issued]: { ...base, signedOut: true } } }
+        }
+        const account: ChatgptAccount = {
+          ...base,
+          accessToken: tokens.accessToken,
+          ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+          ...(tokens.idToken ? { idToken: tokens.idToken } : {}),
+          expiresAt: tokens.expiresAt,
+          ...(tokens.earliestRefreshAt !== undefined ? { earliestRefreshAt: tokens.earliestRefreshAt } : {}),
+          ...(tokens.scope !== undefined ? { scope: tokens.scope } : {}),
+        }
+        return { ...rest, active: issued, accounts: { ...auth.accounts, [issued]: account } }
+      })
+    } catch (err) {
+      // Not saved: the fresh sign-in is given back rather than left valid somewhere.
+      if (planned && tokens.refreshToken)
+        await this.oauth.revoke(issued, tokens.refreshToken).catch(() => false)
+      throw err
+    }
     this.#unsaved.delete(issued)
     if (!planned) {
       throw new Error(

@@ -270,9 +270,15 @@ export class ChatgptOAuth {
         redirect_uri: redirectUri,
         resource: CHATGPT_RESOURCE,
       })
-      if (!tokens.idToken) throw new ChatgptAuthError("the token endpoint returned no ID token", "id_token")
-      const claims = await this.verifyIdToken(tokens.idToken, clientId, nonce)
-      return { clientId, claims, tokens }
+      try {
+        if (!tokens.idToken) throw new ChatgptAuthError("the token endpoint returned no ID token", "id_token")
+        const claims = await this.verifyIdToken(tokens.idToken, clientId, nonce)
+        return { clientId, claims, tokens }
+      } catch (err) {
+        // Tokens that are not kept are given back.
+        if (tokens.refreshToken) await this.revoke(clientId, tokens.refreshToken).catch(() => false)
+        throw err
+      }
     } finally {
       callback.close()
     }
