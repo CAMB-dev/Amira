@@ -335,7 +335,11 @@ export class TranscriptPane {
         // Laid out without images (none is loaded for it), unless its lines as shown have none.
         const shown = this.cached(b, env)
         lines = shown && !imagesIn(shown) ? shown : b.printLines(text)
-      } else lines = this.lines(b, env)
+      } else {
+        lines = this.lines(b, env)
+        // A message's images drawn when it was unfolded print as their labels.
+        if (imagesIn(lines)) lines = b.printLines(text)
+      }
       if (!lines.length) continue
       if (prev && gapBetween(prev.kind, b.kind)) out.push("")
       out.push(...lines)

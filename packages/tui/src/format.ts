@@ -28,6 +28,7 @@ import { localClock } from "./clock.ts"
 import { asciiGlyphs, glyphs, viewEllipsis } from "./glyphs.ts"
 import { CONTENT_INSET, contentRoom, MARKER_WIDTH, markerPrefix } from "./grid.ts"
 import { messageNoticeLines } from "./message-notice.ts"
+import { type SentShow, sentRows } from "./sent-pastes.ts"
 import { styledStatusBadge } from "./status-badge.ts"
 
 /** Arguments that say what a call is about; the first one present leads the summary. */
@@ -210,6 +211,8 @@ export function userLines(
   width = Number.POSITIVE_INFINITY,
   at = messageTimestamp(message),
   maxTextRows = Number.POSITIVE_INFINITY,
+  /** How its folded pastes and images show: previews unless expanded. */
+  show: SentShow = {},
 ): string[] {
   // A notice (e.g. background sub-agents' results) shows as its short lines, not as typed text.
   if (message.display?.origin && message.display.text.trim())
@@ -221,7 +224,9 @@ export function userLines(
   const inset = MARKER_WIDTH
   const room = Math.max(1, width - inset)
   const firstRoom = Math.max(1, timestampRoom(width, at) - inset)
-  let rows = Number.isFinite(width) ? wrapText(text, room, firstRoom) : text.split("\n")
+  const muted = (bg && themeToken(theme, "surfaceMuted")) || theme.muted
+  const sent = sentRows(message, { muted, accent: theme.accent }, room, firstRoom, show)
+  let rows = sent?.rows ?? (Number.isFinite(width) ? wrapText(text, room, firstRoom) : text.split("\n"))
   if (rows.length > maxTextRows) {
     rows = rows.slice(0, maxTextRows)
     const last = rows.length - 1
@@ -232,7 +237,6 @@ export function userLines(
     return `${markerPrefix(i === 0 && bg && bg(" ") !== " " ? bold(prompt) : prompt)}${l}`
   })
   const note = message.display?.note
-  const muted = (bg && themeToken(theme, "surfaceMuted")) || theme.muted
   // The note wraps under its text, past "└ ", rather than being cut at the band's edge.
   if (note) {
     const noteRows = Number.isFinite(width) ? wrapText(note, Math.max(1, width - 2)) : [note]
@@ -247,7 +251,12 @@ export function userLines(
   }
   // Clocks on painted bands are readable secondary text, not dim structural chrome.
   stampRows(lines, userBandPaddingIn(lines) ? { ...theme, muted } : theme, width, at)
-  return bg ? bandRows(lines, width, bg) : lines
+  const out = bg ? bandRows(lines, width, bg) : lines
+  // Rows kept for images, below the band's padding; those cut by maxTextRows are not drawn.
+  const images = sent?.images.filter((im) => im.line + im.rows <= rows.length)
+  if (images?.length)
+    show.placed?.(images.map((im) => ({ ...im, line: im.line + userBandPaddingIn(out), col: inset })))
+  return out
 }
 
 /** An echoed command (`› /status`): plain muted text, not a message band for the model. */
