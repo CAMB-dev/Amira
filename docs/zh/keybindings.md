@@ -159,7 +159,7 @@
 | --- | --- | --- |
 | `select.prev` | `up`、`ctrl+up`、`alt+up`、`k` | 上一个块 |
 | `select.next` | `down`、`ctrl+down`、`alt+down`、`j` | 下一个块 |
-| `select.toggle` | `enter`、`space` | 折叠或展开工具结果及其子 agent、较长代码块、回复中的 `<details>` |
+| `select.toggle` | `enter`、`space` | 折叠或展开工具结果及其子 agent、较长代码块、回复中的 `<details>`、已发送消息中的长粘贴和图片 |
 | `select.copy` | `y`、`c` | 复制当前块或代码块 |
 | `select.open` | `right`、`o` | 进入回复的代码块或打开子 agent 查看器 |
 | `select.back` | `left` | 从代码块返回整条回复 |

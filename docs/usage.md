@@ -63,6 +63,10 @@ The main agent allows up to 500 model calls per turn by default. Set `agent.maxS
 
 This limit applies only to the main agent; sub-agents do not inherit it. Removing the step limit does not change how aborts, budget limits or context errors stop a turn.
 
+## Long pastes
+
+A paste of 8 lines or more, or of 1000 characters or more, folds into one placeholder in the input, such as `[pasted 2000 lines #1]`; the model gets the whole text. In the transcript, the sent message shows the first 4 lines of each such paste (a single long line shows its first two rows), then a muted line such as `… 1996 more lines · ctrl+o to expand`. Select the message (Ctrl+Up) and press Enter to show a paste whole or fold it again, or press Ctrl+O to switch tool output to full, which expands pastes as well. Resumed sessions show pastes the same way, and ↑ recalls a sent message with its placeholders.
+
 ## Images
 
 Messages can carry PNG, JPEG, GIF and WebP images:
@@ -71,7 +75,9 @@ Messages can carry PNG, JPEG, GIF and WebP images:
 - **Pick one in the `@` file list.** An image attaches; other files keep their `@path` reference.
 - **Paste from the clipboard** with Alt+V (`paste.image`; see [Keybindings](keybindings.md) for the other keys). The clipboard's text wins when it has any. This uses PowerShell on Windows, `osascript` (or `pngpaste` when installed) on macOS, and `wl-paste` or `xclip` on Linux; without them a notice says what is missing, and paths still work.
 
-An attachment shows as one placeholder, such as `[image 1: screen.png 120 KB]`, in the input and in the sent message. Backspace or Delete removes it whole; undo, cut and yank keep it. Remove attachments before editing the message in an external editor (Ctrl+G). A message with images is never run as a slash command or skill.
+An attachment shows as one placeholder, such as `[image 1: screen.png 120 KB]`, in the input. Backspace or Delete removes it whole; undo, cut and yank keep it. Remove attachments before editing the message in an external editor (Ctrl+G). A message with images is never run as a slash command or skill.
+
+In the transcript, a sent image shows as a line with its name, size in pixels and file size, such as `[image screen.png 1280×720 · 120 KB]`. Unfolding the message (Ctrl+Up to select it, then Enter) or switching tool output to full (Ctrl+O) draws the image in the transcript where the terminal can show images; elsewhere the line says the terminal can't.
 
 The images in one message are limited to **5 MB in total**. Sending them needs a model that accepts images; otherwise a warning appears and the message stays in the input. Images are stored inline (base64) in the session file, so resuming does not need the original files. Image prompts are recalled with ↑ during the run but are not written to the project's prompt history file.
 
