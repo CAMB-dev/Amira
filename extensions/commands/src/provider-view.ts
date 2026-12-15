@@ -1,27 +1,54 @@
 import {
+  CHATGPT_FIRST_USE_TEXT,
   CHATGPT_PROVIDER,
   CHATGPT_USAGE_URL,
-  DIALECT_NOTES,
   type ProviderAdmin,
-  type ProviderDraft,
   type ProviderVendor,
   type SessionControl,
+  type UiContext,
   type UiControl,
   type UiEvent,
   type UiNode,
-  type UiTreeItem,
   type ViewDefinition,
-  type ViewLine,
-  type ViewSegment,
-  type ViewTextTone,
 } from "@amira/api"
-import { canSignIn, chatgptSummary, isPlanProvider } from "./chatgpt-command.ts"
+import { accountName, CONTINUE_WITH_CHATGPT, canSignIn } from "./chatgpt-command.ts"
+import {
+  addPage,
+  BTN,
+  BTN_ADD_CHATGPT,
+  BTN_ADD_SELECTED_VENDOR,
+  BTN_CUSTOM,
+  CARDS_ID,
+  CHATGPT,
+  COPY,
+  chatgptPage,
+  type LoginState,
+  MANAGE_USAGE,
+  messageNode,
+  noticeNode,
+  nowLine,
+  type PageContext,
+  type ProviderPage,
+  providerPage,
+  SEARCH_ID,
+  VENDOR_FILTER_ID,
+  VENDOR_LIST_ID,
+  wallCards,
+  wallHint,
+} from "./provider-pages.ts"
+import {
+  ADD_PROVIDER_KEY,
+  CHATGPT_KEY,
+  chatgptSummary,
+  listedProviders,
+  type Status,
+} from "./provider-summary.ts"
 import type { ProviderConnectionTests } from "./provider-tests.ts"
 
-export const ADD_PROVIDER_KEY = "__add__"
-/** The fixed ChatGPT entry (Sign in with ChatGPT), whatever is signed in. */
-export const CHATGPT_KEY = "__chatgpt__"
+export type { ProviderPage } from "./provider-pages.ts"
+export { ADD_PROVIDER_KEY, CHATGPT_KEY } from "./provider-summary.ts"
 
+/** What the hub hands back to /provider: actions that need its forms and dialogs. */
 export type ProviderHubAction =
   | { kind: "add"; choice?: string }
   | { kind: "edit"; id: string }
@@ -29,420 +56,96 @@ export type ProviderHubAction =
   | { kind: "test"; id: string }
   | { kind: "use"; id: string }
   | { kind: "remove"; id: string }
-  | { kind: "chatgpt" }
   | { kind: "close" }
 
 export interface ProviderHubData {
   sessionId: string
+  /** The card selected on the wall when it opens. */
   highlight?: string
+  /** The page to open over the wall, e.g. back on a provider after editing it. */
+  open?: ProviderPage
   session: SessionControl
   admin: ProviderAdmin
   tests: ProviderConnectionTests
   vendors?: ProviderVendor[]
   vendorsLoading?: boolean
   onAction: (action: ProviderHubAction) => void
+  /** A sign-in in progress (Continue with ChatGPT). */
+  login?: LoginState
+  /** The one-time plan notice, until Got it. */
+  notice?: { account: string }
+  /** The last result of an action taken in the view. */
+  message?: Status
+  /** The page drawn last (undefined: the wall); events come from it. */
+  page?: ProviderPage
+  /** The card selected on the wall. */
+  selected?: string
+  /** The account selected on the ChatGPT page. */
+  account?: string
 }
 
-const LIST_ID = "providers.list"
-const VENDOR_FILTER_ID = "providers.vendorFilter"
-const VENDOR_LIST_ID = "providers.vendors"
-const BTN_ADD = "providers.add"
-const BTN_ADD_SELECTED_VENDOR = "providers.add.vendor"
-const BTN_CUSTOM = "providers.add.custom"
-const BTN_USE = "providers.use"
-const BTN_EDIT = "providers.edit"
-const BTN_KEY = "providers.key"
-const BTN_TEST = "providers.test"
-const BTN_REMOVE = "providers.remove"
-const BTN_CLOSE = "providers.close"
-const BTN_CHATGPT = "providers.chatgpt"
+const KEYS = ["a", "u", "e", "k", "t", "d", "c", "s", "o", "m"] as const
 
-/** The providers listed by id: the ChatGPT plan one has its own fixed entry instead. */
-function listedProviders(data: ProviderHubData) {
-  const all = data.session.providers()
-  return canSignIn(data.admin) ? all.filter((p) => !isPlanProvider(p)) : all
-}
-
-function buildChatgptCard(data: ProviderHubData): UiNode {
-  const current = data.session.info().model
-  const lines: ViewLine[] = [
-    row(seg("Account   ", "muted"), seg(chatgptSummary(data.admin), "text")),
-    ...(current.provider === CHATGPT_PROVIDER
-      ? [row(seg("Status    ", "muted"), chip(`Using ChatGPT plan · ${current.model}`, "accent"))]
-      : []),
-    row(seg("Usage     ", "muted"), seg(`Manage usage: ${CHATGPT_USAGE_URL}`, "muted")),
-  ]
-  return {
-    type: "box",
-    title: "ChatGPT",
-    border: "round",
-    tone: "normal",
-    child: {
-      type: "column",
-      gap: 1,
-      children: [
-        { size: lines.length, node: { type: "text", lines } },
-        {
-          size: 1,
-          node: { type: "button", id: BTN_CHATGPT, label: "Manage ChatGPT accounts", tone: "accent" },
-        },
-      ],
-    },
-  }
-}
-
-const POPULAR_ROW_1 = [
-  { id: "anthropic", label: "Anthropic" },
-  { id: "openai", label: "OpenAI" },
-  { id: "google", label: "Google" },
-  { id: "deepseek", label: "DeepSeek" },
-] as const
-
-const POPULAR_ROW_2 = [
-  { id: "openrouter", label: "OpenRouter" },
-  { id: "groq", label: "Groq" },
-  { id: "mistral", label: "Mistral" },
-  { id: "xai", label: "xAI" },
-] as const
-
-const PROTOCOL_BUTTONS = [
-  { id: "openai-chat", label: "OpenAI-Compat" },
-  { id: "openai-responses", label: "Responses" },
-  { id: "anthropic-messages", label: "Anthropic API" },
-  { id: "google-gemini", label: "Gemini API" },
-] as const
-
-const POPULAR_IDS = new Set<string>([...POPULAR_ROW_1, ...POPULAR_ROW_2].map((v) => v.id))
-
-const seg = (text: string, kind: ViewTextTone = "text"): ViewSegment => ({ kind, text })
-const chip = (
-  text: string,
-  tone: "neutral" | "info" | "success" | "warning" | "danger" | "accent" = "neutral",
-): ViewSegment => ({ kind: "chip", text, tone })
-const row = (...parts: ViewSegment[]): ViewLine => ({ kind: "segments", parts })
-
-function keySummary(
-  provider: ReturnType<SessionControl["providers"]>[number],
-  draft: ProviderDraft | undefined,
-  admin: ProviderAdmin,
-): { text: string; tone: ViewTextTone } {
-  const source = draft?.keySource ?? (provider.apiKeyEnv ? "env" : "none")
-  if (source === "none") return { text: "none (not required)", tone: "muted" }
-  if (source === "auth") {
-    const hint = admin.storedKeyHint(provider.id)
-    if (provider.hasKey) return { text: `auth.json${hint ? ` (${hint})` : ""} · ready`, tone: "success" }
-    return { text: "auth.json · missing key", tone: "warning" }
-  }
-  const variable = draft?.apiKeyEnv ?? provider.apiKeyEnv
-  const label = variable ? `env (${variable})` : "env"
-  return provider.hasKey
-    ? { text: `${label} · set`, tone: "success" }
-    : { text: `${label} · missing`, tone: "warning" }
-}
-
-function formatTokens(n: number | undefined): string {
-  if (!n) return ""
-  if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1000) return `${Math.round(n / 1000)}k`
-  return String(n)
-}
-
-function buildAddStudio(
+function pageContext(
   data: ProviderHubData,
-  filterQuery: string,
-  selectedVendorId: string | undefined,
-): UiNode {
-  const dialects = new Set(data.admin.dialects())
-  const availableProtocols = PROTOCOL_BUTTONS.filter((p) => dialects.has(p.id))
-  const vendors = data.vendors ?? data.admin.cachedVendors?.() ?? []
-  const q = filterQuery.trim().toLowerCase()
-  const filteredVendors = vendors
-    .filter((v) => !q || v.id.toLowerCase().includes(q) || v.name.toLowerCase().includes(q))
-    .sort((a, b) => {
-      const ap = POPULAR_IDS.has(a.id) ? 0 : 1
-      const bp = POPULAR_IDS.has(b.id) ? 0 : 1
-      return ap - bp || a.name.localeCompare(b.name)
-    })
+  ctx: Pick<UiContext, "width" | "height" | "glyphs">,
+): PageContext {
+  return {
+    sessionId: data.sessionId,
+    session: data.session,
+    admin: data.admin,
+    tests: data.tests,
+    sep: ctx.glyphs?.separator ?? "·",
+    more: ctx.glyphs?.more ?? "…",
+    width: ctx.width,
+    height: ctx.height,
+    vendors: data.vendors ?? data.admin.cachedVendors?.() ?? [],
+    vendorsLoading: !!data.vendorsLoading,
+    ...(data.login ? { login: data.login } : {}),
+    ...(data.notice ? { notice: data.notice } : {}),
+    ...(data.message ? { message: data.message } : {}),
+    ...(data.account ? { account: data.account } : {}),
+  }
+}
 
-  const vendorItems: UiTreeItem[] = filteredVendors.slice(0, 40).map((v) => ({
-    key: v.id,
-    row: [seg(v.name, "text"), seg(` (${v.id})`, "muted")],
-    aside: [seg(v.dialect ?? "pick protocol", v.dialect ? "muted" : "warning")],
-  }))
-  const pickedVendor = filteredVendors.find((v) => v.id === selectedVendorId) ?? filteredVendors[0]
+const fixedText = (text: string, kind: Status["tone"] = "muted"): { size: number; node: UiNode } => ({
+  size: 1,
+  node: { type: "text", lines: [{ kind: "segments", parts: [{ kind, text }] }] },
+})
 
-  const buttonRow = (items: readonly { id: string; label: string }[], prefix: string): UiNode => ({
-    type: "row",
-    gap: 1,
-    children: items.map((item) => ({
-      size: Math.max(10, item.label.length + 5),
-      node: {
-        type: "button" as const,
-        id: `${prefix}:${item.id}`,
-        key: item.id,
-        label: item.label,
-      },
-    })),
-  })
-
-  const catalogBlock: UiNode = data.vendorsLoading
-    ? {
-        type: "text",
-        lines: [
-          row({ kind: "spinner", tone: "accent" }, seg(" Loading vendor catalog from models.dev…", "muted")),
-        ],
-      }
-    : vendorItems.length
-      ? { type: "tree", id: VENDOR_LIST_ID, items: vendorItems }
-      : {
-          type: "text",
-          lines: [
-            {
-              kind: "muted",
-              text: q
-                ? `No catalog vendor matches "${filterQuery.trim()}". Use a protocol button above or Custom form.`
-                : "Catalog unavailable offline — pick a protocol button above or open Custom form.",
-            },
+function wall(data: ProviderHubData, ctx: UiContext): UiNode {
+  const pc = pageContext(data, ctx)
+  const query = ctx.state.inputValues[SEARCH_ID] ?? ""
+  const cards = wallCards(pc, query)
+  const shown = listedProviders(pc).length + (canSignIn(data.admin) ? 1 : 0)
+  return {
+    type: "column",
+    children: [
+      {
+        size: 1,
+        node: {
+          type: "bar",
+          left: [
+            { kind: "text", text: "Providers" },
+            { kind: "muted", text: `  ${shown}` },
           ],
-        }
-
-  const filterChildren: { node: UiNode; size?: number }[] = [
-    {
-      node: {
-        type: "input",
-        id: VENDOR_FILTER_ID,
-        activate: "/",
-        placeholder: "Filter vendors (e.g. kimi, qwen, ollama, together)…",
+          right: nowLine(pc),
+        },
       },
-    },
-  ]
-  if (pickedVendor) {
-    const label = `Add ${pickedVendor.id}`
-    filterChildren.push({
-      size: Math.min(24, Math.max(12, label.length + 5)),
-      node: {
-        type: "button",
-        id: BTN_ADD_SELECTED_VENDOR,
-        key: pickedVendor.id,
-        label,
-        tone: "accent",
+      {
+        size: 1,
+        node: { type: "input", id: SEARCH_ID, activate: "/", placeholder: `Search providers${pc.more}` },
       },
-    })
-  }
-
-  return {
-    type: "box",
-    title: "Add provider",
-    aside: vendors.length ? `${filteredVendors.length}/${vendors.length} vendors` : "quick setup",
-    border: "round",
-    tone: "accent",
-    child: {
-      type: "column",
-      gap: 1,
-      children: [
-        {
-          size: 1,
-          node: {
-            type: "text",
-            lines: [
-              {
-                kind: "muted",
-                text: "Pick a vendor, protocol, or filter the catalog below to add a provider.",
-              },
-            ],
-          },
-        },
-        { size: 1, node: { type: "rule", label: "Popular vendors" } },
-        { size: 1, node: buttonRow(POPULAR_ROW_1, "vendor") },
-        { size: 1, node: buttonRow(POPULAR_ROW_2, "vendor") },
-        { size: 1, node: { type: "rule", label: "Custom / local protocols" } },
-        {
-          size: 1,
-          node: {
-            type: "row",
-            gap: 1,
-            children: [
-              ...availableProtocols.map((p) => ({
-                size: Math.max(12, p.label.length + 5),
-                node: { type: "button" as const, id: `protocol:${p.id}`, key: p.id, label: p.label },
-              })),
-              {
-                size: 18,
-                node: {
-                  type: "button" as const,
-                  id: BTN_CUSTOM,
-                  label: "Custom form",
-                  tone: "accent" as const,
-                },
-              },
-            ],
-          },
-        },
-        { size: 1, node: { type: "rule", label: "Search catalog (/ to filter)" } },
-        {
-          size: 1,
-          node: {
-            type: "row",
-            gap: 1,
-            children: filterChildren,
-          },
-        },
-        { node: catalogBlock },
-      ],
-    },
+      ...messageNode(data.message, ctx.width),
+      ...noticeNode(pc),
+      ...(query.trim() && cards.length === 1 ? [fixedText(`No provider matches "${query.trim()}".`)] : []),
+      { node: { type: "cards", id: CARDS_ID, items: cards, minWidth: 32, maxColumns: 4 } },
+      { size: 1, node: { type: "bar", left: wallHint(pc, ctx.state.selected[CARDS_ID]) } },
+    ],
   }
 }
 
-function buildDetailCard(
-  data: ProviderHubData,
-  selectedKey: string,
-  filterQuery: string,
-  selectedVendorId: string | undefined,
-): UiNode {
-  if (selectedKey === CHATGPT_KEY && canSignIn(data.admin)) return buildChatgptCard(data)
-  const providers = listedProviders(data)
-  if (selectedKey === ADD_PROVIDER_KEY || !providers.length) {
-    return buildAddStudio(data, filterQuery, selectedVendorId)
-  }
-  const provider = providers.find((p) => p.id === selectedKey) ?? providers[0]!
-
-  const current = data.session.info().model
-  const isCurrent = current.provider === provider.id
-  const draft = data.admin.draft(provider.id)
-  const keyInfo = keySummary(provider, draft, data.admin)
-  const testStatus = data.tests.status(data.sessionId, data.admin, provider.id)
-  const dialectNote = DIALECT_NOTES[provider.dialect]
-  const models = draft?.models ?? []
-  const described = models.length && draft ? data.admin.describeModels(draft, models) : []
-
-  const detailLines: ViewLine[] = [
-    row(
-      seg("Status    ", "muted"),
-      isCurrent ? chip(`active · ${current.model}`, "accent") : chip("configured", "neutral"),
-    ),
-    row(
-      seg("Protocol  ", "muted"),
-      seg(provider.dialect || "(none)", "text"),
-      ...(dialectNote ? [seg(` · ${dialectNote}`, "muted")] : []),
-    ),
-    row(
-      seg("Endpoint  ", "muted"),
-      seg(provider.baseUrl || "(no base URL)", provider.baseUrl ? "text" : "muted"),
-    ),
-    row(seg("API key   ", "muted"), seg(keyInfo.text, keyInfo.tone)),
-    row(
-      seg("Test      ", "muted"),
-      testStatus
-        ? chip(testStatus, testStatus.includes("passed") ? "success" : "danger")
-        : seg("not tested this session", "muted"),
-    ),
-  ]
-
-  const modelLines: ViewLine[] = described.length
-    ? described.slice(0, 14).map((m) => {
-        const activeModel = isCurrent && current.model === m.id
-        const ctx = formatTokens(m.contextWindow)
-        const price = m.inCatalog && m.cost ? `$${m.cost.input}/$${m.cost.output}` : ""
-        const meta = [ctx ? `${ctx} ctx` : "", price].filter(Boolean).join(" · ")
-        return row(
-          activeModel ? seg(`● ${m.id}`, "accent") : seg(`  ${m.id}`, "text"),
-          ...(meta ? [seg(`  ${meta}`, "muted")] : []),
-        )
-      })
-    : [{ kind: "muted", text: "No models configured yet — click Edit to fetch or add models." }]
-  if (described.length > 14) {
-    modelLines.push({ kind: "muted", text: `  … and ${described.length - 14} more models` })
-  }
-
-  return {
-    type: "box",
-    title: isCurrent ? `${provider.id} · active` : provider.id,
-    aside: `${models.length} ${models.length === 1 ? "model" : "models"}`,
-    border: "round",
-    tone: isCurrent ? "accent" : "normal",
-    child: {
-      type: "column",
-      gap: 1,
-      children: [
-        { size: detailLines.length, node: { type: "text", lines: detailLines } },
-        { size: 1, node: { type: "rule", label: "Actions" } },
-        {
-          size: 1,
-          node: {
-            type: "row",
-            gap: 1,
-            children: [
-              { size: 15, node: { type: "button", id: BTN_USE, label: "Use model", tone: "accent" } },
-              { size: 10, node: { type: "button", id: BTN_EDIT, label: "Edit" } },
-              { size: 13, node: { type: "button", id: BTN_KEY, label: "Set key" } },
-              { size: 10, node: { type: "button", id: BTN_TEST, label: "Test" } },
-              { size: 12, node: { type: "button", id: BTN_REMOVE, label: "Remove" } },
-            ],
-          },
-        },
-        { size: 1, node: { type: "rule", label: `Models (${models.length})` } },
-        { node: { type: "text", id: "providers.models", lines: modelLines } },
-      ],
-    },
-  }
-}
-
-function buildListCard(data: ProviderHubData): UiNode {
-  const providers = listedProviders(data)
-  const current = data.session.info().model.provider
-  const items: UiTreeItem[] = [
-    {
-      key: ADD_PROVIDER_KEY,
-      row: [seg("+ ", "accent"), seg("Add provider", "accent")],
-      aside: [seg("new", "muted")],
-    },
-    ...(canSignIn(data.admin)
-      ? [
-          {
-            key: CHATGPT_KEY,
-            row: [
-              seg(
-                current === CHATGPT_PROVIDER ? "● " : "○ ",
-                current === CHATGPT_PROVIDER ? "accent" : "muted",
-              ),
-              seg("ChatGPT", current === CHATGPT_PROVIDER ? "accent" : "text"),
-            ],
-            aside: [seg("plan", "muted")],
-          } satisfies UiTreeItem,
-        ]
-      : []),
-    ...providers.map((p): UiTreeItem => {
-      const draft = data.admin.draft(p.id)
-      const count = draft?.models.length ?? 0
-      const active = p.id === current
-      const source = draft?.keySource ?? (p.apiKeyEnv ? "env" : "none")
-      const keyMissing = !p.hasKey && source !== "none"
-      const status = data.tests.status(data.sessionId, data.admin, p.id)
-      const statusBadge = status?.includes("passed") ? " ✓" : status?.includes("failed") ? " ✗" : ""
-      return {
-        key: p.id,
-        row: [seg(active ? "● " : "○ ", active ? "accent" : "muted"), seg(p.id, active ? "accent" : "text")],
-        aside: [
-          seg(
-            `${count}m${keyMissing ? " !key" : ""}${statusBadge}`,
-            keyMissing ? "warning" : status?.includes("failed") ? "error" : "muted",
-          ),
-        ],
-      }
-    }),
-  ]
-
-  return {
-    type: "box",
-    title: "Providers",
-    aside: `${providers.length}`,
-    border: "round",
-    tone: "focus",
-    child: { type: "tree", id: LIST_ID, items },
-  }
-}
-
-/** Unified split-pane GUI provider hub: browse/manage configured providers AND add new ones in one page. */
+/** Unified provider hub: a wall of status cards; Enter drills into a full-width page per provider. */
 export function providerView(): ViewDefinition<ProviderHubData> {
   // Always deliver the chosen action BEFORE control.close(), because close() synchronously triggers
   // onClose() -> onAction({ kind: "close" }); settling the real action first prevents close from winning.
@@ -451,19 +154,215 @@ export function providerView(): ViewDefinition<ProviderHubData> {
     control.close()
   }
 
+  const say = (data: ProviderHubData, control: UiControl, text: string, tone: Status["tone"] = "text") => {
+    data.message = { text, tone }
+    control.requestRender()
+  }
+
+  const openPage = (data: ProviderHubData, control: UiControl, page: ProviderPage) => {
+    data.message = undefined
+    const focused =
+      page.page === "chatgpt"
+        ? data.notice
+          ? CHATGPT.gotIt
+          : chatgptSummary({ ...data, sep: "·" }).ready
+            ? CHATGPT.use
+            : CHATGPT.continue
+        : page.page === "provider"
+          ? BTN.use
+          : undefined
+    control.pushPage({ data: page, ...(focused ? { state: { focused } } : {}) })
+  }
+
+  const cardPage = (key: string): ProviderPage =>
+    key === ADD_PROVIDER_KEY
+      ? { page: "add" }
+      : key === CHATGPT_KEY
+        ? { page: "chatgpt" }
+        : { page: "provider", id: key }
+
+  /** The provider the letters act on: the page's, or the card selected on the wall. */
+  const target = (data: ProviderHubData): string | undefined => {
+    const page = data.page
+    if (page?.page === "provider") return page.id
+    if (page?.page === "chatgpt") return CHATGPT_KEY
+    if (page?.page === "add") return undefined
+    return data.selected
+  }
+
+  const accounts = (data: ProviderHubData) => {
+    try {
+      return canSignIn(data.admin) ? data.admin.accounts(CHATGPT_PROVIDER) : []
+    } catch {
+      return []
+    }
+  }
+
+  const startLogin = (data: ProviderHubData, control: UiControl, account?: string) => {
+    if (!canSignIn(data.admin)) return
+    if (data.login) return say(data, control, "Already waiting for the browser.", "muted")
+    const again = account ? accounts(data).find((a) => a.id === account) : undefined
+    const controller = new AbortController()
+    const login: LoginState = { controller, ...(again ? { again: accountName(again) } : {}) }
+    data.login = login
+    data.message = undefined
+    control.print(`${CONTINUE_WITH_CHATGPT}: opening your browser to sign in…`)
+    control.requestRender()
+    data.admin
+      .login(CHATGPT_PROVIDER, {
+        ...(account ? { account } : { new: true }),
+        onUrl: (url) => {
+          login.url = url
+          control.print(`If no browser opened, visit: ${url}`)
+          control.requestRender()
+        },
+        signal: controller.signal,
+      })
+      .then((r) => {
+        if (data.login !== login) return
+        data.login = undefined
+        control.print(r.message)
+        const usingPlan = data.session.info().model.provider === CHATGPT_PROVIDER
+        say(
+          data,
+          control,
+          usingPlan ? r.message : `${r.message} Pick a model with u to start using your ChatGPT plan.`,
+          "success",
+        )
+        if (r.firstUse) {
+          data.notice = { account: r.account.id }
+          control.print(CHATGPT_FIRST_USE_TEXT)
+          control.focus(CHATGPT.gotIt)
+        }
+      })
+      .catch((error: unknown) => {
+        if (data.login !== login) return
+        data.login = undefined
+        if (controller.signal.aborted)
+          return say(data, control, "Sign-in cancelled; nothing changed.", "muted")
+        const message = error instanceof Error ? error.message : String(error)
+        control.print(message, "error")
+        say(data, control, message, "error")
+      })
+  }
+
+  const cancelLogin = (data: ProviderHubData, control?: UiControl) => {
+    const login = data.login
+    if (!login) return
+    login.controller.abort()
+    data.login = undefined
+    if (control) say(data, control, "Sign-in cancelled; nothing changed.", "muted")
+  }
+
+  const gotIt = (data: ProviderHubData, control?: UiControl) => {
+    const notice = data.notice
+    if (!notice) return
+    data.notice = undefined
+    void data.admin.noticeShown?.(CHATGPT_PROVIDER, notice.account).catch(() => {})
+    control?.requestRender()
+  }
+
+  /** c: the active account again when it is signed out, else a new one. */
+  const continueWithChatgpt = (data: ProviderHubData, control: UiControl) => {
+    const active = accounts(data).find((a) => a.active)
+    startLogin(data, control, active?.signedOut ? active.id : undefined)
+  }
+
+  const switchAccount = (data: ProviderHubData, control: UiControl, id?: string) => {
+    const list = accounts(data)
+    const account =
+      list.find((a) => a.id === id && !a.active && !a.signedOut) ??
+      list.find((a) => !a.active && !a.signedOut)
+    if (!account)
+      return say(data, control, `No other signed-in account; add one with ${CONTINUE_WITH_CHATGPT}.`, "muted")
+    void data.admin.useAccount!(CHATGPT_PROVIDER, account.id).then(
+      (message) => {
+        control.print(message)
+        say(data, control, message)
+      },
+      (error: unknown) => say(data, control, error instanceof Error ? error.message : String(error), "error"),
+    )
+  }
+
+  const signOut = (data: ProviderHubData, control: UiControl, id?: string) => {
+    const list = accounts(data)
+    const account =
+      list.find((a) => a.id === id && !a.signedOut) ?? list.find((a) => a.active && !a.signedOut)
+    if (!account) return say(data, control, "No signed-in account to sign out.", "muted")
+    say(data, control, COPY.signOutExplained, "warning")
+    void control
+      .confirm(COPY.signOutQuestion(accountName(account)), { yes: "signs out", no: "keeps it" })
+      .then(async (yes) => {
+        if (!yes) return say(data, control, "Kept it.", "muted")
+        if (data.session.info().model.provider === CHATGPT_PROVIDER && account.active) {
+          control.print(
+            "It is the account in use: requests to chatgpt/… models fail until you sign in again.",
+            "warning",
+          )
+        }
+        try {
+          const message = await data.admin.logout!(CHATGPT_PROVIDER, { account: account.id })
+          control.print(message)
+          say(data, control, message)
+        } catch (error) {
+          say(data, control, error instanceof Error ? error.message : String(error), "error")
+        }
+      })
+  }
+
+  const manageUsage = (data: ProviderHubData, control: UiControl) => {
+    control.print(`${MANAGE_USAGE}: ${CHATGPT_USAGE_URL}`)
+    say(data, control, `${MANAGE_USAGE}: ${CHATGPT_USAGE_URL}`, "accent")
+  }
+
+  /** Enter on an account row: sign it in again, switch to it, or say it is in use. */
+  const accountAction = (data: ProviderHubData, control: UiControl, id: string) => {
+    const account = accounts(data).find((a) => a.id === id)
+    if (!account) return
+    if (account.signedOut) return startLogin(data, control, account.id)
+    if (!account.active) return switchAccount(data, control, account.id)
+    say(data, control, `${accountName(account)} is the active account.`, "muted")
+  }
+
+  const letter = (data: ProviderHubData, control: UiControl, key: string) => {
+    if (key === "a") return openPage(data, control, { page: "add" })
+    const id = target(data)
+    if (!id || id === ADD_PROVIDER_KEY) return
+    if (id === CHATGPT_KEY) {
+      if (!canSignIn(data.admin)) return
+      const s = chatgptSummary({ ...data, sep: "·" })
+      if (key === "c") return continueWithChatgpt(data, control)
+      if (key === "s")
+        return switchAccount(data, control, data.page?.page === "chatgpt" ? data.account : undefined)
+      if (key === "o") return signOut(data, control, data.page?.page === "chatgpt" ? data.account : undefined)
+      if (key === "m") return manageUsage(data, control)
+      if (key === "u") {
+        if (!s.ready) return say(data, control, `Sign in first: ${CONTINUE_WITH_CHATGPT}.`, "warning")
+        return dispatch(data, control, { kind: "use", id: CHATGPT_PROVIDER })
+      }
+      if (key === "t" && s.ready && data.admin.draft(CHATGPT_PROVIDER))
+        return dispatch(data, control, { kind: "test", id: CHATGPT_PROVIDER })
+      return
+    }
+    if (!data.session.providers().some((p) => p.id === id)) return
+    if (key === "u") return dispatch(data, control, { kind: "use", id })
+    if (key === "e") return dispatch(data, control, { kind: "edit", id })
+    if (key === "k") return dispatch(data, control, { kind: "key", id })
+    if (key === "t") return dispatch(data, control, { kind: "test", id })
+    if (key === "d") return dispatch(data, control, { kind: "remove", id })
+  }
+
   return {
     kind: "providers",
     needsTab: true,
     title: (data) => `Providers (${data.session.providers().length})`,
-    keys: [
-      { key: "a", label: "add" },
-      { key: "e", label: "edit" },
-      { key: "u", label: "use model" },
-      { key: "k", label: "set key" },
-      { key: "t", label: "test" },
-      { key: "d", label: "remove" },
-    ],
+    // The page draws its own hint row for the selected card; these stay out of the footer.
+    keys: KEYS.map((key) => ({ key, label: "" })),
     onOpen: (data, control) => {
+      if (data.open) {
+        openPage(data, control, data.open)
+        data.open = undefined
+      }
       if (data.vendors || data.admin.cachedVendors?.()?.length || !data.admin.vendors) return
       data.vendorsLoading = true
       control.requestRender()
@@ -480,133 +379,72 @@ export function providerView(): ViewDefinition<ProviderHubData> {
         })
     },
     ui: (data, ctx) => {
-      const providers = listedProviders(data)
-      const current = data.session.info().model
-      const validSelection = (key: string | undefined) =>
-        key === ADD_PROVIDER_KEY ||
-        (key === CHATGPT_KEY && canSignIn(data.admin)) ||
-        (key !== undefined && providers.some((p) => p.id === key))
-      const selectedKey =
-        (validSelection(ctx.state.selected[LIST_ID]) ? ctx.state.selected[LIST_ID] : undefined) ??
-        (validSelection(data.highlight) ? data.highlight : undefined) ??
-        (current.provider === CHATGPT_PROVIDER && canSignIn(data.admin)
-          ? CHATGPT_KEY
-          : providers.some((p) => p.id === current.provider)
-            ? current.provider
-            : providers[0]?.id) ??
-        ADD_PROVIDER_KEY
-      const filterQuery = ctx.state.inputValues[VENDOR_FILTER_ID] ?? ""
-      const selectedVendorId = ctx.state.selected[VENDOR_LIST_ID]
-
-      const toolbarChildren: { node: UiNode; size?: number }[] = [
-        {
-          node: {
-            type: "bar",
-            left: [
-              seg(`${providers.length} ${providers.length === 1 ? "provider" : "providers"}`, "text"),
-              ...(current.provider
-                ? [seg(" · active: ", "muted"), seg(`${current.provider}/${current.model}`, "accent")]
-                : [seg(" · no model active", "muted")]),
-            ],
-          },
-        },
-        {
-          size: 18,
-          node: {
-            type: "button",
-            id: BTN_ADD,
-            label: "+ Add provider",
-            tone: selectedKey === ADD_PROVIDER_KEY ? "normal" : "accent",
-          },
-        },
-        { size: 9, node: { type: "button", id: BTN_CLOSE, label: "Close" } },
-      ]
-
-      const body: UiNode =
-        ctx.width >= 84
-          ? {
-              type: "row",
-              gap: 1,
-              children: [
-                { size: "30%", min: 22, node: buildListCard(data) },
-                { node: buildDetailCard(data, selectedKey, filterQuery, selectedVendorId) },
-              ],
-            }
-          : {
-              type: "column",
-              gap: 1,
-              children: [
-                { size: Math.min(8, Math.max(4, providers.length + 3)), node: buildListCard(data) },
-                { node: buildDetailCard(data, selectedKey, filterQuery, selectedVendorId) },
-              ],
-            }
-
-      return {
-        type: "column",
-        gap: 1,
-        children: [{ size: 1, node: { type: "row", gap: 2, children: toolbarChildren } }, { node: body }],
+      const page = ctx.page?.data as ProviderPage | undefined
+      // Events come from the page drawn last; remember which one that is.
+      data.page = page
+      if (!page) {
+        data.selected = ctx.state.selected[CARDS_ID] ?? data.highlight
+        return wall(data, ctx)
       }
+      const pc = pageContext(data, ctx)
+      if (page.page === "chatgpt") {
+        data.account = ctx.state.selected[CHATGPT.accounts]
+        return chatgptPage({ ...pc, ...(data.account ? { account: data.account } : {}) })
+      }
+      if (page.page === "add")
+        return addPage(pc, ctx.state.inputValues[VENDOR_FILTER_ID] ?? "", ctx.state.selected[VENDOR_LIST_ID])
+      const provider = data.session.providers().find((p) => p.id === page.id)
+      if (!provider)
+        return {
+          type: "text",
+          lines: [{ kind: "muted", text: `Provider ${page.id} is gone. Esc goes back.` }],
+        }
+      return providerPage(pc, provider)
     },
     onEvent: (event: UiEvent, data, control) => {
-      const providers = listedProviders(data)
-      const switchToAdd = () => {
-        data.highlight = ADD_PROVIDER_KEY
-        control.setState({ selected: { [LIST_ID]: ADD_PROVIDER_KEY } })
-        control.requestRender()
-      }
-
-      if (event.type === "select" && event.id === LIST_ID) {
-        data.highlight = event.key
+      if (event.type === "select") {
+        if (event.id === CARDS_ID) data.selected = event.key
+        if (event.id === CHATGPT.accounts) data.account = event.key
         control.requestRender()
         return
       }
-
-      const fallback =
-        (data.highlight === ADD_PROVIDER_KEY ||
-        (data.highlight && providers.some((p) => p.id === data.highlight))
-          ? data.highlight
-          : undefined) ??
-        providers.find((p) => p.id === data.session.info().model.provider)?.id ??
-        providers[0]?.id
-      const activeId = fallback && fallback !== ADD_PROVIDER_KEY ? fallback : undefined
-
-      if (event.type === "activate") {
-        if (event.id === BTN_CHATGPT) return dispatch(data, control, { kind: "chatgpt" })
-        if (event.id === LIST_ID) {
-          if (event.key === ADD_PROVIDER_KEY) return switchToAdd()
-          if (event.key === CHATGPT_KEY) return dispatch(data, control, { kind: "chatgpt" })
-          return dispatch(data, control, { kind: "edit", id: event.key })
-        }
-        if (event.id === BTN_ADD) return switchToAdd()
-        if (event.id === BTN_CUSTOM) return dispatch(data, control, { kind: "add" })
-        if (event.id === BTN_CLOSE) return dispatch(data, control, { kind: "close" })
-        if (
-          event.id.startsWith("vendor:") ||
-          event.id.startsWith("protocol:") ||
-          event.id === VENDOR_LIST_ID ||
-          event.id === BTN_ADD_SELECTED_VENDOR
-        ) {
-          return dispatch(data, control, { kind: "add", choice: event.key })
-        }
-        if (!activeId) return
-        if (event.id === BTN_USE) return dispatch(data, control, { kind: "use", id: activeId })
-        if (event.id === BTN_EDIT) return dispatch(data, control, { kind: "edit", id: activeId })
-        if (event.id === BTN_KEY) return dispatch(data, control, { kind: "key", id: activeId })
-        if (event.id === BTN_TEST) return dispatch(data, control, { kind: "test", id: activeId })
-        if (event.id === BTN_REMOVE) return dispatch(data, control, { kind: "remove", id: activeId })
+      if (event.type === "submit" && event.id === SEARCH_ID) {
+        control.focus(CARDS_ID)
         return
       }
-      if (event.type === "key") {
-        if (event.key === "a") return switchToAdd()
-        if (!activeId) return
-        if (event.key === "e") return dispatch(data, control, { kind: "edit", id: activeId })
-        if (event.key === "u") return dispatch(data, control, { kind: "use", id: activeId })
-        if (event.key === "k") return dispatch(data, control, { kind: "key", id: activeId })
-        if (event.key === "t") return dispatch(data, control, { kind: "test", id: activeId })
-        if (event.key === "d") return dispatch(data, control, { kind: "remove", id: activeId })
-      }
+      if (event.type === "key") return letter(data, control, event.key)
+      if (event.type !== "activate") return
+      const id = event.id
+      if (id === CARDS_ID) return openPage(data, control, cardPage(event.key))
+      if (id === CHATGPT.gotIt) return gotIt(data, control)
+      if (id === CHATGPT.cancel) return cancelLogin(data, control)
+      if (id === CHATGPT.continue) return startLogin(data, control)
+      if (id === CHATGPT.accounts) return accountAction(data, control, event.key)
+      if (id === CHATGPT.switch) return switchAccount(data, control, data.account)
+      if (id === CHATGPT.signOut) return signOut(data, control, data.account ?? accounts(data)[0]?.id)
+      if (id === CHATGPT.usage) return manageUsage(data, control)
+      if (id === CHATGPT.use) return letter(data, control, "u")
+      if (id === CHATGPT.test) return letter(data, control, "t")
+      if (id === BTN_ADD_CHATGPT) return openPage(data, control, { page: "chatgpt" })
+      if (id === BTN_CUSTOM) return dispatch(data, control, { kind: "add" })
+      if (
+        id.startsWith("vendor:") ||
+        id.startsWith("protocol:") ||
+        id === VENDOR_LIST_ID ||
+        id === BTN_ADD_SELECTED_VENDOR
+      )
+        return dispatch(data, control, { kind: "add", choice: event.key })
+      const page = data.page
+      if (page?.page !== "provider") return
+      if (id === BTN.use) return dispatch(data, control, { kind: "use", id: page.id })
+      if (id === BTN.edit) return dispatch(data, control, { kind: "edit", id: page.id })
+      if (id === BTN.key) return dispatch(data, control, { kind: "key", id: page.id })
+      if (id === BTN.test) return dispatch(data, control, { kind: "test", id: page.id })
+      if (id === BTN.remove) return dispatch(data, control, { kind: "remove", id: page.id })
     },
     onClose: (data) => {
+      cancelLogin(data)
+      gotIt(data)
       data.onAction({ kind: "close" })
     },
   }
