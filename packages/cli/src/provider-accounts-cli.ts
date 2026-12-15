@@ -74,14 +74,19 @@ export async function runProviderAccountCommand(
   }
   if (use) io.stdout(`${await admin.useAccount(CHATGPT_PROVIDER, use)}\n`)
   const accounts = admin.accounts(CHATGPT_PROVIDER)
-  if (!accounts.length) {
+  const remembered = admin.rememberedAccounts?.(CHATGPT_PROVIDER) ?? []
+  if (!accounts.length)
     io.stdout("No ChatGPT accounts. Continue with ChatGPT: amira provider login chatgpt\n")
-    return 0
+  else {
+    io.stdout("ChatGPT accounts:\n")
+    for (const a of accounts) {
+      const state = [a.active ? "active" : "", a.signedOut ? "signed out" : ""].filter(Boolean).join(", ")
+      io.stdout(`  ${a.active ? "*" : " "} ${accountName(a)} (${a.id})${state ? ` · ${state}` : ""}\n`)
+    }
   }
-  io.stdout("ChatGPT accounts:\n")
-  for (const a of accounts) {
-    const state = [a.active ? "active" : "", a.signedOut ? "signed out" : ""].filter(Boolean).join(", ")
-    io.stdout(`  ${a.active ? "*" : " "} ${accountName(a)} (${a.id})${state ? ` · ${state}` : ""}\n`)
+  if (remembered.length) {
+    io.stdout("Signed out earlier (sign in again with amira provider login chatgpt <email|id>):\n")
+    for (const r of remembered) io.stdout(`    ${r.email ?? r.id} (${r.id})\n`)
   }
   return 0
 }

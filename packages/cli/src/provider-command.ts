@@ -17,9 +17,11 @@ export const PROVIDER_USAGE = `Usage:
   amira provider login chatgpt [<email|id>] [--new]
                                        Continue with ChatGPT: sign in to use your ChatGPT plan.
                                        Without a name: the active account if signed out, else
-                                       the only signed-out one, else a new account
+                                       the only signed-out one, else the only one signed out
+                                       of earlier, else a new account
   amira provider logout chatgpt [<email|id>] [--all]
-                                       Sign out of a ChatGPT account (default: the active one)
+                                       Sign out of a ChatGPT account (default: the active one);
+                                       it leaves the list, signing in again reuses it
   amira provider accounts chatgpt [--use <email|id>]
                                        List ChatGPT accounts, or pick the one to use
 
