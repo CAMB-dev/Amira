@@ -121,6 +121,8 @@ amira provider login chatgpt
 
 模型选择器（`/model`）会在 `chatgpt` 模型旁标注 **Using ChatGPT plan · Manage usage** 和用量链接。请求计入套餐的用量限制。达到限制后，Amira 会停止并提示 “Usage limit reached for your ChatGPT plan”，附上 [Manage usage](https://chatgpt.com/settings/usage) 链接；它不会自行切换到其他 provider。
 
+如果套餐仍有剩余用量却提示达到限制，请检查 ChatGPT 的 **Settings → Usage → App limits**。每个应用可以设置每周限制，按套餐每周总用量的比例计算，因此应用可能先用完自己的限额。个人套餐中，只有你在那里允许应用使用 credits，应用才会在套餐限制用完后使用 credits。详见 OpenAI 的 [Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)。
+
 可以登录多个账号，同一时间只有一个账号处于活动状态：
 
 ```sh

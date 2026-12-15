@@ -231,7 +231,9 @@ test("only response.completed is success: a failed response mid-stream is an err
   expect(modelErrorKind(last.error)).toBe("other")
   const info = describeModelError(last.error)
   expect(info.summary).toContain("Usage limit reached")
-  expect(info.hint).toBe("Manage usage: https://chatgpt.com/settings/usage")
+  expect(info.hint).toBe(
+    "Manage usage: https://chatgpt.com/settings/usage. Check this app's limit and credit use in ChatGPT Settings → Usage → App limits.",
+  )
 })
 
 test("a stream that ends without response.completed fails", async () => {

@@ -121,6 +121,8 @@ Amira で `/provider` を開き、**ChatGPT**、**Continue with ChatGPT** の順
 
 モデル選択（`/model`）では、`chatgpt` のモデルの横に **Using ChatGPT plan · Manage usage** と利用状況へのリンクが表示されます。リクエストはプランの利用上限に数えられます。上限に達すると、Amira は "Usage limit reached for your ChatGPT plan" と [Manage usage](https://chatgpt.com/settings/usage) へのリンクを表示して止まります。ほかのプロバイダーへ自動で切り替えることはありません。
 
+プランの利用枠が残っているのに上限に達した場合は、ChatGPT の **Settings → Usage → App limits** を確認してください。アプリごとに、プラン全体の週間利用量に対する割合で週間上限を設定できるため、アプリが先に自身の上限に達することがあります。個人向けプランでは、そこでアプリによるクレジットの使用を許可した場合にのみ、プランの上限を超えた後にアプリがクレジットを使います。詳しくは OpenAI の [Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) を参照してください。
+
 複数のアカウントでサインインできます。有効なアカウントは一度に 1 つです。
 
 ```sh

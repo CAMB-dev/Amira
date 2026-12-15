@@ -121,6 +121,8 @@ Or open `/provider` in Amira and choose **ChatGPT**, then **Continue with ChatGP
 
 The model picker (`/model`) marks `chatgpt` models with **Using ChatGPT plan · Manage usage** and the usage link. Requests count against your plan's limits. When a limit is reached, Amira stops with "Usage limit reached for your ChatGPT plan" and a link to [Manage usage](https://chatgpt.com/settings/usage); it does not switch to another provider by itself.
 
+If you hit the limit while your plan still has usage left, check ChatGPT **Settings → Usage → App limits**. Each app can have a weekly limit set as a share of your plan's overall weekly usage, so an app can reach its own limit first. On personal plans, an app uses credits after the plan's limits only if you allowed apps to use credits there. See OpenAI's [Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites).
+
 You can sign in to more than one account. One account is active at a time:
 
 ```sh
