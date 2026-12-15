@@ -1,11 +1,19 @@
 import { expect, test } from "bun:test"
-import type { ProviderAdmin, SessionControl, UiContext, UiControl, UiState } from "@amira/api"
+import type {
+  ProviderAccount,
+  ProviderAdmin,
+  SessionControl,
+  UiContext,
+  UiControl,
+  UiState,
+} from "@amira/api"
 import { ProviderConnectionTests } from "../src/provider-tests.ts"
 import {
   ADD_PROVIDER_KEY,
   CHATGPT_KEY,
   type ProviderHubAction,
   type ProviderHubData,
+  type ProviderPage,
   providerView,
 } from "../src/provider-view.ts"
 
@@ -26,6 +34,9 @@ function makeHub(
   let closed = 0
   let redraws = 0
   let lastPatch: Partial<UiState> | undefined
+  const pages: ProviderPage[] = []
+  const printed: string[] = []
+  let confirmAnswer = true
   const admin: ProviderAdmin = {
     dialects: () => ["openai-chat", "openai-responses", "anthropic-messages", "google-gemini"],
     cachedVendors: () => [
@@ -119,129 +130,339 @@ function makeHub(
     close: () => {
       closed++
     },
-    pushPage: () => {},
-    popPage: () => {},
+    pushPage: (page) => {
+      pages.push(page.data as ProviderPage)
+    },
+    popPage: () => {
+      pages.pop()
+    },
     requestRender: () => {
       redraws++
     },
-    print: () => {},
+    print: (text) => {
+      printed.push(text)
+    },
     prompt: async () => undefined,
-    confirm: async () => false,
+    confirm: async () => confirmAnswer,
     setState: (patch) => {
       lastPatch = patch
     },
     focus: () => {},
   }
+  const view = providerView()
+  /** The tree for the page on top, as the host would draw it. */
+  const ui = () => {
+    const page = pages.at(-1)
+    return view.ui!(data, page ? { ...ctx, page: { depth: pages.length, data: page } } : ctx)
+  }
+  const event = (e: Parameters<NonNullable<typeof view.onEvent>>[0]) => {
+    ui()
+    view.onEvent!(e, data, control)
+  }
   return {
-    view: providerView(),
+    view,
     data,
     ctx,
     control,
     actions,
+    pages,
+    printed,
+    ui,
+    json: () => JSON.stringify(ui()),
+    event,
+    confirm: (answer: boolean) => {
+      confirmAnswer = answer
+    },
     closed: () => closed,
     redraws: () => redraws,
     lastPatch: () => lastPatch,
   }
 }
 
-test("providerView renders unified split-pane hub with + Add provider in list and configured details", () => {
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
+
+function withChatgpt(hub: ReturnType<typeof makeHub>, accounts: ProviderAccount[]) {
+  const calls: string[] = []
+  let finish: ((firstUse: boolean) => void) | undefined
+  Object.assign(hub.data.admin, {
+    accounts: () => accounts,
+    login: (
+      _p: string,
+      o?: { account?: string; new?: boolean; signal?: AbortSignal; onUrl?: (u: string) => void },
+    ) => {
+      calls.push(`login ${o?.account ?? (o?.new ? "new" : "default")}`)
+      o?.onUrl?.("https://auth.example/authorize")
+      return new Promise((resolve, reject) => {
+        o?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
+        finish = (firstUse) =>
+          resolve({
+            message: "Signed in as new@example.com.",
+            account: { id: "u9", email: "new@example.com", active: true, signedOut: false },
+            firstUse,
+          })
+      })
+    },
+    logout: async (_p: string, o?: { account?: string }) => {
+      calls.push(`logout ${o?.account}`)
+      return `Signed out ${o?.account}.`
+    },
+    useAccount: async (_p: string, a: string) => {
+      calls.push(`use ${a}`)
+      return `Using ChatGPT account ${a}.`
+    },
+    noticeShown: async (_p: string, a: string) => {
+      calls.push(`notice ${a}`)
+    },
+  })
+  return { calls, finish: (firstUse = false) => finish?.(firstUse) }
+}
+
+test("the wall has a card per provider with its connection, status spelled out, models and next step", () => {
   const hub = makeHub()
-  const tree = hub.view.ui!(hub.data, hub.ctx)
-  const json = JSON.stringify(tree)
   expect(hub.view.title(hub.data, hub.ctx)).toBe("Providers (2)")
-  expect(json).toContain("Add provider")
-  expect(json).toContain("Use model")
-  expect(json).toContain("Edit")
-  expect(json).toContain("Set key")
-  expect(json).toContain("Test")
-  expect(json).toContain("Remove")
-  expect(json).toContain("deepseek-chat")
-  expect(json).toContain("auth.json (…wxyz)")
+  const json = hub.json()
+  expect(json).toContain('"type":"cards"')
+  expect(json).toContain("API key · auth.json")
+  expect(json).toContain("API key · $ANTHROPIC_API_KEY")
+  expect(json).toContain("key ready")
+  expect(json).toContain("key missing")
+  expect(json).toContain("2 models · ")
+  expect(json).toContain("not tested")
+  // Next steps: the key is missing, or the provider is in use.
+  expect(json).toContain('{"kind":"text","text":"k"},{"kind":"accent","text":" set key"}')
+  expect(json).toContain("in use")
+  expect(json).toContain("+ Add provider")
+  // Without sign-in support there is no ChatGPT card.
+  expect(json).not.toContain(CHATGPT_KEY)
 })
 
-test("providerView opens in-place Add Provider Studio with popular vendors, protocols and catalog search", () => {
-  const hub = makeHub([], { provider: "", model: "" })
-  const tree = hub.view.ui!(hub.data, hub.ctx)
-  const json = JSON.stringify(tree)
-  expect(hub.view.title(hub.data, hub.ctx)).toBe("Providers (0)")
-  expect(json).toContain("Popular vendors")
-  expect(json).toContain("Anthropic")
-  expect(json).toContain("DeepSeek")
-  expect(json).toContain("OpenAI-Compat")
-  expect(json).toContain("Custom form")
-  expect(json).toContain("Moonshot Kimi")
-
-  // Filtering narrows the catalog list in-place.
-  hub.ctx.state.inputValues["providers.vendorFilter"] = "kimi"
-  const filtered = JSON.stringify(hub.view.ui!(hub.data, hub.ctx))
-  expect(filtered).toContain("Moonshot Kimi")
-  expect(filtered).not.toContain("(anthropic)")
+test("cards are grouped by how they connect, and / searches them", () => {
+  const hub = makeHub([
+    { id: "deepseek", dialect: "openai-chat", baseUrl: "https://api.deepseek.com", hasKey: true },
+    { id: "lmstudio", dialect: "openai-chat", baseUrl: "http://127.0.0.1:1234/v1", hasKey: true },
+  ])
+  const cards = (
+    hub.ui() as { children: { node: { type: string; items?: { key: string; group?: string }[] } }[] }
+  ).children.find((c) => c.node.type === "cards")!.node.items!
+  expect(cards.map((c) => [c.key, c.group])).toEqual([
+    ["deepseek", "API key"],
+    ["lmstudio", "Local"],
+    [ADD_PROVIDER_KEY, undefined],
+  ])
+  hub.ctx.state.inputValues["providers.search"] = "local"
+  expect(hub.json()).not.toContain('"key":"deepseek"')
+  expect(hub.json()).toContain('"key":"lmstudio"')
+  hub.ctx.state.inputValues["providers.search"] = "zzz"
+  expect(hub.json()).toContain('No provider matches \\"zzz\\".')
 })
 
-test("providerView switches to Add Studio in-place without closing, and dispatches vendor/protocol/provider actions", () => {
+test("Enter on a card opens its page; the page has details, models, settings.json and the actions", () => {
   const hub = makeHub()
-  // Clicking + Add provider switches right pane in-place without closing the view.
-  hub.view.onEvent!({ type: "activate", id: "providers.add", key: "providers.add" }, hub.data, hub.control)
-  expect(hub.data.highlight).toBe(ADD_PROVIDER_KEY)
-  expect(hub.lastPatch()?.selected?.["providers.list"]).toBe(ADD_PROVIDER_KEY)
+  hub.event({ type: "activate", id: "providers.cards", key: "deepseek" })
+  expect(hub.pages).toEqual([{ page: "provider", id: "deepseek" }])
   expect(hub.closed()).toBe(0)
-
-  // Clicking a popular vendor button dispatches prefilled add with that vendor id.
-  hub.view.onEvent!({ type: "activate", id: "vendor:deepseek", key: "deepseek" }, hub.data, hub.control)
-  expect(hub.actions.at(-1)).toEqual({ kind: "add", choice: "deepseek" })
-
-  // Clicking a protocol button dispatches add with that dialect.
-  hub.view.onEvent!(
-    { type: "activate", id: "protocol:openai-chat", key: "openai-chat" },
-    hub.data,
-    hub.control,
-  )
-  expect(hub.actions.at(-1)).toEqual({ kind: "add", choice: "openai-chat" })
-
-  // Selecting anthropic and clicking Edit/Test dispatches for anthropic.
-  hub.view.onEvent!({ type: "select", id: "providers.list", key: "anthropic" }, hub.data, hub.control)
-  hub.view.onEvent!({ type: "activate", id: "providers.edit", key: "providers.edit" }, hub.data, hub.control)
-  expect(hub.actions.at(-1)).toEqual({ kind: "edit", id: "anthropic" })
-  hub.view.onEvent!({ type: "key", key: "k" }, hub.data, hub.control)
-  expect(hub.actions.at(-1)).toEqual({ kind: "key", id: "anthropic" })
+  const json = hub.json()
+  for (const text of [
+    "Use model",
+    "Edit",
+    "Set key",
+    "Test",
+    "Remove",
+    "deepseek-reasoner",
+    "auth.json (…wxyz)",
+  ])
+    expect(json).toContain(text)
+  expect(json).toContain("Providers")
+  expect(json).toContain("not tested this session")
+  // Each action button hands the provider back to /provider and closes the hub.
+  hub.event({ type: "activate", id: "provider.edit", key: "provider.edit" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "edit", id: "deepseek" })
+  hub.event({ type: "key", key: "t" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "test", id: "deepseek" })
+  hub.event({ type: "key", key: "d" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "remove", id: "deepseek" })
+  hub.event({ type: "activate", id: "provider.use", key: "provider.use" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "use", id: "deepseek" })
   expect(hub.closed()).toBe(4)
 })
 
-test("the hub has a fixed ChatGPT entry in place of the chatgpt provider, opening the account page", () => {
-  const hub = makeHub(
-    [
-      { id: "deepseek", dialect: "openai-chat", baseUrl: "https://api.deepseek.com", hasKey: true },
-      {
-        id: "chatgpt",
-        dialect: "openai-responses-chatgpt",
-        baseUrl: "https://api.openai.com/v1",
-        hasKey: true,
-      },
-    ],
-    { provider: "chatgpt", model: "gpt-plan-1" },
+test("a missing key says how to set it, and letters on the wall act on the selected card", () => {
+  const hub = makeHub()
+  hub.event({ type: "select", id: "providers.cards", key: "anthropic" })
+  hub.ctx.state.selected["providers.cards"] = "anthropic"
+  expect(hub.json()).toContain('"text":"k"},{"kind":"muted","text":" set key"}')
+  hub.event({ type: "key", key: "k" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "key", id: "anthropic" })
+  hub.event({ type: "key", key: "e" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "edit", id: "anthropic" })
+  hub.event({ type: "activate", id: "providers.cards", key: "anthropic" })
+  expect(hub.json()).toContain(
+    "No key: set ANTHROPIC_API_KEY in your shell, or press k to store one in ~/.amira/auth.json.",
   )
-  Object.assign(hub.data.admin, {
-    accounts: () => [{ id: "u1", email: "a@example.com", active: true, signedOut: false }],
-    login: async () => ({
-      message: "",
-      account: { id: "u1", active: true, signedOut: false },
-      firstUse: false,
-    }),
-    logout: async () => "",
-    useAccount: async () => "",
-  })
-  const json = JSON.stringify(hub.view.ui!(hub.data, hub.ctx))
-  expect(json).toContain(`"key":"${CHATGPT_KEY}"`)
-  expect(json).not.toContain('"key":"chatgpt"')
-  // The provider in use is the plan: its card opens first.
-  expect(json).toContain("a@example.com")
-  expect(json).toContain("Using ChatGPT plan · gpt-plan-1")
-  expect(json).toContain("Manage usage: https://chatgpt.com/settings/usage")
-  hub.view.onEvent!({ type: "activate", id: "providers.list", key: CHATGPT_KEY }, hub.data, hub.control)
-  expect(hub.actions).toEqual([{ kind: "chatgpt" }])
 })
 
-test("without sign-in support the hub has no ChatGPT entry", () => {
-  const json = JSON.stringify(makeHub().view.ui!(makeHub().data, makeHub().ctx))
-  expect(json).not.toContain(CHATGPT_KEY)
+test("the Add page keeps popular vendors, protocols, Custom form and the catalog filter", () => {
+  const hub = makeHub([], { provider: "", model: "" })
+  hub.event({ type: "key", key: "a" })
+  expect(hub.pages).toEqual([{ page: "add" }])
+  const json = hub.json()
+  for (const text of [
+    "Popular vendors",
+    "Anthropic",
+    "DeepSeek",
+    "OpenAI-Compat",
+    "Custom form",
+    "Moonshot Kimi",
+  ])
+    expect(json.toLowerCase()).toContain(text.toLowerCase())
+  hub.ctx.state.inputValues["providers.vendorFilter"] = "kimi"
+  const filtered = hub.json()
+  expect(filtered).toContain("Moonshot Kimi")
+  expect(filtered).not.toContain("(anthropic)")
+  hub.event({ type: "activate", id: "vendor:deepseek", key: "deepseek" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "add", choice: "deepseek" })
+  hub.event({ type: "activate", id: "protocol:openai-chat", key: "openai-chat" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "add", choice: "openai-chat" })
+  hub.event({ type: "activate", id: "providers.add.custom", key: "providers.add.custom" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "add" })
+  hub.event({ type: "activate", id: "providers.vendors", key: "kimi" })
+  expect(hub.actions.at(-1)).toEqual({ kind: "add", choice: "kimi" })
+})
+
+test("onOpen drills into the page it is asked to, e.g. back on a provider after editing it", () => {
+  const hub = makeHub()
+  hub.data.open = { page: "provider", id: "anthropic" }
+  hub.view.onOpen!(hub.data, hub.control)
+  expect(hub.pages).toEqual([{ page: "provider", id: "anthropic" }])
+  expect(hub.data.open).toBeUndefined()
+})
+
+const PLAN = [
+  { id: "deepseek", dialect: "openai-chat", baseUrl: "https://api.deepseek.com", hasKey: true },
+  { id: "chatgpt", dialect: "openai-responses-chatgpt", baseUrl: "https://api.openai.com/v1", hasKey: true },
+]
+
+test("the ChatGPT card replaces the chatgpt provider and says what to do next", () => {
+  const hub = makeHub(PLAN)
+  withChatgpt(hub, [])
+  let json = hub.json()
+  expect(json).toContain(`"key":"${CHATGPT_KEY}"`)
+  expect(json).not.toContain('"key":"chatgpt"')
+  expect(json).toContain("not signed in")
+  expect(json).toContain('{"kind":"text","text":"c"},{"kind":"accent","text":" Continue with ChatGPT"}')
+  const hub2 = makeHub(PLAN, { provider: "chatgpt", model: "gpt-plan-1" })
+  withChatgpt(hub2, [{ id: "u1", email: "a@example.com", active: true, signedOut: false }])
+  json = hub2.json()
+  expect(json).toContain("signed in · a@example.com")
+  expect(json).toContain('"text":"Using ChatGPT plan"')
+  expect(json).toContain('{"kind":"text","text":"m"},{"kind":"accent","text":" Manage usage"}')
+  hub2.ctx.state.selected["providers.cards"] = CHATGPT_KEY
+  hub2.event({ type: "key", key: "m" })
+  expect(hub2.printed.at(-1)).toBe("Manage usage: https://chatgpt.com/settings/usage")
+})
+
+test("ChatGPT page: accounts with the active one, signed-out rows, switch and sign out with a confirmation", async () => {
+  const hub = makeHub(PLAN, { provider: "chatgpt", model: "gpt-plan-1" })
+  const accounts: ProviderAccount[] = [
+    { id: "u1", email: "a@example.com", active: true, signedOut: false },
+    { id: "u2", email: "b@example.com", active: false, signedOut: false },
+    { id: "u3", email: "c@example.com", active: false, signedOut: true },
+  ]
+  const chat = withChatgpt(hub, accounts)
+  hub.event({ type: "activate", id: "providers.cards", key: CHATGPT_KEY })
+  expect(hub.pages).toEqual([{ page: "chatgpt" }])
+  const json = hub.json()
+  for (const text of [
+    "a@example.com",
+    "active",
+    "signed out",
+    "Continue with ChatGPT",
+    "Manage usage",
+    "your ChatGPT plan · no API key",
+    "c@example.com: the sign-in expired or was revoked. Continue with ChatGPT to sign in again.",
+  ])
+    expect(json).toContain(text)
+  // s switches to the selected account.
+  hub.ctx.state.selected["chatgpt.accounts"] = "u2"
+  hub.event({ type: "select", id: "chatgpt.accounts", key: "u2" })
+  hub.event({ type: "key", key: "s" })
+  await settle()
+  expect(chat.calls).toEqual(["use u2"])
+  expect(hub.data.message?.text).toBe("Using ChatGPT account u2.")
+  // o signs out after the confirmation; no keeps it.
+  hub.confirm(false)
+  hub.event({ type: "key", key: "o" })
+  await settle()
+  expect(chat.calls).toEqual(["use u2"])
+  expect(hub.data.message?.text).toBe("Kept it.")
+  hub.confirm(true)
+  hub.event({ type: "activate", id: "chatgpt.signout", key: "chatgpt.signout" })
+  await settle()
+  expect(chat.calls).toEqual(["use u2", "logout u2"])
+  // Enter on a signed-out row signs it in again.
+  hub.event({ type: "activate", id: "chatgpt.accounts", key: "u3" })
+  expect(chat.calls.at(-1)).toBe("login u3")
+  expect(hub.json()).toContain("Signing in again as c@example.com")
+  hub.event({ type: "activate", id: "chatgpt.cancel", key: "chatgpt.cancel" })
+  await settle()
+  expect(hub.data.login).toBeUndefined()
+  expect(hub.data.message?.text).toBe("Sign-in cancelled; nothing changed.")
+  expect(hub.closed()).toBe(0)
+})
+
+test("Continue with ChatGPT waits for the browser in the page, then shows the one-time notice with Got it", async () => {
+  const hub = makeHub(PLAN)
+  const chat = withChatgpt(hub, [])
+  hub.event({ type: "activate", id: "providers.cards", key: CHATGPT_KEY })
+  hub.event({ type: "key", key: "c" })
+  expect(chat.calls).toEqual(["login new"])
+  let json = hub.json()
+  expect(json).toContain("Waiting for you to sign in in your browser")
+  expect(json).toContain("https://auth.example/authorize")
+  chat.finish(true)
+  await settle()
+  json = hub.json()
+  expect(json).toContain("You're using your ChatGPT plan")
+  expect(json).toContain('"label":"Got it"')
+  // The new account is active, but the model stays: pick one with u.
+  expect(hub.data.message?.text).toBe(
+    "Signed in as new@example.com. Pick a model with u to start using your ChatGPT plan.",
+  )
+  hub.event({ type: "activate", id: "chatgpt.notice.ok", key: "chatgpt.notice.ok" })
+  await settle()
+  expect(chat.calls).toEqual(["login new", "notice u9"])
+  expect(hub.json()).not.toContain("Got it")
+})
+
+test("the signed-out active account signs in again with c; u and t hand the plan back to /provider", () => {
+  const hub = makeHub(PLAN)
+  const chat = withChatgpt(hub, [{ id: "u1", email: "a@example.com", active: true, signedOut: true }])
+  hub.ctx.state.selected["providers.cards"] = CHATGPT_KEY
+  hub.event({ type: "key", key: "u" })
+  expect(hub.actions).toEqual([])
+  expect(hub.data.message?.text).toBe("Sign in first: Continue with ChatGPT.")
+  hub.event({ type: "key", key: "c" })
+  expect(chat.calls).toEqual(["login u1"])
+  const hub2 = makeHub(PLAN)
+  withChatgpt(hub2, [{ id: "u1", email: "a@example.com", active: true, signedOut: false }])
+  hub2.ctx.state.selected["providers.cards"] = CHATGPT_KEY
+  hub2.event({ type: "key", key: "u" })
+  expect(hub2.actions).toEqual([{ kind: "use", id: "chatgpt" }])
+})
+
+test("closing the hub cancels a sign-in and records a pending notice as shown", async () => {
+  const hub = makeHub(PLAN)
+  const chat = withChatgpt(hub, [])
+  hub.event({ type: "activate", id: "providers.cards", key: CHATGPT_KEY })
+  hub.event({ type: "key", key: "c" })
+  const login = hub.data.login
+  hub.view.onClose!(hub.data)
+  expect(login?.controller.signal.aborted).toBe(true)
+  expect(hub.actions.at(-1)).toEqual({ kind: "close" })
+  hub.data.notice = { account: "u9" }
+  hub.view.onClose!(hub.data)
+  await settle()
+  expect(chat.calls).toContain("notice u9")
 })
