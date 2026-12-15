@@ -1,11 +1,13 @@
-import { CHATGPT_PROVIDER, CHATGPT_USAGE_URL, type ProviderAccount, type ProviderAdmin } from "@amira/api"
+import {
+  CHATGPT_FIRST_USE_TEXT,
+  CHATGPT_FIRST_USE_TITLE,
+  CHATGPT_PROVIDER,
+  type ProviderAccount,
+  type ProviderAdmin,
+} from "@amira/api"
 import { UsageError } from "./args.ts"
 import type { PrintIO } from "./print.ts"
 import { PROVIDER_USAGE as USAGE } from "./provider-command.ts"
-
-/** The one-time notice after an account's first sign-in, worded after OpenAI's guidelines. */
-export const CHATGPT_FIRST_USE_TITLE = "You're using your ChatGPT plan"
-export const CHATGPT_FIRST_USE_TEXT = `Eligible AI requests in Amira use your ChatGPT plan. You can manage usage in ChatGPT settings: ${CHATGPT_USAGE_URL}`
 
 /** How an account reads in lists: email, else name, else id. */
 export function accountName(a: Pick<ProviderAccount, "id" | "email" | "name">): string {

@@ -70,6 +70,9 @@ export interface ProviderModelInfo {
 export const CHATGPT_PROVIDER = "chatgpt"
 /** Where a ChatGPT plan's usage is managed ("Manage usage"). */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
+/** The one-time notice after an account's first sign-in (with a single "Got it"), per OpenAI's guidelines. */
+export const CHATGPT_FIRST_USE_TITLE = "You're using your ChatGPT plan"
+export const CHATGPT_FIRST_USE_TEXT = `Eligible AI requests in Amira use your ChatGPT plan. You can manage usage in ChatGPT settings: ${CHATGPT_USAGE_URL}`
 
 /** An account a sign-in provider holds; never with its tokens. */
 export interface ProviderAccount {
