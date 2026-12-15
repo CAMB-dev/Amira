@@ -48,6 +48,26 @@ function badge(e: TaskEntry, word: boolean, p: HubContext): Seg[] {
   ]
 }
 
+/** The widest the aside column gets; longer asides are cut with an ellipsis, numbers first shortened. */
+const ASIDE_MAX = 12
+
+/** 1234 → "1.2k", 45678 → "46k", 1234567 → "1.2M". */
+function shortNumber(n: number): string {
+  if (n < 1000) return String(n)
+  const [d, unit] = n < 1_000_000 ? [n / 1000, "k"] : [n / 1_000_000, "M"]
+  return `${d < 10 ? Math.round(d * 10) / 10 : Math.round(d)}${unit}`
+}
+
+/** An aside with its large counts shortened ("+1200 -350" → "+1.2k -350"), so digits are never cut. */
+export function shortAside(aside: string): string {
+  return aside.replace(/\d{4,}/g, (digits) => shortNumber(Number(digits)))
+}
+
+/** The aside column's width for these rows: the widest aside, capped; 0 when none has one. */
+function asideWidth(rows: readonly TaskEntry[]): number {
+  return Math.min(ASIDE_MAX, Math.max(0, ...rows.map((e) => visibleWidth(shortAside(e.aside ?? "")))))
+}
+
 function count(n: number, what: string): string {
   return `${n} ${what}${n === 1 ? "" : "s"}`
 }
@@ -62,18 +82,9 @@ function top(model: TasksModel, w: number, ascii: boolean): Line {
     ...[...states].map(([state, n]): Seg => [` ${glyphs.separator} ${n} ${state}`, "muted"]),
     ...(kept ? ([[` ${glyphs.separator} ${count(kept, "worktree")} to review`, "warning"]] as Seg[]) : []),
   ]
-  const right: Line = [["this session", "muted"]]
   const head = trunc(title, w - 6)
   const used = 3 + width(head) + 1
   const room = w - 1 - used
-  if (width(right) + 3 <= room)
-    return [
-      [`${b.tl}${b.h} `, "border"],
-      ...head,
-      [` ${b.h.repeat(room - width(right) - 2)} `, "border"],
-      ...right,
-      [` ${b.tr}`, "border"],
-    ]
   return [[`${b.tl}${b.h} `, "border"], ...head, [` ${b.h.repeat(Math.max(0, room))}${b.tr}`, "border"]]
 }
 
@@ -99,23 +110,36 @@ function tabRow(model: TasksModel, iw: number, ascii: boolean): Line {
 }
 
 /** One list row: cursor, badge, the kind in All, the title (indented when nested) and the aside. */
-function rowLine(model: TasksModel, e: TaskEntry, cur: boolean, w: number, p: HubContext): Line {
-  const asideW = 9
+function rowLine(
+  model: TasksModel,
+  e: TaskEntry,
+  cur: boolean,
+  w: number,
+  asideW: number,
+  p: HubContext,
+): Line {
+  // The aside column and a gap before it.
+  const gap = asideW ? 1 : 0
   const kindW = model.tab === "all" && w >= 46 ? 10 : 0
   // The badge's word only while the title keeps room for a few words beside it.
-  const head = badge(e, w - 2 - 10 - kindW - asideW >= 20, p)
+  const head = badge(e, w - 2 - 10 - kindW - gap - asideW >= 20, p)
   const indent = "  ".repeat(e.depth ?? 0)
-  const titleW = Math.max(6, w - 2 - width(head) - kindW - asideW)
-  const aside = e.aside ?? ""
+  const titleW = Math.max(6, w - 2 - width(head) - kindW - gap - asideW)
+  const aside = shortAside(clean(e.aside ?? ""))
+  const asideTone = isWorktree(e) && aside.startsWith("+") ? "success" : "muted"
   return [
     cur ? [`${glyphs.pointer} `, "accent b"] : ["  ", ""],
     ...head,
     ...(kindW ? [cell(clean(e.kind), kindW, "muted")] : []),
     cell(`${indent}${clean(e.title)}`, titleW, cur ? "accent b" : e.warn ? "warning" : "fg"),
-    [
-      aside.length >= asideW ? aside.slice(0, asideW) : aside.padStart(asideW),
-      isWorktree(e) && aside.startsWith("+") ? "success" : "muted",
-    ],
+    ...(asideW
+      ? ([
+          [" ".repeat(gap), ""],
+          visibleWidth(aside) > asideW
+            ? cell(aside, asideW, asideTone)
+            : [" ".repeat(asideW - visibleWidth(aside)) + aside, asideTone],
+        ] as Seg[])
+      : []),
   ]
 }
 
@@ -136,7 +160,7 @@ function emptyTab(model: TasksModel): string {
     case "agents":
       return "No sub-agents in this session."
     case "jobs":
-      return "No background jobs or monitors in this session."
+      return "No background jobs or monitors in this Amira (they carry over session switches)."
     case "worktrees":
       return "No worktrees kept in this repository."
     default:
@@ -155,6 +179,7 @@ export function listLines(model: TasksModel, w: number, h: number, p: HubContext
     return out
   }
   const cur = model.current()?.id
+  const asideW = asideWidth(sections.flatMap((s) => s.items))
   const body: Line[] = []
   const headings = new Set<number>()
   let cursorLine = 0
@@ -172,7 +197,7 @@ export function listLines(model: TasksModel, w: number, h: number, p: HubContext
     )
     for (const e of section.items) {
       if (e.id === cur) cursorLine = body.length
-      body.push(trunc(rowLine(model, e, e.id === cur, w, p), w))
+      body.push(trunc(rowLine(model, e, e.id === cur, w, asideW, p), w))
     }
   }
   const room = Math.max(1, h - out.length)
@@ -258,6 +283,7 @@ export function actionLine(model: TasksModel, p: HubContext): Line {
   if (model.message)
     return [[model.message.text.split("\n")[0]!, model.message.tone === "text" ? "fg" : model.message.tone]]
   if (model.error) return [[`The tasks cannot be read: ${model.error}`, "warning"]]
+  if (model.notice) return [[model.notice, "warning"]]
   const all = model.all(model.tab)
   const live = all.filter((e) => e.live).length
   const failed = all.filter((e) => e.state === "failed").length
@@ -341,7 +367,7 @@ function emptyLines(w: number): Line[] {
     ...wrap(
       [
         [
-          "Sub-agents, background shell jobs and monitors show here as they start, and stay after they end until the session closes. Worktrees sub-agents kept with their changes show under Worktrees, from any session in this repository.",
+          "This session's sub-agents show here as they start, and stay after they end until the session closes. Background shell jobs and monitors are this Amira's: they carry over session switches. Worktrees sub-agents kept with their changes show under Worktrees, from any session in this repository.",
           "muted",
         ],
       ],
@@ -406,7 +432,7 @@ export function renderHub(model: TasksModel, w: number, h: number, ctx: HubConte
         ["Details", focused ? "b accent" : "b fg2"],
         ...(focused ? ([[`  ${glyphs.arrowLeft} list`, "muted"]] as Seg[]) : []),
       ]
-      right.push(heading, [], ...paneWindow(model, detailLines(current, rw, ctx), bodyH - 2))
+      right.push(heading, [], ...paneWindow(model, detailLines(model.details(current), rw, ctx), bodyH - 2))
     }
     const divider = focused ? "borderFocused" : "border"
     for (let y = 0; y < bodyH; y++)
@@ -434,7 +460,11 @@ export function renderHub(model: TasksModel, w: number, h: number, ctx: HubConte
         [" / ", "dim"],
         [clean(current.title), "fg"],
       ]
-      body = [trunc(crumb, iw), [], ...paneWindow(model, detailLines(current, iw, ctx), room - 2)]
+      body = [
+        trunc(crumb, iw),
+        [],
+        ...paneWindow(model, detailLines(model.details(current), iw, ctx), room - 2),
+      ]
     } else body = listLines(model, iw, room, ctx)
     for (let y = 0; y < bodyH; y++) lines.push(rowOf(y < room ? trunc(body[y] ?? [], iw) : []))
   }

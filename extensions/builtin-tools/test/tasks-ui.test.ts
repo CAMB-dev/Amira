@@ -6,6 +6,7 @@ import {
   type SessionControl,
   type SubagentInfo,
   subagentTranscriptText,
+  type TaskEntry,
   type TasksHubOptions,
   type TasksSource,
 } from "@amira/api"
@@ -278,10 +279,14 @@ test("without the hub (print mode, RPC) the commands print a read-only summary b
       "Stopping, opening and reviewing these needs the interactive terminal UI: /tasks there.",
     ].join("\n"),
   )
-  // A hub that cannot open now gives the same summary.
+  // A hub that cannot open now gives the same list, and says why it did not open.
   const { ctx } = withHub(f, false)
   await all.jobs!.run("", ctx)
-  expect(f.output.at(-1)).toBe(text)
+  const busy = f.output.at(-1)!
+  expect(busy.split("\n").slice(0, -1)).toEqual(text.split("\n").slice(0, -1))
+  expect(busy.split("\n").at(-1)).toBe(
+    "The tasks hub could not open over the view or dialog on screen (or the command was cancelled); close it and run /tasks again to stop, open or review these.",
+  )
   expect(tasksSummaryText([])).toBe(
     "Nothing in the background: no sub-agents, background jobs, monitors or kept worktrees.",
   )
@@ -299,10 +304,14 @@ test("job entries carry their kind, state, facts and latest output; view, print 
     live: true,
     title: "npm run dev",
   })
-  expect(job!.tail).toEqual({ title: "Latest output", lines: ["first", "ready"] })
-  expect(job!.facts?.map((x) => x.label)).toEqual(["State", "In", "Id"])
+  // Rows read no output; the details (asked for the selected one) do, at most once a second.
+  expect(job!.tail).toBeUndefined()
+  const details = source.details!("job1")!
+  expect(details.tail).toEqual({ title: "Latest output", lines: ["first", "ready"] })
+  expect(details.facts?.map((x) => x.label)).toEqual(["State", "In", "Id"])
+  expect(source.details!("job1")).toBe(details)
   expect(monitor).toMatchObject({ id: "job2", kind: "monitor", title: "Watch build" })
-  expect(monitor!.facts?.[0]).toEqual({ label: "Command", value: "tail -f build.log" })
+  expect(source.details!("job2")!.facts?.[0]).toEqual({ label: "Command", value: "tail -f build.log" })
   expect(source.view!("job2")).toEqual({ kind: "background-job", data: { id: "job2" } })
   expect(source.print!("job1")).toContain("job1 · running")
   expect(source.print!("job1")).toContain("first\nready")
@@ -310,6 +319,43 @@ test("job entries carry their kind, state, facts and latest output; view, print 
   expect(source.entries()[1]).toMatchObject({ state: "stopped", live: false })
   expect(await source.stop!(["job1", "job2"])).toEqual({ text: "Stopped job1." })
   expect(await source.stop!(["job1"])).toEqual({ text: "No background job is running." })
+})
+
+test("the summary gives each kept worktree's directory and patch, and how to take it over", () => {
+  const kept: TaskEntry = {
+    id: "sa_fix",
+    tab: "worktrees",
+    kind: "worktree",
+    live: false,
+    title: "Fix the parser",
+    aside: "+40 -3",
+    facts: [
+      { label: "Path", value: "~/.amira/worktrees/repo/sa_fix" },
+      { label: "Patch", value: "~/.amira/worktrees/repo/sa_fix.patch" },
+    ],
+  }
+  expect(tasksSummaryText([kept]).split("\n")).toEqual([
+    "Worktrees kept with their changes (1)",
+    "  review  sa_fix · Fix the parser · worktree · +40 -3",
+    "          ~/.amira/worktrees/repo/sa_fix",
+    "          patch: ~/.amira/worktrees/repo/sa_fix.patch",
+    "  git apply <patch> takes a worktree's changes over by hand.",
+    "Stopping, opening and reviewing these needs the interactive terminal UI: /tasks there.",
+  ])
+})
+
+test("one source failing to reload does not stop the others; the failures are told together", async () => {
+  const reloaded: string[] = []
+  const source = (name: string, fails = false): TasksSource => ({
+    entries: () => [],
+    refresh: async () => {
+      if (fails) throw new Error(`${name} is unreadable`)
+      reloaded.push(name)
+    },
+  })
+  const combined = combineTasks([source("worktrees", true), source("jobs"), source("more", true)])
+  await expect(combined.refresh!()).rejects.toThrow("worktrees is unreadable; more is unreadable")
+  expect(reloaded).toEqual(["jobs"])
 })
 
 test("the combined source sends each action to the entry's own source", async () => {
@@ -337,7 +383,8 @@ test("a sub-agent's entry has its badge, nesting, facts and the last lines of it
   const nested = { ...agent("deep"), depth: 2, model: { provider: "mock", model: "m1" } }
   const list = [...f.session.subagents(), nested]
   f.session.subagents = () => list
-  const entries = agentTasks(f.ctx).entries()
+  const source = agentTasks(f.ctx)
+  const entries = source.entries()
   const child = entries.find((e) => e.id === "child")!
   expect(child).toMatchObject({
     tab: "agents",
@@ -347,14 +394,20 @@ test("a sub-agent's entry has its badge, nesting, facts and the last lines of it
     depth: 0,
     aside: "2s",
   })
-  expect(child.tail).toEqual({ title: "Latest", lines: ["Working", "Tests pass"] })
-  expect(child.facts?.map((x) => x.label)).toEqual(["State", "Role", "Usage", "Id", "Task"])
+  expect(source.details!("child")!.tail).toEqual({ title: "Latest", lines: ["Working", "Tests pass"] })
+  expect(source.details!("child")!.facts?.map((x) => x.label)).toEqual([
+    "State",
+    "Role",
+    "Usage",
+    "Id",
+    "Task",
+  ])
   expect(entries.find((e) => e.id === "finished")).toMatchObject({ state: "done", live: false })
   expect(entries.find((e) => e.id === "idle")).toMatchObject({ state: "idle", live: true })
   expect(entries.find((e) => e.id === "paused")).toMatchObject({ state: "paused", live: true })
   const deep = entries.find((e) => e.id === "deep")!
   expect(deep.depth).toBe(1)
-  expect(deep.facts?.find((x) => x.label === "Role")?.value).toBe("coder · mock/m1")
+  expect(source.details!("deep")!.facts?.find((x) => x.label === "Role")?.value).toBe("coder · mock/m1")
 })
 
 test("printing a sub-agent keeps tool-only transcripts, results and fork boundaries", () => {

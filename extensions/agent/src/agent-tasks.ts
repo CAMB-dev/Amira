@@ -6,6 +6,7 @@ import {
   type CommandContext,
   type SubagentInfo,
   subagentTranscriptText,
+  type TaskDetails,
   type TaskEntry,
   type TaskFact,
   type TaskOutcome,
@@ -135,6 +136,7 @@ async function mergeKept(worktrees: KeptWorktrees, w: KeptWorktreeInfo): Promise
     return {
       text: `The changes of ${who} do not apply cleanly to the working tree, so nothing was merged; they stay in ${w.dir}.\n${r.conflict}`,
       level: "warning",
+      summary: `Merge conflict: nothing of ${who} was merged; details printed above.`,
     }
   const done =
     r.outcome === "empty"
@@ -207,24 +209,10 @@ function latestLines(ctx: CommandContext, id: string, max = 6): string[] {
   return []
 }
 
-function subagentEntry(ctx: CommandContext, s: SubagentInfo, now: number, sep: string): TaskEntry {
+/** A sub-agent's row: what the list shows, read on every redraw, so nothing that takes work. */
+function subagentEntry(s: SubagentInfo, now: number): TaskEntry {
   const state = agentStatusState(s)
-  const known = s.durationMs !== undefined || s.startedAt !== undefined
-  const time = s.status !== "queued" && known ? elapsed(s, now) : ""
-  const why = s.error ?? s.note
-  const facts: TaskFact[] = [
-    {
-      label: "State",
-      value: [AGENT_STATUS_BADGES[state].label, time, why].filter(Boolean).join(` ${sep} `),
-      tone: s.error ? "error" : AGENT_STATUS_BADGES[state].role,
-    },
-    { label: "Role", value: s.model ? `${s.role} ${sep} ${s.model.provider}/${s.model.model}` : s.role },
-    { label: "Usage", value: usageText(s, sep) },
-    ...(s.persistent && s.turns !== undefined ? [{ label: "Turns", value: String(s.turns) }] : []),
-    { label: "Id", value: s.id },
-    { label: "Task", value: oneLine(s.task) },
-  ]
-  const latest = latestLines(ctx, s.id)
+  const time = timeOf(s, now)
   return {
     id: s.id,
     tab: "agents",
@@ -234,10 +222,36 @@ function subagentEntry(ctx: CommandContext, s: SubagentInfo, now: number, sep: s
     title: oneLine(s.title || s.task),
     depth: Math.max(0, s.depth - 1),
     ...(time ? { aside: time } : {}),
-    facts,
-    ...(latest.length ? { tail: { title: "Latest", lines: latest } } : {}),
   }
 }
+
+function timeOf(s: SubagentInfo, now: number): string {
+  const known = s.durationMs !== undefined || s.startedAt !== undefined
+  return s.status !== "queued" && known ? elapsed(s, now) : ""
+}
+
+/** A sub-agent's details pane: its facts and the last lines of its reply (which reads its transcript). */
+function subagentDetails(ctx: CommandContext, s: SubagentInfo, now: number, sep: string): TaskDetails {
+  const state = agentStatusState(s)
+  const why = s.error ?? s.note
+  const facts: TaskFact[] = [
+    {
+      label: "State",
+      value: [AGENT_STATUS_BADGES[state].label, timeOf(s, now), why].filter(Boolean).join(` ${sep} `),
+      tone: s.error ? "error" : AGENT_STATUS_BADGES[state].role,
+    },
+    { label: "Role", value: s.model ? `${s.role} ${sep} ${s.model.provider}/${s.model.model}` : s.role },
+    { label: "Usage", value: usageText(s, sep) },
+    ...(s.persistent && s.turns !== undefined ? [{ label: "Turns", value: String(s.turns) }] : []),
+    { label: "Id", value: s.id },
+    { label: "Task", value: oneLine(s.task) },
+  ]
+  const latest = latestLines(ctx, s.id)
+  return { facts, ...(latest.length ? { tail: { title: "Latest", lines: latest } } : {}) }
+}
+
+/** How long cached details stay while their sub-agent works; an ended one's stay until it changes. */
+const DETAILS_MS = 1000
 
 function keptEntry(w: KeptWorktreeInfo, now: number, home: string, sep: string): TaskEntry {
   const files = w.stat?.files ?? []
@@ -277,6 +291,8 @@ export function agentTasks(ctx: CommandContext, opts: AgentTasksOptions = {}): T
   const clock = opts.now ?? Date.now
   const worktrees = opts.worktrees
   let kept: KeptWorktreeInfo[] = []
+  /** Details by sub-agent: gathered again when it changes, or each second while it works. */
+  const cache = new Map<string, { key: string; at: number; details: TaskDetails }>()
   const find = (id: string) => kept.find((w) => w.name === id)
   const subagent = (id: string) => ctx.session.subagents().find((s) => s.id === id)
   const refresh = async () => {
@@ -297,9 +313,20 @@ export function agentTasks(ctx: CommandContext, opts: AgentTasksOptions = {}): T
       const now = clock()
       const sep = ctx.glyphs?.().separator ?? "·"
       return [
-        ...ctx.session.subagents().map((s) => subagentEntry(ctx, s, now, sep)),
+        ...ctx.session.subagents().map((s) => subagentEntry(s, now)),
         ...kept.map((w) => keptEntry(w, now, home, sep)),
       ]
+    },
+    details(id) {
+      const s = subagent(id)
+      if (!s) return undefined
+      const now = clock()
+      const key = [s.status, s.turns, s.usage.input, s.usage.output, s.note, s.error, s.durationMs].join("|")
+      const hit = cache.get(id)
+      if (hit && hit.key === key && (!live(s) || now - hit.at < DETAILS_MS)) return hit.details
+      const details = subagentDetails(ctx, s, now, ctx.glyphs?.().separator ?? "·")
+      cache.set(id, { key, at: now, details })
+      return details
     },
     refresh,
     view: (id) => (subagent(id) ? { kind: "subagent", data: { sessionId: id } } : undefined),
@@ -320,11 +347,11 @@ export function agentTasks(ctx: CommandContext, opts: AgentTasksOptions = {}): T
         ? { text: `Stopped ${names[0]}.` }
         : { text: `Stopped ${stopped.length} sub-agents: ${names.join(", ")}.` }
     },
-    async review(id, commandCtx) {
+    async review(id) {
       const w = find(id)
       if (!w || !worktrees) return
       try {
-        await reviewKept(commandCtx, worktrees, w)
+        await reviewKept(ctx, worktrees, w)
       } finally {
         await refresh().catch(() => {})
       }

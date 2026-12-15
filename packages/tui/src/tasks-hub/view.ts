@@ -23,18 +23,25 @@ export interface HubActions {
   run(doing: string, act: () => Promise<TaskOutcome>): void
   /** The overlay was taken down from outside. */
   disposed(): void
+  /** A live entry ended: reload the source, which may now list what it left (a kept worktree). */
+  reload?(): void
   now?: () => number
 }
 
 const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`
 
-/** "3 sub-agents, job1, job2 monitor": what stopping every live one in a tab takes down. */
+/** How many items a stop-all question names before "+N more". */
+const NAMED = 3
+
+/** `"Fix the parser" (coder), job1, job2 monitor, +2 more`: what stopping every live one takes down. */
 function scope(entries: TaskEntry[]): string {
-  const agents = entries.filter((e) => e.tab === "agents").length
-  const jobs = entries
-    .filter((e) => e.tab === "jobs")
-    .map((e) => (e.kind === "monitor" ? `${e.id} monitor` : e.id))
-  return [...(agents ? [plural(agents, "sub-agent")] : []), ...jobs].join(", ")
+  const names = entries.map((e) =>
+    e.tab === "agents" ? `"${e.title}" (${e.kind})` : e.kind === "monitor" ? `${e.id} monitor` : e.id,
+  )
+  const shown = names.length > NAMED + 1 ? names.slice(0, NAMED) : names
+  return [...shown, ...(shown.length < names.length ? [`+${names.length - shown.length} more`] : [])].join(
+    ", ",
+  )
 }
 
 export class TasksHubView implements LocalOverlay {
@@ -59,7 +66,7 @@ export class TasksHubView implements LocalOverlay {
 
   render(width: number, ctx: RenderContext): string[] {
     this.#split = width >= SPLIT_WIDTH
-    this.model.refresh()
+    if (this.model.refresh()) this.#actions.reload?.()
     const frames = chromeGlyphs(ctx.glyphs).spinnerFrames
     const now = this.#actions.now?.() ?? Date.now()
     const spinner = frames[Math.floor(now / Spinner.INTERVAL_MS) % frames.length] ?? "*"
@@ -76,7 +83,7 @@ export class TasksHubView implements LocalOverlay {
     if (e.type === "paste") {
       if (m.searching) {
         m.query[m.searching] += clean(e.text).replace(/\s+/g, " ")
-        m.cursor[m.searching] = undefined
+        m.resetCursor(m.searching)
       }
       return true
     }
@@ -106,11 +113,10 @@ export class TasksHubView implements LocalOverlay {
     if (matchesKey(e, "tab", { shift: true })) m.switchTab(-1)
     else if (matchesKey(e, "tab")) m.switchTab(1)
     else if (matchesKey(e, "up")) this.#move(-1)
-    else if (matchesKey(e, "down") || matchesKey(e, "j")) this.#move(1)
-    // k keeps a kept worktree, as on its review; elsewhere it moves up like the manager's lists.
+    else if (matchesKey(e, "down")) this.#move(1)
+    // k keeps a kept worktree, as on its review; it does nothing elsewhere.
     else if (matchesKey(e, "k")) {
       if (cur && isWorktree(cur)) this.#keep(cur)
-      else this.#move(-1)
     } else if (matchesKey(e, "pageup")) this.#move(-10)
     else if (matchesKey(e, "pagedown")) this.#move(10)
     else if (matchesKey(e, "home")) this.#moveTo("first")
@@ -142,7 +148,7 @@ export class TasksHubView implements LocalOverlay {
       m.searching = undefined
     else if (matchesKey(e, "backspace")) m.query[tab] = m.query[tab].slice(0, -1)
     else if (e.text && !e.ctrl && !e.alt) m.query[tab] += clean(e.text)
-    m.cursor[tab] = undefined
+    m.resetCursor(tab)
     m.scroll[tab] = 0
     return true
   }

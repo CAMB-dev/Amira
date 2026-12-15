@@ -47,7 +47,7 @@ async function close(s: Awaited<ReturnType<typeof focusFixture>>) {
 
 async function selectMainChildThenFocus(s: Awaited<ReturnType<typeof agentsFixture>>) {
   s.terminal.send("/agents\r")
-  await waitFor(() => s.live().includes("this session") && s.live().includes("Main child"), "main tasks hub")
+  await waitFor(() => s.live().includes("Worktrees 0") && s.live().includes("Main child"), "main tasks hub")
   // One terminal chunk: the main child is selected, the hub closes and /design focuses the
   // owned conversation; nothing of the main session's may follow it into the foreground.
   s.terminal.send("\x03/design\r")

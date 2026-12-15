@@ -1,7 +1,7 @@
 // The tasks hub's state: the tab, the cursor and scroll of each tab, the search, the details
 // pane's focus and scroll, a question waiting for y, and the last message. Entries come from
 // the source on every frame; the cursor follows an entry by id as rows move.
-import type { TaskEntry, TasksSource, TasksTab } from "@amira/api"
+import type { TaskDetails, TaskEntry, TasksSource, TasksTab } from "@amira/api"
 
 export const TABS: readonly TasksTab[] = ["all", "agents", "jobs", "worktrees"]
 export const TAB_LABELS: Record<TasksTab, string> = {
@@ -49,8 +49,14 @@ export class TasksModel {
   message: { text: string; tone: Tone } | undefined
   /** An action is running: what it is doing. */
   busy: string | undefined
+  /** The source could not reload (e.g. the kept worktrees): shown until it reloads. */
+  notice: string | undefined
   #entries: readonly TaskEntry[] = []
   #error: string | undefined
+  /** The ids live at the last read, to tell when one ends. */
+  #live = new Set<string>()
+  /** Where each tab's cursor was, so a cursor whose entry leaves lands on its neighbour. */
+  #at: Record<TasksTab, number> = { all: 0, agents: 0, jobs: 0, worktrees: 0 }
 
   constructor(source: TasksSource, tab: TasksTab = "all") {
     this.source = source
@@ -58,14 +64,42 @@ export class TasksModel {
     this.refresh()
   }
 
-  /** Reads the entries again; a source that throws (its session is gone) leaves an error. */
-  refresh(): void {
+  /**
+   * Reads the entries again; a source that throws (its session is gone) leaves an error.
+   * True when an entry that was live has ended or left: what it leaves behind (a kept
+   * worktree) shows only once the source reloads.
+   */
+  refresh(): boolean {
     try {
       this.#entries = this.source.entries()
       this.#error = undefined
     } catch (error) {
       this.#entries = []
       this.#error = error instanceof Error ? error.message : String(error)
+    }
+    const live = new Set(this.#entries.filter((e) => e.live).map((e) => e.id))
+    const ended = [...this.#live].some((id) => !live.has(id))
+    this.#live = live
+    return ended
+  }
+
+  /** An entry's details: its own facts and tail with what the source adds for it. */
+  details(e: TaskEntry): TaskEntry {
+    let more: TaskDetails | undefined
+    try {
+      more = this.source.details?.(e.id)
+    } catch (error) {
+      more = {
+        facts: [
+          { label: "Error", value: error instanceof Error ? error.message : String(error), tone: "error" },
+        ],
+      }
+    }
+    if (!more) return e
+    return {
+      ...e,
+      ...(more.facts ? { facts: [...(e.facts ?? []), ...more.facts] } : {}),
+      ...(more.tail ? { tail: more.tail } : {}),
     }
   }
 
@@ -109,14 +143,20 @@ export class TasksModel {
     return this.sections(tab).flatMap((s) => s.items)
   }
 
-  /** The entry under the cursor; a cursor whose entry left falls to the first row. */
+  /**
+   * The entry under the cursor. A cursor whose entry left (or moved out of view, e.g. under a
+   * hidden Finished) falls to the row now where it was, or the last row.
+   */
   current(): TaskEntry | undefined {
     const rows = this.rows()
     const at = rows.findIndex((e) => e.id === this.cursor[this.tab])
-    if (at >= 0) return rows[at]
-    const first = rows[0]
-    this.cursor[this.tab] = first?.id
-    return first
+    if (at >= 0) {
+      this.#at[this.tab] = at
+      return rows[at]
+    }
+    const next = rows[Math.min(this.#at[this.tab], rows.length - 1)]
+    this.cursor[this.tab] = next?.id
+    return next
   }
 
   /** Live entries of the tab as listed (the search applies): what X stops. */
@@ -136,8 +176,15 @@ export class TasksModel {
     this.cursor[this.tab] = next?.id
   }
 
+  /** Back to the tab's first row, e.g. when its search changes. */
+  resetCursor(tab: TasksTab): void {
+    this.cursor[tab] = undefined
+    this.#at[tab] = 0
+  }
+
   moveTo(end: "first" | "last"): void {
     const rows = this.rows()
+    this.#at[this.tab] = end === "first" ? 0 : Math.max(0, rows.length - 1)
     this.cursor[this.tab] = (end === "first" ? rows[0] : rows.at(-1))?.id
     this.paneScroll = 0
   }

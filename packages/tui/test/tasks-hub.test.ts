@@ -12,8 +12,9 @@ import {
 import type { LocalOverlay } from "../src/app/overlays.ts"
 import { TasksModel } from "../src/tasks-hub/model.ts"
 import { openTasksHub, tasksHubOpener } from "../src/tasks-hub/open.ts"
+import { shortAside } from "../src/tasks-hub/render.ts"
 import { TasksHubView } from "../src/tasks-hub/view.ts"
-import { type FakeSource, fakeSource } from "./tasks-hub-fixture.ts"
+import { type FakeSource, fakeSource, sampleEntries } from "./tasks-hub-fixture.ts"
 
 const lightTheme = createTheme({ theme: "light", colorDepth: "truecolor", env: {}, platform: "linux" })
 const darkTheme = createTheme({ theme: "dark", colorDepth: "truecolor", env: {}, platform: "linux" })
@@ -163,9 +164,10 @@ test("enter opens, p prints, x asks then stops the selected one", async () => {
 test("X stops every live one in the tab after one question that names them", async () => {
   const { press, source, screen, model } = setup()
   await press("X")
-  expect(screen(160, 34).join("\n")).toContain(
-    "Stop the 4 live tasks in All (2 sub-agents, job1, job2 monitor)? Worktrees are not touched.",
+  expect(model.confirm?.question).toBe(
+    'Stop the 4 live tasks in All ("Trace the request handler" (explorer), "Check the retry tests" (reviewer), job1, job2 monitor)? Worktrees are not touched.',
   )
+  expect(screen(160, 34).join("\n")).toContain("Stop the 4 live tasks in All")
   await press("y")
   expect(source.calls).toEqual(["stop s_7f3a21c4,s_b19e0d55,job1,job2"])
   // Nothing live is left: X has nothing to ask about.
@@ -359,12 +361,18 @@ test("the hub does not open over another full-screen view; a view that cannot op
   expect(printed).toEqual(["printed s_7f3a21c4"])
 })
 
-test("the app's opener opens views only while the main session is in the foreground", async () => {
+test("the app's opener shows the hub and its views only while the main session is in front", async () => {
   const printed: string[] = []
   const { state, deps } = overlays()
   let foreground = false
   const open = tasksHubOpener({ ...deps.overlays, openView: deps.openView }, deps, () => foreground)
+  // Not in front: the hub does not open, so the command prints its summary instead.
+  expect(await open(command(printed), fakeSource())).toBe(false)
+  expect(state.opened).toBe(0)
+  foreground = true
   const first = open(command(printed), fakeSource())
+  // Another conversation came to the front: Enter prints rather than opening a view over it.
+  foreground = false
   ;(state.open as TasksHubView).handleInput(key("enter"))
   expect(await first).toBe(true)
   expect(state.views).toEqual([])
@@ -373,6 +381,75 @@ test("the app's opener opens views only while the main session is in the foregro
   void open(command(printed), fakeSource(), { tab: "jobs" })
   ;(state.open as TasksHubView).handleInput(key("enter"))
   expect(state.views.map((v) => v.view.kind)).toEqual(["background-job"])
+  // Back from the view while another conversation is in front: the hub stays away.
+  foreground = false
+  state.views[0]!.back!.onBack()
+  expect(state.open).toBeUndefined()
+})
+
+test("a view that throws on opening brings the hub back with the error; so does a print that throws", async () => {
+  const printed: string[] = []
+  const { state, deps } = overlays()
+  const source = fakeSource()
+  source.print = () => {
+    throw new Error("the transcript is gone")
+  }
+  const opened = openTasksHub(
+    command(printed),
+    source,
+    {},
+    {
+      ...deps,
+      openView: () => {
+        throw new Error("no such view")
+      },
+    },
+  )
+  const hub = state.open as TasksHubView
+  hub.handleInput(key("enter"))
+  expect(state.open).toBe(hub)
+  expect(hub.model.message).toEqual({ text: "no such view", tone: "error" })
+  hub.handleInput(key("p"))
+  expect(state.open).toBe(hub)
+  expect(hub.model.message).toEqual({ text: "the transcript is gone", tone: "error" })
+  expect(printed).toEqual([])
+  hub.handleInput(key("escape"))
+  expect(await opened).toBe(true)
+})
+
+test("a source that cannot reload leaves a notice; what it listed stays usable", async () => {
+  const { state, deps } = overlays()
+  const source = fakeSource()
+  source.refresh = () => Promise.reject(new Error("the worktrees cannot be listed"))
+  void openTasksHub(command(), source, {}, deps)
+  const hub = state.open as TasksHubView
+  await Bun.sleep(0)
+  expect(hub.model.notice).toBe("Some tasks cannot be listed: the worktrees cannot be listed")
+  expect(hub.render(120, ctx(34)).map(stripAnsi).join("\n")).toContain(
+    "Some tasks cannot be listed: the worktrees cannot be listed",
+  )
+  expect(hub.model.rows().length).toBeGreaterThan(0)
+  hub.handleInput(key("x"))
+  expect(hub.model.confirm?.question).toContain("Stop")
+})
+
+test("when a live entry ends, the hub reloads the source to show what it left", async () => {
+  const { state, deps } = overlays()
+  const source = fakeSource()
+  let reloads = 0
+  source.refresh = async () => {
+    reloads++
+  }
+  void openTasksHub(command(), source, {}, deps)
+  const hub = state.open as TasksHubView
+  await Bun.sleep(0)
+  expect(reloads).toBe(1)
+  hub.render(120, ctx(34))
+  expect(reloads).toBe(1)
+  Object.assign(source.list.find((e) => e.id === "job1")!, { live: false, state: "done" })
+  hub.render(120, ctx(34))
+  await Bun.sleep(0)
+  expect(reloads).toBe(2)
 })
 
 test("entries without a view print on enter", () => {
@@ -384,4 +461,50 @@ test("entries without a view print on enter", () => {
   ;(state.open as TasksHubView).handleInput(key("enter"))
   expect(printed).toEqual(["printed x1"])
   expect(state.views).toEqual([])
+})
+
+test("k keeps a kept worktree and does nothing elsewhere; j and k do not move", async () => {
+  const { press, model, source } = setup()
+  const first = model.current()!.id
+  await press("k", "j")
+  expect(model.current()!.id).toBe(first)
+  expect(source.calls).toEqual([])
+  model.tab = "worktrees"
+  await press("k")
+  expect(source.calls).toEqual(["keep sa_41d0c2e9"])
+})
+
+test("large change counts are shortened, never cut, and the aside column fits the widest", () => {
+  expect(shortAside("+1200 -350")).toBe("+1.2k -350")
+  expect(shortAside("+45678 -1234567")).toBe("+46k -1.2M")
+  expect(shortAside("1m 12s")).toBe("1m 12s")
+  const entries = sampleEntries()
+  Object.assign(entries.find((e) => e.id === "sa_41d0c2e9")!, { aside: "+1200 -350" })
+  const { screen, model } = setup(fakeSource(entries))
+  model.tab = "worktrees"
+  const text = screen(120, 34).join("\n")
+  expect(text).toMatch(/Fix parser edge cases +\+1\.2k -350 │/)
+})
+
+test("when the selected entry leaves, the cursor lands on its neighbour, not the first row", async () => {
+  const { press, model, select } = setup()
+  model.tab = "worktrees"
+  select("sa_1e0f3390")
+  expect(model.current()!.id).toBe("sa_1e0f3390")
+  await press("d", "y")
+  expect(model.current()!.id).toBe("sa_41d0c2e9")
+  model.tab = "all"
+  model.moveTo("last")
+  const rows = model.rows()
+  const last = rows.at(-1)!.id
+  const before = rows.at(-2)!.id
+  model.source.entries = () => rows.filter((e) => e.id !== last)
+  model.refresh()
+  expect(model.current()!.id).toBe(before)
+  // A middle row leaving lands on the one after it.
+  select(rows[1]!.id)
+  model.current()
+  model.source.entries = () => rows.filter((e) => e.id !== rows[1]!.id)
+  model.refresh()
+  expect(model.current()!.id).toBe(rows[2]!.id)
 })

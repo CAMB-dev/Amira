@@ -56,7 +56,7 @@ for (const mode of ["fullscreen"] as const) {
       }
     } finally {
       app.terminal.send("\x03")
-      await waitFor(() => !app.live().includes("this session"), "closed hub")
+      await waitFor(() => !app.live().includes("Worktrees 0"), "closed hub")
       app.terminal.send("\x03\x03")
       await app.exited
       start.mockRestore()

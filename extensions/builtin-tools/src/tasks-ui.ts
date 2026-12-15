@@ -16,6 +16,7 @@ import {
   plural,
   type SessionControl,
   type SubagentInfo,
+  type TaskDetails,
   type TaskEntry,
   type TasksSource,
   type TasksTab,
@@ -237,9 +238,14 @@ export function tasksPanel(
 
 /** The tab each command opens the hub on: /agents and /jobs are old names kept working. */
 const HUB_COMMANDS = [
-  { name: "tasks", tab: "all", hidden: false },
-  { name: "agents", tab: "agents", hidden: true },
-  { name: "jobs", tab: "jobs", hidden: true },
+  {
+    name: "tasks",
+    tab: "all",
+    hidden: false,
+    description: "Sub-agents, background jobs, monitors and kept worktrees: see, open, stop or review them",
+  },
+  { name: "agents", tab: "agents", hidden: true, description: "Opens /tasks on the Agents tab" },
+  { name: "jobs", tab: "jobs", hidden: true, description: "Opens /tasks on the Jobs tab" },
 ] as const
 
 const HUB_TABS: { tab: Exclude<TasksTab, "all">; title: string }[] = [
@@ -248,10 +254,29 @@ const HUB_TABS: { tab: Exclude<TasksTab, "all">; title: string }[] = [
   { tab: "worktrees", title: "Worktrees kept with their changes" },
 ]
 
-/** What the hub lists, as plain text for frontends without it (print mode, RPC). */
-export function tasksSummaryText(entries: readonly TaskEntry[], separator = "·"): string {
+/** Why the summary is text: the frontend has no hub, or it could not open just now. */
+export type SummaryReason = "no-hub" | "hub-busy"
+
+const CLOSING: Record<SummaryReason, string> = {
+  "no-hub": "Stopping, opening and reviewing these needs the interactive terminal UI: /tasks there.",
+  "hub-busy":
+    "The tasks hub could not open over the view or dialog on screen (or the command was cancelled); close it and run /tasks again to stop, open or review these.",
+}
+
+/**
+ * What the hub lists, as plain text for frontends without it (print mode, RPC) or when it
+ * cannot open. A kept worktree comes with its directory and patch, to take over by hand.
+ */
+export function tasksSummaryText(
+  entries: readonly TaskEntry[],
+  separator = "·",
+  details: (id: string) => TaskDetails | undefined = () => undefined,
+  reason: SummaryReason = "no-hub",
+): string {
   if (!entries.length)
     return "Nothing in the background: no sub-agents, background jobs, monitors or kept worktrees."
+  const fact = (e: TaskEntry, label: string) =>
+    (e.facts ?? details(e.id)?.facts ?? []).find((f) => f.label === label)?.value
   const groups = HUB_TABS.flatMap(({ tab, title }) => {
     const rows = entries.filter((e) => e.tab === tab)
     if (!rows.length) return []
@@ -260,37 +285,55 @@ export function tasksSummaryText(entries: readonly TaskEntry[], separator = "·"
     )
     return [
       `${title} (${rows.length})`,
-      ...rows.map((e) => {
+      ...rows.flatMap((e) => {
         const status = (e.state ? AGENT_STATUS_BADGES[e.state].label : "review").padEnd(width)
         const fields = [e.id, e.title, e.kind, e.aside].filter(Boolean).join(` ${separator} `)
-        return `  ${"  ".repeat(e.depth ?? 0)}${status}  ${fields}`
+        const pad = `  ${"  ".repeat(e.depth ?? 0)}`
+        const where = tab === "worktrees" ? [fact(e, "Path"), fact(e, "Patch")] : []
+        return [
+          `${pad}${status}  ${fields}`,
+          ...(where[0] ? [`${pad}${" ".repeat(width)}  ${where[0]}`] : []),
+          ...(where[1] ? [`${pad}${" ".repeat(width)}  patch: ${where[1]}`] : []),
+        ]
       }),
+      ...(tab === "worktrees" ? ["  git apply <patch> takes a worktree's changes over by hand."] : []),
     ]
   })
-  return [
-    ...groups,
-    "Stopping, opening and reviewing these needs the interactive terminal UI: /tasks there.",
-  ].join("\n")
-}
-
-/** The ids each source lists, so an action goes to the one that knows the entry. */
-function owner(sources: readonly TasksSource[], id: string): TasksSource | undefined {
-  return sources.find((s) => s.entries().some((e) => e.id === id))
+  return [...groups, CLOSING[reason]].join("\n")
 }
 
 /** One source over several: their entries one after another, each action to the entry's own. */
 export function combineTasks(sources: readonly TasksSource[]): TasksSource {
+  /** Which source listed each id when the entries were last read (every redraw). */
+  let owners = new Map<string, TasksSource>()
+  const owner = (id: string) => owners.get(id) ?? sources.find((s) => s.entries().some((e) => e.id === id))
+  const gone = (id: string) => Promise.resolve({ text: `${id} is no longer listed.` })
   return {
-    entries: () => sources.flatMap((s) => s.entries()),
-    refresh: async () => {
-      await Promise.all(sources.map((s) => s.refresh?.()))
+    entries: () => {
+      const next = new Map<string, TasksSource>()
+      const out = sources.flatMap((s) => {
+        const list = s.entries()
+        for (const e of list) next.set(e.id, s)
+        return list
+      })
+      owners = next
+      return out
     },
-    view: (id) => owner(sources, id)?.view?.(id),
-    print: (id) => owner(sources, id)?.print?.(id),
+    details: (id) => owner(id)?.details?.(id),
+    /** Every source reloads even when one fails; the failures are told together. */
+    refresh: async () => {
+      const results = await Promise.allSettled(sources.map((s) => s.refresh?.()))
+      const failed = results.flatMap((r) =>
+        r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : [],
+      )
+      if (failed.length) throw new Error(failed.join("; "))
+    },
+    view: (id) => owner(id)?.view?.(id),
+    print: (id) => owner(id)?.print?.(id),
     async stop(ids) {
       const outcomes = []
       for (const source of sources) {
-        const mine = ids.filter((id) => source.entries().some((e) => e.id === id))
+        const mine = ids.filter((id) => owner(id) === source)
         if (mine.length && source.stop) outcomes.push(await source.stop(mine))
       }
       if (!outcomes.length) return { text: "Nothing to stop." }
@@ -299,10 +342,10 @@ export function combineTasks(sources: readonly TasksSource[]): TasksSource {
         ...(outcomes.some((o) => o.level === "warning") ? { level: "warning" as const } : {}),
       }
     },
-    review: async (id, ctx) => owner(sources, id)?.review?.(id, ctx),
-    merge: (id) => owner(sources, id)?.merge?.(id) ?? Promise.resolve({ text: `${id} is gone.` }),
-    keep: (id) => owner(sources, id)?.keep?.(id) ?? Promise.resolve({ text: `${id} is gone.` }),
-    discard: (id) => owner(sources, id)?.discard?.(id) ?? Promise.resolve({ text: `${id} is gone.` }),
+    review: async (id) => owner(id)?.review?.(id),
+    merge: (id) => owner(id)?.merge?.(id) ?? gone(id),
+    keep: (id) => owner(id)?.keep?.(id) ?? gone(id),
+    discard: (id) => owner(id)?.discard?.(id) ?? gone(id),
   }
 }
 
@@ -310,15 +353,15 @@ export function combineTasks(sources: readonly TasksSource[]): TasksSource {
  * /tasks: the tasks hub, one interactive place for sub-agents, background jobs, monitors and
  * the worktrees sub-agents kept. It takes no arguments: viewing, stopping, printing and
  * reviewing are keys inside it. /agents and /jobs open it on their tab and are left out of
- * completion and /help. Frontends without the hub get a plain-text summary.
+ * completion and the /help list. Frontends without the hub get a plain-text summary.
  */
 export function tasksCommands(
   registry: BackgroundJobRegistry,
   agents: (ctx: CommandContext) => TasksSource | undefined = () => undefined,
 ): CommandDefinition[] {
-  return HUB_COMMANDS.map(({ name, tab, hidden }) => ({
+  return HUB_COMMANDS.map(({ name, tab, hidden, description }) => ({
     name,
-    description: "Sub-agents, background jobs, monitors and kept worktrees: see, open, stop or review them",
+    description,
     ...(hidden ? { hidden } : {}),
     async run(args, ctx) {
       if (args)
@@ -326,12 +369,21 @@ export function tasksCommands(
           `/${name} takes no arguments: the tasks hub is interactive, its keys open, print, stop and review.`,
         )
       const agentSource = agents(ctx)
-      const separator = () => ctx.glyphs?.().separator ?? "·"
-      const jobs = jobTasks(registry, Date.now, separator)
+      const glyphs = () => {
+        const g = ctx.glyphs?.()
+        return { separator: g?.separator ?? "·", more: g?.more ?? "…" }
+      }
+      const jobs = jobTasks(registry, Date.now, glyphs)
       const source = combineTasks([...(agentSource ? [agentSource] : []), jobs])
-      await source.refresh?.()
+      // The hub reloads the source itself when it opens.
       if (ctx.openTasks && (await ctx.openTasks(source, { tab }))) return
-      ctx.print(tasksSummaryText(source.entries(), ctx.glyphs?.().separator))
+      try {
+        await source.refresh?.()
+      } catch (error) {
+        ctx.print(`Some tasks cannot be listed: ${error instanceof Error ? error.message : error}`, "warning")
+      }
+      const reason = ctx.openTasks ? "hub-busy" : "no-hub"
+      ctx.print(tasksSummaryText(source.entries(), glyphs().separator, (id) => source.details?.(id), reason))
     },
   }))
 }

@@ -15,6 +15,7 @@ import {
   type JobListDetails,
   type PanelDefinition,
   plural,
+  type TaskDetails,
   type TaskEntry,
   type TaskFact,
   type TasksSource,
@@ -230,9 +231,28 @@ function lastLines(registry: JobRegistry, id: string, max: number): string[] {
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
 
-/** A job or monitor as an entry of the tasks hub. */
-function jobEntry(registry: JobRegistry, job: JobInfo, now: number, sep: string): TaskEntry {
-  const monitor = job.kind === "monitor"
+/** The glyphs the hub's job details use; the theme's, so ASCII themes stay ASCII. */
+export interface JobGlyphs {
+  separator: string
+  more: string
+}
+
+/** A job or monitor as a row of the tasks hub: read on every redraw, so no output is read. */
+function jobEntry(job: JobInfo, now: number): TaskEntry {
+  const described = typeof job.meta.description === "string" ? oneLine(job.meta.description) : ""
+  return {
+    id: job.id,
+    tab: "jobs",
+    kind: job.kind === "monitor" ? "monitor" : "job",
+    state: jobStatusState(job),
+    live: isLive(job),
+    title: described || oneLine(job.command),
+    aside: formatElapsed((job.endedAt ?? now) - job.startedAt),
+  }
+}
+
+/** A job's details pane: its command, state, directory and log, then the end of its output. */
+function jobDetailsPane(registry: JobRegistry, job: JobInfo, now: number, g: JobGlyphs): TaskDetails {
   const described = typeof job.meta.description === "string" ? oneLine(job.meta.description) : ""
   const command = oneLine(job.command)
   const latest = lastLines(registry, job.id, 6)
@@ -240,25 +260,18 @@ function jobEntry(registry: JobRegistry, job: JobInfo, now: number, sep: string)
     ...(described && described !== command ? [{ label: "Command", value: command }] : []),
     {
       label: "State",
-      value: `${jobState(job, now)}${job.pid !== undefined && isLive(job) ? ` ${sep} pid ${job.pid}` : ""}`,
+      value: `${jobState(job, now)}${job.pid !== undefined && isLive(job) ? ` ${g.separator} pid ${job.pid}` : ""}`,
       tone: isLive(job) ? "accent" : job.status === "exited" && job.exitCode === 0 ? "success" : "warning",
     },
-    { label: "In", value: shortPath(job.cwd, 200, "…") },
-    ...(job.logPath ? [{ label: "Log", value: shortPath(job.logPath, 200, "…") }] : []),
+    { label: "In", value: shortPath(job.cwd, 200, g.more) },
+    ...(job.logPath ? [{ label: "Log", value: shortPath(job.logPath, 200, g.more) }] : []),
     { label: "Id", value: job.id },
   ]
-  return {
-    id: job.id,
-    tab: "jobs",
-    kind: monitor ? "monitor" : "job",
-    state: jobStatusState(job),
-    live: isLive(job),
-    title: described || command,
-    aside: formatElapsed((job.endedAt ?? now) - job.startedAt),
-    facts,
-    tail: { title: "Latest output", lines: latest.length ? latest : ["(no output yet)"] },
-  }
+  return { facts, tail: { title: "Latest output", lines: latest.length ? latest : ["(no output yet)"] } }
 }
+
+/** How long a running job's details (its output's tail) are reused before being read again. */
+const DETAILS_MS = 1000
 
 /**
  * The background jobs and monitors as entries of the tasks hub: Enter opens a job's live
@@ -267,13 +280,24 @@ function jobEntry(registry: JobRegistry, job: JobInfo, now: number, sep: string)
 export function jobTasks(
   registry: JobRegistry,
   now: () => number = Date.now,
-  separator: () => string = () => "·",
+  glyphs: () => JobGlyphs = () => ({ separator: "·", more: "…" }),
 ): TasksSource {
+  const cache = new Map<string, { key: string; at: number; details: TaskDetails }>()
   return {
     entries: () => {
       const t = now()
-      const sep = separator()
-      return registry.list().map((job) => jobEntry(registry, job, t, sep))
+      return registry.list().map((job) => jobEntry(job, t))
+    },
+    details(id) {
+      const job = registry.get(id)
+      if (!job) return undefined
+      const t = now()
+      const key = `${job.status}|${job.exitCode}|${job.endedAt}`
+      const hit = cache.get(id)
+      if (hit && hit.key === key && (!isLive(job) || t - hit.at < DETAILS_MS)) return hit.details
+      const details = jobDetailsPane(registry, job, t, glyphs())
+      cache.set(id, { key, at: t, details })
+      return details
     },
     view: (id) => (registry.get(id) ? { kind: JOB_VIEW, data: { id } } : undefined),
     print(id) {

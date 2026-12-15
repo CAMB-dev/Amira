@@ -209,7 +209,7 @@ test.each(["maxTurns", "graceful stop"] as const)(
       expect(info).toMatchObject({ status: "done", note: result.note })
       const entry = source.entries()[0]!
       expect(entry).toMatchObject({ state: "stopped", live: false })
-      expect(entry.facts?.[0]?.value).toContain(note)
+      expect(source.details!(child.id)?.facts?.[0]?.value).toContain(note)
       const printed = source.print!(child.id)!
       expect(printed).toContain("‖ stopped")
       expect(printed).toContain(note)
@@ -289,7 +289,7 @@ test.each([
   while (child.state !== "working") await Bun.sleep(1)
   const source = await tasks()
   expect(source.entries().map((e) => e.state)).toEqual(["working"])
-  expect(source.entries()[0]!.facts?.find((f) => f.label === "Usage")?.value).toContain("0 tok")
+  expect(source.details!(child.id)?.facts?.find((f) => f.label === "Usage")?.value).toContain("0 tok")
   try {
     if (status === "paused") tree.pause(child.id)
     else if (status === "aborted") {
@@ -306,7 +306,7 @@ test.each([
     expect(entry.state).toBe(badge)
     expect(entry.live).toBe(status === "idle" || status === "paused")
     if (status === "done" || status === "idle")
-      expect(entry.facts?.find((f) => f.label === "Usage")?.value).toContain("1.2k tok")
+      expect(source.details!(child.id)?.facts?.find((f) => f.label === "Usage")?.value).toContain("1.2k tok")
   } finally {
     tree.stop(child.id, "test cleanup")
     finish()
@@ -389,10 +389,15 @@ test("entries list nested sub-agents under their parent; print gives the transcr
     [explorer!.id, "agents", "explorer", "Find its uses", 1, "done", false],
   ])
   expect(entries[0]!.aside).toMatch(/^\d+(?:\.\d)?s$/)
-  expect(entries[0]!.facts?.map((f) => f.label)).toEqual(["State", "Role", "Usage", "Id", "Task"])
-  expect(entries[0]!.facts?.find((f) => f.label === "Usage")?.value).toBe("1.2k tok · $0.0021")
-  expect(entries[0]!.facts?.find((f) => f.label === "Task")?.value).toBe("fix the bug in a.ts")
-  expect(entries[0]!.tail).toEqual({ title: "Latest", lines: ["Fixed the bug.", "All tests pass."] })
+  // The row carries no details: those (which read the transcript) come for the selected one.
+  expect(entries[0]!.facts).toBeUndefined()
+  const details = source.details!(coder!.id)!
+  expect(details.facts?.map((f) => f.label)).toEqual(["State", "Role", "Usage", "Id", "Task"])
+  expect(details.facts?.find((f) => f.label === "Usage")?.value).toBe("1.2k tok · $0.0021")
+  expect(details.facts?.find((f) => f.label === "Task")?.value).toBe("fix the bug in a.ts")
+  expect(details.tail).toEqual({ title: "Latest", lines: ["Fixed the bug.", "All tests pass."] })
+  // An ended one's details are read once and reused while it stays as it is.
+  expect(source.details!(coder!.id)).toBe(details)
   const lines = source.print!(coder!.id)!.split("\n")
   expect(lines[0]).toMatch(/^◆ ✓ done Fix the bug · coder · s_\w+ · \d+(?:\.\d)?s · 1\.2k tok · \$0\.0021$/)
   expect(lines.slice(1)).toEqual([
@@ -463,7 +468,8 @@ test("a running sub-agent prints its transcript so far", async () => {
     "",
     "  └ ⠋ slow the disk",
   ])
-  expect(source.entries()[0]).toMatchObject({ state: "working", live: true, tail: { lines: ["Checking."] } })
+  expect(source.entries()[0]).toMatchObject({ state: "working", live: true })
+  expect(source.details!(source.entries()[0]!.id)).toMatchObject({ tail: { lines: ["Checking."] } })
   release()
   await turn
   expect(printed()).toContain("looked")
@@ -567,7 +573,7 @@ test(
     }
     /** Reviews a kept worktree inside the command, answering the diff (and the confirm). */
     const review = async (id: string, choice: string, confirm?: boolean) => {
-      const running = act((source, ctx) => source.review!(id, ctx))
+      const running = act((source) => source.review!(id))
       const diff = await next()
       expect(diff.kind).toBe("diff-review")
       host.ui.respond(diff.requestId, choice)
