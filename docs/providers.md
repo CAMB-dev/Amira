@@ -134,9 +134,9 @@ amira provider logout chatgpt
 amira provider logout chatgpt --all
 ```
 
-`login` without a name signs in again the active account if it is signed out, otherwise the only signed-out account, and adds a new account when none is signed out. `--new` always adds one, and a name (email or id) signs in that account again. The same account can be added for several workspaces; each is listed on its own, with its id. `accounts` lists the accounts and marks the active one; `--use` switches to another. `logout` signs out the active account, `--all` every account.
+`login` without a name signs in again the active account if it is signed out, otherwise the only signed-out account, otherwise the only account you signed out of earlier, and adds a new account when there is none of these. `--new` always adds one, and a name (email or id) signs in that account, or one you signed out of, again. The same account can be added for several workspaces; each is listed on its own, with its id. `accounts` lists the accounts and marks the active one; `--use` switches to another. `logout` signs out the active account, `--all` every account.
 
-The same actions are on the ChatGPT page of `/provider`. Signing out revokes the sign-in at OpenAI and deletes its tokens; the account stays listed so you can sign in again.
+The same actions are on the ChatGPT page of `/provider`. Signing out revokes the sign-in at OpenAI, deletes its tokens and removes the account from the list; Amira remembers only its registration and email, so signing in again (also **Sign in again as …** on that page) reuses it instead of adding a duplicate. An account is listed as signed out only when OpenAI stopped accepting its sign-in.
 
 The sign-in is kept in `~/.amira/auth.json` under the `chatgpt` key, with the same file permissions as stored API keys. Treat the file like a password. Amira never prints the tokens. Access tokens are refreshed before they expire, and several Amira windows share one refresh. If OpenAI rejects the sign-in, sign in again with `/provider chatgpt`.
 

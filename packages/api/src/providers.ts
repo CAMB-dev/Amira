@@ -85,8 +85,19 @@ export interface ProviderAccount {
   name?: string
   /** The account requests use. */
   active: boolean
-  /** The sign-in no longer works or was signed out: sign in again to use it. */
+  /** The sign-in no longer works (it was refused): sign in again to use it. */
   signedOut: boolean
+}
+
+/**
+ * A registration the user signed out of. It is not an account any more, but signing in again
+ * with its id (login `account`) reuses it instead of registering Amira anew.
+ */
+export interface ProviderRememberedAccount {
+  id: string
+  email?: string
+  /** When it last signed in, in ms since the epoch. */
+  lastSignedInAt?: number
 }
 
 /** What a sign-in came to. */
@@ -141,18 +152,24 @@ export interface ProviderAdmin {
   setKey(id: string, apiKey: string): Promise<string>
   /** Accounts of a provider that signs in instead of using a key (CHATGPT_PROVIDER). */
   accounts?(provider: string): ProviderAccount[]
+  /** Registrations signed out of, most recent first: "Sign in again as …". */
+  rememberedAccounts?(provider: string): ProviderRememberedAccount[]
   /**
-   * Signs in through the browser ("Continue with ChatGPT"): `account` (email or id) again, a
-   * new account with `new`, or by default the active account when it is signed out, else the
-   * only signed-out one, else (none signed out) a new account. `onUrl` gets a URL to show in
-   * case no browser opens (without identifying hints). The account becomes the active one.
-   * Rejects with a message to show.
+   * Signs in through the browser ("Continue with ChatGPT"): `account` (email or id of an
+   * account or a remembered registration) again, a new account with `new`, or by default the
+   * active account when it is signed out, else the only signed-out one, else the only
+   * remembered registration, else a new account. `onUrl` gets a URL to show in case no browser
+   * opens (without identifying hints). The account becomes the active one. Rejects with a
+   * message to show.
    */
   login?(
     provider: string,
     opts?: { account?: string; new?: boolean; onUrl?: (url: string) => void; signal?: AbortSignal },
   ): Promise<ProviderLoginResult>
-  /** Signs out `account` (default the active one), or all with `all`; says what happened. */
+  /**
+   * Signs out `account` (default the active one), or all with `all`, removing it from
+   * `accounts` (it is remembered); says what happened.
+   */
   logout?(provider: string, opts?: { account?: string; all?: boolean }): Promise<string>
   /** Makes a saved account the one requests use. */
   useAccount?(provider: string, account: string): Promise<string>

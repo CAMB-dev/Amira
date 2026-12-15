@@ -4,6 +4,7 @@ import type {
   EventMap,
   ProviderAccount,
   ProviderAdmin,
+  ProviderRememberedAccount,
   SessionControl,
   SessionInfo,
 } from "@amira/api"
@@ -16,7 +17,11 @@ import statusExtension from "../src/status.ts"
 type Request = EventMap["ui.request"]
 
 /** A ProviderAdmin with ChatGPT accounts kept in memory. */
-function fakeAdmin(accounts: ProviderAccount[], firstUse = true) {
+function fakeAdmin(
+  accounts: ProviderAccount[],
+  firstUse = true,
+  remembered: ProviderRememberedAccount[] = [],
+) {
   const calls: string[] = []
   const admin = {
     dialects: () => ["openai-chat"],
@@ -31,8 +36,9 @@ function fakeAdmin(accounts: ProviderAccount[], firstUse = true) {
     remove: async () => "",
     setKey: async () => "",
     accounts: () => accounts,
+    rememberedAccounts: () => remembered,
     login: async (_p, o) => {
-      calls.push(`login ${o?.account ?? "new"}`)
+      calls.push(`login ${o?.account ?? (o?.new ? "new" : "default")}`)
       o?.onUrl?.("https://auth.example/authorize?id_token_hint=[redacted]")
       const account = { id: "user-1", email: "a@example.com", active: true, signedOut: false }
       return { message: "Signed in to ChatGPT as a@example.com.", account, firstUse }
@@ -124,7 +130,7 @@ test("/provider chatgpt: Continue with ChatGPT signs in and shows the plan notic
   const notice = s.asked[1] as Extract<Request, { kind: "select" }>
   expect(notice.title).toBe("You're using your ChatGPT plan")
   expect(notice.options).toEqual(["Got it"])
-  expect(calls).toEqual(["login new", "notice user-1"])
+  expect(calls).toEqual(["login default", "notice user-1"])
   expect(result.text).toContain("Continue with ChatGPT: opening your browser")
   expect(result.text).toContain("id_token_hint=[redacted]")
   expect(result.text).toContain("Eligible AI requests in Amira use your ChatGPT plan")
@@ -136,7 +142,60 @@ test("a later sign-in shows no notice", async () => {
   const s = await setup((r) => (r.kind === "select" ? pick(r, "Continue with ChatGPT") : undefined), admin)
   await s.run("/provider chatgpt")
   expect(s.asked.length).toBe(1)
-  expect(calls).toEqual(["login new"])
+  expect(calls).toEqual(["login default"])
+})
+
+test("registrations signed out of earlier are offered as Sign in again as …", async () => {
+  const remembered = [
+    { id: "oaiapp_1", email: "a@example.com", lastSignedInAt: 2 },
+    { id: "oaiapp_2", email: "b@example.com", lastSignedInAt: 1 },
+  ]
+  const { admin, calls } = fakeAdmin([], false, remembered)
+  const s = await setup(
+    (r) => (r.kind === "select" ? pick(r, "Sign in again as b@example.com") : undefined),
+    admin,
+  )
+  await s.run("/provider chatgpt")
+  const menu = s.asked[0] as Extract<Request, { kind: "select" }>
+  expect(menu.options).toEqual([
+    "Continue with ChatGPT",
+    "Sign in again as a@example.com",
+    "Sign in again as b@example.com",
+    "Manage usage",
+  ])
+  expect(menu.descriptions?.slice(0, 3)).toEqual([
+    "Sign in to use your ChatGPT plan (Plus or Pro)",
+    "Signed out earlier",
+    "Signed out earlier",
+  ])
+  expect(calls).toEqual(["login oaiapp_2"])
+})
+
+test("Continue with ChatGPT reuses a single earlier registration, and adds one when several are signed out", async () => {
+  const one = fakeAdmin([], false, [{ id: "oaiapp_1", email: "a@example.com" }])
+  const s1 = await setup(
+    (r) => (r.kind === "select" ? pick(r, "Continue with ChatGPT") : undefined),
+    one.admin,
+  )
+  await s1.run("/provider chatgpt")
+  const menu = s1.asked[0] as Extract<Request, { kind: "select" }>
+  expect(menu.descriptions?.[0]).toBe("Sign in again as a@example.com")
+  // The host picks the remembered registration.
+  expect(one.calls).toEqual(["login default"])
+
+  const several = fakeAdmin([
+    { id: "oaiapp_1", email: "a@example.com", active: false, signedOut: true },
+    { id: "oaiapp_2", email: "b@example.com", active: false, signedOut: true },
+  ])
+  const s2 = await setup(
+    (r) => (r.kind === "select" ? pick(r, "Continue with ChatGPT") : undefined),
+    several.admin,
+  )
+  await s2.run("/provider chatgpt")
+  expect((s2.asked[0] as Extract<Request, { kind: "select" }>).descriptions?.[0]).toBe(
+    "Add another ChatGPT account",
+  )
+  expect(several.calls[0]).toBe("login new")
 })
 
 test("accounts are listed with the active one marked, and can be switched to or signed out", async () => {

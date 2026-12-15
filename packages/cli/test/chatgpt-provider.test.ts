@@ -145,16 +145,75 @@ test("accounts: list, switch with --use, and sign out", async () => {
   expect(out.out.stdout).toContain("Signed out of ChatGPT account b@example.com")
   const after = io()
   await runProviderAccountCommand("accounts", ["chatgpt"], admin, after.io)
-  expect(after.out.stdout).toContain("b@example.com (oaiapp_2) · signed out")
+  expect(after.out.stdout).not.toContain("b@example.com (oaiapp_2) · signed out")
+  expect(after.out.stdout).toContain("Signed out earlier")
+  expect(after.out.stdout).toContain("    b@example.com (oaiapp_2)\n")
 
   const all = io()
   await runProviderAccountCommand("logout", ["chatgpt", "--all"], admin, all.io)
   expect(all.out.stdout).toContain("No ChatGPT account is active now")
   const auth = readChatgptAuth(path.join(home, "auth.json"))!
   expect(auth.active).toBeUndefined()
-  expect(Object.values(auth.accounts).every((a) => !a.accessToken && !a.refreshToken)).toBe(true)
-  // The registrations stay, to sign in again with.
+  expect(auth.accounts).toEqual({})
+  // The registrations are remembered, without tokens, to sign in again with.
+  expect(Object.keys(auth.remembered).sort()).toEqual(["oaiapp_1", "oaiapp_2"])
+  expect(JSON.stringify(auth.remembered)).not.toContain("Token")
+})
+
+test("login after logout reuses the registration, named by email or client id", async () => {
+  const { admin } = setup()
+  const authorized = () => fake.requests.filter((r) => r.path === "/api/accounts/authorize").at(-1)!.query
+  await runProviderAccountCommand("login", ["chatgpt"], admin, io().io)
+  fake.set.sub = "user-2"
+  fake.set.email = "b@example.com"
+  fake.set.issuedClientId = "oaiapp_2"
+  await runProviderAccountCommand("login", ["chatgpt", "--new"], admin, io().io)
+  await runProviderAccountCommand("logout", ["chatgpt", "--all"], admin, io().io)
+  fake.set.issuedClientId = "oaiapp_unused"
+
+  // By email, in any case.
+  fake.set.sub = "user-1"
+  fake.set.email = "a@example.com"
+  const byEmail = io()
+  await runProviderAccountCommand("login", ["chatgpt", "A@example.com"], admin, byEmail.io)
+  expect(authorized().get("client_id")).toBe("oaiapp_1")
+  expect(authorized().get("login_hint")).toBe("a@example.com")
+  expect(byEmail.out.stdout).toContain("Signed in to ChatGPT as a@example.com")
+  // By client id.
+  fake.set.sub = "user-2"
+  fake.set.email = "b@example.com"
+  await runProviderAccountCommand("login", ["chatgpt", "oaiapp_2"], admin, io().io)
+  expect(authorized().get("client_id")).toBe("oaiapp_2")
+  expect(authorized().get("login_hint")).toBe("b@example.com")
+
+  const list = io()
+  await runProviderAccountCommand("accounts", ["chatgpt"], admin, list.io)
+  expect(list.out.stdout).toContain("  a@example.com (oaiapp_1)\n")
+  expect(list.out.stdout).toContain("* b@example.com (oaiapp_2) · active")
+  expect(list.out.stdout).not.toContain("Signed out earlier")
+  expect(fake.requests.some((r) => r.query.get("client_id") === "oaiapp_unused")).toBe(false)
+  const auth = readChatgptAuth(path.join(home, "auth.json"))!
   expect(Object.keys(auth.accounts)).toEqual(["oaiapp_1", "oaiapp_2"])
+  expect(auth.remembered).toEqual({})
+  await expect(
+    runProviderAccountCommand("login", ["chatgpt", "nobody@example.com"], admin, io().io),
+  ).rejects.toThrow('no ChatGPT account "nobody@example.com"')
+})
+
+test("a plain login after logout signs in again as the only remembered account", async () => {
+  const { admin } = setup()
+  await runProviderAccountCommand("login", ["chatgpt"], admin, io().io)
+  await runProviderAccountCommand("logout", ["chatgpt"], admin, io().io)
+  fake.set.issuedClientId = "oaiapp_unused"
+  const again = io()
+  await runProviderAccountCommand("login", ["chatgpt"], admin, again.io)
+  const q = fake.requests.filter((r) => r.path === "/api/accounts/authorize").at(-1)!.query
+  expect(q.get("client_id")).toBe("oaiapp_1")
+  expect(q.get("login_hint")).toBe("a@example.com")
+  expect(again.out.stdout).not.toContain("You're using your ChatGPT plan")
+  const list = io()
+  await runProviderAccountCommand("accounts", ["chatgpt"], admin, list.io)
+  expect(list.out.stdout).toBe("ChatGPT accounts:\n  * a@example.com (oaiapp_1) · active\n")
 })
 
 test("only chatgpt signs in, and wrong arguments are usage errors", async () => {
