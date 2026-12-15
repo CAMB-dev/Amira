@@ -14,7 +14,10 @@ export const PROVIDER_USAGE = `Usage:
   amira provider remove <id> [--yes] [--keep-key]
                                        Remove a provider from settings.json (and its key)
   amira provider key <id>              Store a new API key (masked; or piped on stdin)
-  amira provider login chatgpt         Continue with ChatGPT: sign in to use your ChatGPT plan
+  amira provider login chatgpt [<email|id>] [--new]
+                                       Continue with ChatGPT: sign in to use your ChatGPT plan.
+                                       Without a name: the active account if signed out, else
+                                       the only signed-out one, else a new account
   amira provider logout chatgpt [<email|id>] [--all]
                                        Sign out of a ChatGPT account (default: the active one)
   amira provider accounts chatgpt [--use <email|id>]

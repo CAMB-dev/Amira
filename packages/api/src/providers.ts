@@ -76,7 +76,10 @@ export const CHATGPT_FIRST_USE_TEXT = `Eligible AI requests in Amira use your Ch
 
 /** An account a sign-in provider holds; never with its tokens. */
 export interface ProviderAccount {
-  /** Stable id (the account's subject). */
+  /**
+   * Stable id of the registration (one account in one workspace); the same email may show up
+   * under several ids.
+   */
   id: string
   email?: string
   name?: string
@@ -139,13 +142,15 @@ export interface ProviderAdmin {
   /** Accounts of a provider that signs in instead of using a key (CHATGPT_PROVIDER). */
   accounts?(provider: string): ProviderAccount[]
   /**
-   * Signs in through the browser ("Continue with ChatGPT"): a new account, or `account` (email
-   * or id) again. `onUrl` gets the URL to show in case no browser opens (identifying hints
-   * masked). The account becomes the active one. Rejects with a message to show.
+   * Signs in through the browser ("Continue with ChatGPT"): `account` (email or id) again, a
+   * new account with `new`, or by default the active account when it is signed out, else the
+   * only signed-out one, else (none signed out) a new account. `onUrl` gets a URL to show in
+   * case no browser opens (without identifying hints). The account becomes the active one.
+   * Rejects with a message to show.
    */
   login?(
     provider: string,
-    opts?: { account?: string; onUrl?: (url: string) => void; signal?: AbortSignal },
+    opts?: { account?: string; new?: boolean; onUrl?: (url: string) => void; signal?: AbortSignal },
   ): Promise<ProviderLoginResult>
   /** Signs out `account` (default the active one), or all with `all`; says what happened. */
   logout?(provider: string, opts?: { account?: string; all?: boolean }): Promise<string>

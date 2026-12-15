@@ -7,6 +7,7 @@ import {
   CHATGPT_DIALECT,
   type ListedModel,
   listModels,
+  ProbeError,
   type ProviderConfig,
 } from "@amira/ai"
 import {
@@ -35,6 +36,8 @@ export interface ChatgptOptions {
   platform?: string
   /** Makes auth.json private on Windows after writes (default restrictToCurrentUser); tests stub it. */
   restrict?: (file: string) => Promise<string | undefined>
+  /** Accepts a local http:// auth server (tests only). */
+  allowLoopbackHttp?: boolean
 }
 
 const runtimes = new WeakMap<ProviderConfig, ChatgptAccounts>()
@@ -45,6 +48,7 @@ export function chatgptAccounts(home: string, opts: ChatgptOptions = {}): Chatgp
     file: authFile(home),
     ...(opts.issuer ? { issuer: opts.issuer } : {}),
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    ...(opts.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
     restrict:
       opts.restrict ??
       ((file) => restrictToCurrentUser(file, opts.platform ? { platform: opts.platform } : {})),
@@ -124,11 +128,30 @@ export async function refreshChatgptModels(
   const p = ai.providers().find((x) => x.id === CHATGPT_PROVIDER)
   const id = accounts?.active()?.id
   if (!accounts || !p || !id) return []
-  const token = await accounts.token()
-  const listed = await listModels(
-    { dialect: CHATGPT_DIALECT, baseUrl: p.baseUrl, apiKey: token },
-    { userAgent: USER_AGENT, ...(opts.fetch ? { fetch: opts.fetch } : {}) },
-  )
+  const list = async (force: boolean) =>
+    listModels(
+      {
+        dialect: CHATGPT_DIALECT,
+        baseUrl: p.baseUrl,
+        apiKey: await accounts.token({ account: id, ...(force ? { force: true } : {}) }),
+      },
+      { userAgent: USER_AGENT, ...(opts.fetch ? { fetch: opts.fetch } : {}) },
+    )
+  let listed: ListedModel[]
+  try {
+    try {
+      listed = await list(false)
+    } catch (err) {
+      // Like a request: a refused token is refreshed once and the list asked for again.
+      if (!(err instanceof ProbeError && err.status === 401)) throw err
+      listed = await list(true)
+    }
+  } catch (err) {
+    if (err instanceof ProbeError && err.kind === "auth") {
+      throw new Error(err.message.replace("the API key was rejected", "the ChatGPT sign-in was refused"))
+    }
+    throw err
+  }
   writeChatgptModels(home, id, listed)
   // Only if the account did not change meanwhile.
   if (accounts.active()?.id === id) {
@@ -182,36 +205,54 @@ function writeChatgptModels(home: string, account: string, models: ListedModel[]
   }
 }
 
+/** How long a refused request feature is left out before it is tried again. */
+export const CAPABILITY_TTL_MS = 7 * 24 * 60 * 60_000
+const CAPABILITY_VERSION = 1
+
 /**
  * Request features a provider refused, by provider, account and model (keys hashed), in a
- * cache file. `onDisable` gets a line for a debug log.
+ * cache file, each for CAPABILITY_TTL_MS. `onDisable` gets a line for a debug log.
  */
-export function fileCapabilityMemory(file: string, onDisable?: (line: string) => void): CapabilityMemory {
+export function fileCapabilityMemory(
+  file: string,
+  onDisable?: (line: string) => void,
+  now: () => number = Date.now,
+): CapabilityMemory {
   const key = (k: string) => createHash("sha256").update(k).digest("hex")
-  const read = (): Record<string, string[]> => {
+  type Entries = Record<string, Record<string, number>>
+  /** Entries still in force: capability -> when it was refused. Another version reads as empty. */
+  const read = (): Entries => {
     try {
       const raw = JSON.parse(readFileSync(file, "utf8"))
-      return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}
+      if (raw?.version !== CAPABILITY_VERSION || !raw.entries || typeof raw.entries !== "object") return {}
+      const out: Entries = {}
+      for (const [k, caps] of Object.entries(raw.entries as Record<string, unknown>)) {
+        if (!caps || typeof caps !== "object") continue
+        for (const [cap, at] of Object.entries(caps as Record<string, unknown>)) {
+          if (typeof at === "number" && now() - at < CAPABILITY_TTL_MS) out[k] = { ...out[k], [cap]: at }
+        }
+      }
+      return out
     } catch {
       return {}
     }
   }
   return {
-    disabled: (k) => {
-      const v = read()[key(k)]
-      return Array.isArray(v) ? v.filter((c) => typeof c === "string") : []
-    },
+    disabled: (k) => Object.keys(read()[key(k)] ?? {}),
     disable: (k, capability, reason) => {
       const [provider, , model] = k.split("\n")
       onDisable?.(`${provider}/${model}: left out "${capability}" after the provider refused it: ${reason}`)
-      const all = read()
-      const h = key(k)
-      all[h] = [...new Set([...(all[h] ?? []), capability])]
+      const entries = read()
+      entries[key(k)] = { ...entries[key(k)], [capability]: now() }
       try {
         mkdirSync(path.dirname(file), { recursive: true })
-        const tmp = `${file}.${process.pid}.tmp`
-        writeFileSync(tmp, `${JSON.stringify(all, null, 2)}\n`)
-        renameSync(tmp, file)
+        const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`
+        try {
+          writeFileSync(tmp, `${JSON.stringify({ version: CAPABILITY_VERSION, entries }, null, 2)}\n`)
+          renameSync(tmp, file)
+        } finally {
+          rmSync(tmp, { force: true })
+        }
       } catch {}
     },
   }
@@ -285,6 +326,7 @@ export function chatgptAdmin(opts: {
       const a = accounts()
       const r = await a.login({
         ...(o.account ? { account: o.account } : {}),
+        ...(o.new ? { new: true } : {}),
         openUrl: opts.chatgpt?.openUrl ?? ((url) => openBrowser(url)),
         ...(o.onUrl ? { onUrl: o.onUrl } : {}),
         ...(o.signal ? { signal: o.signal } : {}),

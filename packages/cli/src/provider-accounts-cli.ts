@@ -35,9 +35,15 @@ export async function runProviderAccountCommand(
     throw new Error("this Amira cannot sign in to ChatGPT")
   }
   if (sub === "login") {
-    if (rest.length) throw new UsageError(`unexpected "${rest.join(" ")}"\n\n${USAGE}`)
+    const fresh = rest.includes("--new")
+    const named = rest.filter((a) => a !== "--new")
+    if (named.some((a) => a.startsWith("--")) || named.length > 1 || (fresh && named.length)) {
+      throw new UsageError(`unexpected "${rest.join(" ")}"\n\n${USAGE}`)
+    }
     io.stderr("Continue with ChatGPT: opening your browser to sign in…\n")
     const r = await admin.login(CHATGPT_PROVIDER, {
+      ...(named[0] ? { account: named[0] } : {}),
+      ...(fresh ? { new: true } : {}),
       onUrl: (url) => io.stderr(`If no browser opened, visit:\n  ${url}\n`),
       ...(signal ? { signal } : {}),
     })

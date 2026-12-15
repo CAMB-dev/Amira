@@ -18,12 +18,13 @@ import {
   testConnection,
   vendorPreset,
 } from "@amira/ai"
-import type {
-  ModelSettings,
-  ProviderAdmin,
-  ProviderDraft,
-  ProviderModelInfo,
-  ProviderSettings,
+import {
+  CHATGPT_PROVIDER,
+  type ModelSettings,
+  type ProviderAdmin,
+  type ProviderDraft,
+  type ProviderModelInfo,
+  type ProviderSettings,
 } from "@amira/api"
 import { amiraHome } from "@amira/core"
 import {
@@ -400,6 +401,10 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
       const onSaved = opts.captureOnSaved ? opts.captureOnSaved() : opts.onSaved
       const apiKey = d.apiKey?.trim()
       notSignIn(d.id)
+      // Reserved for the ChatGPT plan; a settings provider of that name made before stays editable.
+      if (d.id === CHATGPT_PROVIDER && !userEntry(d.id)) {
+        throw new Error(`the id "${CHATGPT_PROVIDER}" is reserved for the ChatGPT plan; choose another id`)
+      }
       check(d)
       const { catalogId } = catalogFor(d, d.models)
       const { after } = updateProviderInSettings(settingsFile, d.id, (cur) =>
@@ -467,7 +472,8 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
         throw new Error(`provider "${id}" is not in ${settingsFile}`)
       }
       const lines = before ? [`Removed provider "${id}" from ${settingsFile}.`] : []
-      if (removeKey && setAuthKey(keysFile, id, undefined)) {
+      // Only a stored API key goes; a sign-in under the same name is never touched.
+      if (removeKey && storedKeys()[id] !== undefined && setAuthKey(keysFile, id, undefined)) {
         lines.push(`Deleted its key from ${keysFile}.`)
         ai.setStoredKey?.(id, undefined)
         // A rewrite makes a new file, which gets the folder's ACL again.

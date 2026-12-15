@@ -23,6 +23,8 @@ let home: string
 let fake: FakeAuth
 let browser: ReturnType<typeof fakeBrowser>
 let modelCalls: string[]
+/** Statuses the model list answers with, in turn (then 200). */
+let modelStatuses: number[]
 
 beforeEach(async () => {
   home = mkdtempSync(path.join(os.tmpdir(), "amira-chatgpt-cli-"))
@@ -30,6 +32,7 @@ beforeEach(async () => {
   fake = await fakeAuthServer()
   browser = fakeBrowser()
   modelCalls = []
+  modelStatuses = []
 })
 afterEach(() => {
   fake.close()
@@ -43,6 +46,8 @@ const routed = Object.assign(
     if (url.hostname === "127.0.0.1") return fetch(input, init)
     if (url.href === "https://api.openai.com/v1/models") {
       modelCalls.push((init?.headers as Record<string, string>)?.authorization ?? "")
+      const status = modelStatuses.shift()
+      if (status) return Response.json({ detail: "no" }, { status })
       return Response.json({
         models: [
           { slug: "gpt-plan-1", display_name: "GPT Plan 1", visibility: "list" },
@@ -60,6 +65,7 @@ const chatgpt = (): ChatgptOptions => ({
   fetch: routed,
   openUrl: browser.open,
   restrict: async () => undefined,
+  allowLoopbackHttp: true,
 })
 
 function setup() {
@@ -108,9 +114,9 @@ test("login: Continue with ChatGPT, the plan notice once, the provider and its l
   expect(ai.knownModels()).toEqual(["chatgpt/gpt-plan-1"])
   expect(modelCalls[0]).toStartWith("Bearer ")
   expect(chatgptAccountsOf(ai)).toBeDefined()
-  expect(readChatgptModels(home, "user-1").map((m) => m.name)).toEqual(["GPT Plan 1"])
+  expect(readChatgptModels(home, "oaiapp_1").map((m) => m.name)).toEqual(["GPT Plan 1"])
   // The cache names no account.
-  expect(readFileSync(path.join(home, "cache", "chatgpt-models.json"), "utf8")).not.toContain("user-1")
+  expect(readFileSync(path.join(home, "cache", "chatgpt-models.json"), "utf8")).not.toContain("oaiapp_1")
 
   const again = io()
   await runProviderAccountCommand("login", ["chatgpt"], admin, again.io)
@@ -126,20 +132,20 @@ test("accounts: list, switch with --use, and sign out", async () => {
   await runProviderAccountCommand("login", ["chatgpt"], admin, io().io)
   const list = io()
   await runProviderAccountCommand("accounts", ["chatgpt"], admin, list.io)
-  expect(list.out.stdout).toContain("  a@example.com (user-1)\n")
-  expect(list.out.stdout).toContain("* b@example.com (user-2) · active")
+  expect(list.out.stdout).toContain("  a@example.com (oaiapp_1)\n")
+  expect(list.out.stdout).toContain("* b@example.com (oaiapp_2) · active")
 
   const use = io()
   await runProviderAccountCommand("accounts", ["chatgpt", "--use", "a@example.com"], admin, use.io)
   expect(use.out.stdout).toContain("Using ChatGPT account a@example.com")
-  expect(use.out.stdout).toContain("* a@example.com (user-1) · active")
+  expect(use.out.stdout).toContain("* a@example.com (oaiapp_1) · active")
 
   const out = io()
   await runProviderAccountCommand("logout", ["chatgpt", "b@example.com"], admin, out.io)
   expect(out.out.stdout).toContain("Signed out of ChatGPT account b@example.com")
   const after = io()
   await runProviderAccountCommand("accounts", ["chatgpt"], admin, after.io)
-  expect(after.out.stdout).toContain("b@example.com (user-2) · signed out")
+  expect(after.out.stdout).toContain("b@example.com (oaiapp_2) · signed out")
 
   const all = io()
   await runProviderAccountCommand("logout", ["chatgpt", "--all"], admin, all.io)
@@ -147,7 +153,8 @@ test("accounts: list, switch with --use, and sign out", async () => {
   const auth = readChatgptAuth(path.join(home, "auth.json"))!
   expect(auth.active).toBeUndefined()
   expect(Object.values(auth.accounts).every((a) => !a.accessToken && !a.refreshToken)).toBe(true)
-  expect(auth.clients).toEqual({ "user-1": "oaiapp_1", "user-2": "oaiapp_2" })
+  // The registrations stay, to sign in again with.
+  expect(Object.keys(auth.accounts)).toEqual(["oaiapp_1", "oaiapp_2"])
 })
 
 test("only chatgpt signs in, and wrong arguments are usage errors", async () => {
@@ -155,7 +162,10 @@ test("only chatgpt signs in, and wrong arguments are usage errors", async () => 
   await expect(runProviderAccountCommand("login", ["openai"], admin, io().io)).rejects.toThrow(
     "does not sign in",
   )
-  await expect(runProviderAccountCommand("login", ["chatgpt", "x"], admin, io().io)).rejects.toThrow(
+  await expect(runProviderAccountCommand("login", ["chatgpt", "x", "y"], admin, io().io)).rejects.toThrow(
+    "unexpected",
+  )
+  await expect(runProviderAccountCommand("login", ["chatgpt", "x", "--new"], admin, io().io)).rejects.toThrow(
     "unexpected",
   )
   await expect(
@@ -234,4 +244,78 @@ test("refused request features are remembered under hashed keys and logged", () 
   expect(fileCapabilityMemory(file).disabled("chatgpt\nuser-2\ngpt-x")).toEqual([])
   expect(readFileSync(file, "utf8")).not.toContain("user-1")
   expect(lines[0]).toBe('chatgpt/gpt-x: left out "reasoning" after the provider refused it: not supported')
+})
+
+test("refused features expire after a week, and a cache of another format is ignored", () => {
+  const file = path.join(home, "cache", "provider-capabilities.json")
+  let now = 1_000_000
+  const memory = fileCapabilityMemory(file, undefined, () => now)
+  memory.disable("chatgpt\nacct\ngpt-x", "namespace", "no")
+  expect(memory.disabled("chatgpt\nacct\ngpt-x")).toEqual(["namespace"])
+  expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(1)
+  now += 7 * 24 * 60 * 60_000
+  expect(memory.disabled("chatgpt\nacct\ngpt-x")).toEqual([])
+  writeFileSync(file, JSON.stringify({ x: ["reasoning"] }))
+  expect(memory.disabled("x")).toEqual([])
+})
+
+test("login <account> signs in that account again; --new adds another", async () => {
+  const { admin } = setup()
+  await runProviderAccountCommand("login", ["chatgpt"], admin, io().io)
+  browser.opened.length = 0
+  await runProviderAccountCommand("login", ["chatgpt", "a@example.com"], admin, io().io)
+  const again = new URL(browser.opened[0]!).searchParams
+  expect(again.get("client_id")).toBe("oaiapp_1")
+  expect(again.get("login_hint")).toBe("a@example.com")
+  fake.set.issuedClientId = "oaiapp_7"
+  await runProviderAccountCommand("login", ["chatgpt", "--new"], admin, io().io)
+  expect(new URL(browser.opened[1]!).searchParams.get("client_id")).toBe("dynamic_agent_client")
+  expect(admin.accounts!("chatgpt").map((a) => a.id)).toEqual(["oaiapp_1", "oaiapp_7"])
+})
+
+test("chatgpt is reserved: no new settings provider takes it, and removing one never deletes the sign-in", async () => {
+  const { admin } = setup()
+  await expect(
+    admin.save({
+      id: "chatgpt",
+      dialect: "openai-chat",
+      baseUrl: "http://x/v1",
+      keySource: "none",
+      models: ["m"],
+    }),
+  ).rejects.toThrow("reserved")
+  await admin.login!("chatgpt")
+  // A settings provider of that name, made before the reservation (or by hand).
+  writeFileSync(
+    path.join(home, "settings.json"),
+    JSON.stringify({ providers: { chatgpt: { dialect: "openai-chat", baseUrl: "http://x/v1" } } }),
+  )
+  const ai = createAi({
+    providers: [{ id: "chatgpt", dialect: "openai-chat", baseUrl: "http://x/v1" }],
+    env: {},
+  })
+  const other = createProviderAdmin({
+    ai,
+    home,
+    env: {},
+    chatgpt: chatgpt(),
+    restrict: async () => undefined,
+  })
+  await other.remove("chatgpt", { removeKey: true })
+  expect(readChatgptAuth(path.join(home, "auth.json"))!.active).toBe("oaiapp_1")
+})
+
+test("the model list refreshes a refused token once, and says sign-in rather than API key", async () => {
+  const { admin } = setup()
+  modelStatuses = [401]
+  const ok = io()
+  await runProviderAccountCommand("login", ["chatgpt"], admin, ok.io)
+  expect(ok.out.stdout).toContain("Models: gpt-plan-1")
+  expect(fake.refreshes).toBe(1)
+  expect(modelCalls[0]).not.toBe(modelCalls[1])
+  modelStatuses = [401, 401]
+  const refused = io()
+  await runProviderAccountCommand("login", ["chatgpt", "a@example.com"], admin, refused.io)
+  expect(refused.out.stdout).toContain("Could not list models: the ChatGPT sign-in was refused")
+  expect(refused.out.stdout).not.toContain("API key")
 })
