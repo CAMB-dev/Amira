@@ -91,6 +91,10 @@ export function overflowLimit(e: ModelError): number | undefined {
 /** Where a ChatGPT plan's usage is managed (CHATGPT_USAGE_URL; spelled out: dialects import this file). */
 const CHATGPT_USAGE = "https://chatgpt.com/settings/usage"
 const CHATGPT_SIGN_IN = "Sign in again with /provider chatgpt (or amira provider login chatgpt)"
+const signInAgain = (account: string | undefined) =>
+  account
+    ? `Sign in again as ${account} with /provider chatgpt (or amira provider login chatgpt ${account})`
+    : CHATGPT_SIGN_IN
 
 /** ChatGPT plan errors by code, as the user reads them; undefined for other errors. */
 function chatgptError(e: ModelError, http: string, retried: string): ModelErrorInfo | undefined {
@@ -123,8 +127,8 @@ function chatgptError(e: ModelError, http: string, retried: string): ModelErrorI
     case "chatgpt_signed_out":
       return {
         kind: "auth",
-        summary: `The ChatGPT sign-in no longer works${http}`,
-        hint: CHATGPT_SIGN_IN,
+        summary: `The ChatGPT sign-in${e.account ? ` of ${e.account}` : ""} no longer works${http}`,
+        hint: signInAgain(e.account),
         detail,
       }
     case "subscription_sharing_unsupported_capability":

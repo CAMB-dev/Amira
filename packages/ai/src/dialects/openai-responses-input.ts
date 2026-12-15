@@ -93,12 +93,19 @@ export interface ResponsesInputOptions {
   dialect?: string
   /** Function calls replay under this tool namespace. */
   namespace?: string
+  /**
+   * Encrypted reasoning replays only when it was made for this account (signed-in providers;
+   * another account's reasoning cannot be read by the server).
+   */
+  account?: string
 }
 
 /** What a reasoning item's signature holds, so it can be replayed without server state. */
 export interface ReasoningSignature {
   id?: string
   encrypted_content: string
+  /** The signed-in account the reasoning was made for. */
+  account?: string
 }
 
 export function encodeReasoning(sig: ReasoningSignature): string {
@@ -151,7 +158,7 @@ export function toResponsesInput(messages: Message[], opts: ResponsesInputOption
       return
     }
     if (m.role !== "assistant") return
-    const calls = assistantItems(m, out, opts.dialect ?? RESPONSES_DIALECT, opts.namespace)
+    const calls = assistantItems(m, out, opts.dialect ?? RESPONSES_DIALECT, opts.namespace, opts.account)
     const images: InputPart[] = []
     for (const call of calls) {
       const result = results.take(call.call_id, i)
@@ -184,6 +191,7 @@ function assistantItems(
   out: ResponsesItem[],
   dialect: string,
   namespace: string | undefined,
+  account: string | undefined,
 ): FunctionCallItem[] {
   const items: ResponsesItem[] = []
   let plain: { role: "assistant"; content: string } | undefined
@@ -211,7 +219,7 @@ function assistantItems(
         items.push(plain)
       }
     } else if (b.type === "thinking") {
-      const item = reasoningItem(b, dialect)
+      const item = reasoningItem(b, dialect, account)
       if (item) items.push(item)
     } else if (b.type === "serverTool") {
       const item = serverToolItem(b, dialect)
@@ -257,9 +265,14 @@ function serverToolItem(b: ServerToolBlock, dialect: string): ResponsesItem | un
 }
 
 /** Only signed reasoning can be replayed, under the id it was given. */
-function reasoningItem(b: ThinkingBlock, dialect: string): ResponsesItem | undefined {
+function reasoningItem(
+  b: ThinkingBlock,
+  dialect: string,
+  account: string | undefined,
+): ResponsesItem | undefined {
   if (b.signature?.dialect !== dialect) return undefined
-  const { id, encrypted_content } = decodeReasoning(b.signature.value)
+  const { id, encrypted_content, account: made } = decodeReasoning(b.signature.value)
+  if (account !== undefined && made !== account) return undefined
   return {
     type: "reasoning",
     ...(id ? { id } : {}),

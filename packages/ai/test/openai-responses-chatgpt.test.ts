@@ -35,18 +35,21 @@ function ctxWith(responses: (() => Response)[], auth?: ProviderAuth, extra: Part
 }
 
 function fakeAuth(tokens: string[]) {
-  const state = { forced: 0, rejected: 0, calls: 0 }
+  const state = { forced: 0, rejected: 0, calls: 0, accounts: [] as (string | undefined)[], active: "acct" }
   const auth: ProviderAuth = {
     ready: () => true,
     token: async (o) => {
       state.calls++
+      state.accounts.push(o?.account)
       if (o?.force) state.forced++
       return tokens[Math.min(state.forced, tokens.length - 1)]!
     },
-    rejected: () => {
+    rejected: (account) => {
       state.rejected++
+      state.accounts.push(`rejected ${account}`)
     },
-    account: () => "acct",
+    account: () => state.active,
+    label: (account) => (account === "acct" ? "a@example.com" : undefined),
   }
   return { auth, state }
 }
@@ -261,7 +264,7 @@ test("a second 401 marks the sign-in rejected and says how to sign in again", as
   if (last.type !== "error") return
   expect(last.retryable).toBe(false)
   const info = describeModelError(last.error)
-  expect(info.summary).toContain("ChatGPT sign-in no longer works")
+  expect(info.summary).toContain("no longer works")
   expect(info.hint).toContain("/provider chatgpt")
   expect(info.hint).toContain("amira provider login chatgpt")
 })
@@ -335,7 +338,7 @@ test("an unsupported reasoning capability is left out, sent again and remembered
       json(400, {
         error: {
           code: "subscription_sharing_unsupported_capability",
-          param: "reasoning.effort",
+          param: "reasoning",
           message: "not supported",
         },
       }),
@@ -491,4 +494,142 @@ test("a model list without models[] is a format error", async () => {
       { fetch: (async () => json(200, { data: [] })()) as unknown as typeof fetch },
     ),
   ).rejects.toThrow("models")
+})
+
+const textDelta = { type: "response.output_text.delta", item_id: "m1", output_index: 0, delta: "Hi" }
+
+test("a 401 after output is reported as it is: no refresh, the sign-in is kept", async () => {
+  const { auth, state } = fakeAuth(["tok", "new"])
+  const { ctx, seen } = ctxWith(
+    [() => sse(namedSSE([textDelta, { type: "error", error: { message: "expired", status: 401 } }]))],
+    auth,
+  )
+  const evs = await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT), ctx))
+  expect(seen.length).toBe(1)
+  expect(state.forced).toBe(0)
+  expect(state.rejected).toBe(0)
+  const last = evs.at(-1)!
+  expect(last.type === "error" && last.error.code).not.toBe("chatgpt_signed_out")
+})
+
+test("only the forced-refresh retry's own 401 signs out, naming the account that sent it", async () => {
+  const { auth, state } = fakeAuth(["old", "new"])
+  const { ctx } = ctxWith(
+    [
+      () => {
+        // The active account changes while the request runs: the request keeps its own.
+        state.active = "other"
+        return json(401, { detail: "Unauthorized" })()
+      },
+    ],
+    auth,
+  )
+  const last = (await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT), ctx))).at(-1)!
+  expect(state.accounts).toEqual(["acct", "acct", "rejected acct"])
+  expect(last.type === "error" && last.error.account).toBe("a@example.com")
+  if (last.type !== "error") return
+  const info = describeModelError(last.error)
+  expect(info.summary).toContain("sign-in of a@example.com no longer works")
+  expect(info.hint).toContain("amira provider login chatgpt a@example.com")
+})
+
+test("a retried request emits start once", async () => {
+  const { ctx } = ctxWith(
+    [
+      () => sse(namedSSE([{ type: "error", error: { message: "no", status: 401 } }])),
+      () => sse(namedSSE([completed])),
+    ],
+    fakeAuth(["a", "b"]).auth,
+  )
+  const evs = await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT), ctx))
+  expect(evs.filter((e) => e.type === "start").length).toBe(1)
+  expect(evs.at(-1)?.type).toBe("done")
+})
+
+function memo() {
+  const disabled: string[] = []
+  return {
+    disabled,
+    capabilities: { disabled: () => disabled, disable: (c: string) => void disabled.push(c) },
+  }
+}
+
+test("a refusal is remembered only after the request without it was admitted", async () => {
+  const m = memo()
+  const refuse = json(400, {
+    error: { code: "subscription_sharing_unsupported_capability", param: "reasoning", message: "no" },
+  })
+  const { ctx, seen } = ctxWith([refuse, json(500, { error: { message: "down" } })], fakeAuth(["t"]).auth, {
+    capabilities: m.capabilities,
+  })
+  await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT, { reasoning: { effort: "high" } }), ctx))
+  expect(seen.length).toBe(2)
+  expect(m.disabled).toEqual([])
+})
+
+test.each([
+  [
+    "the unsupported code without a param",
+    { code: "subscription_sharing_unsupported_capability", message: "reasoning is not supported" },
+  ],
+  ["a message that only mentions it", { code: "invalid_request", message: "reasoning namespace bad" }],
+])("no downgrade for %s", async (_name, error) => {
+  const m = memo()
+  const { ctx, seen } = ctxWith([json(400, { error })], fakeAuth(["t"]).auth, {
+    capabilities: m.capabilities,
+  })
+  const last = (
+    await events(
+      openaiResponsesChatgpt.stream(
+        req(CHATGPT_DIALECT, { reasoning: { effort: "high" }, tools: [tool] }),
+        ctx,
+      ),
+    )
+  ).at(-1)!
+  expect(seen.length).toBe(1)
+  expect(last.type).toBe("error")
+  expect(m.disabled).toEqual([])
+})
+
+test("a refused reasoning effort is left out of this request only", async () => {
+  const m = memo()
+  const { ctx, seen } = ctxWith(
+    [
+      json(400, { error: { code: "invalid_value", param: "reasoning.effort", message: "bad effort" } }),
+      () => sse(namedSSE([completed])),
+    ],
+    fakeAuth(["t"]).auth,
+    { capabilities: m.capabilities },
+  )
+  const evs = await events(
+    openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT, { reasoning: { effort: "xhigh" as any } }), ctx),
+  )
+  expect(evs.at(-1)?.type).toBe("done")
+  expect(seen[1]!.body.reasoning).toBeUndefined()
+  expect(m.disabled).toEqual([])
+})
+
+test("reasoning is signed for its account and not replayed for another", async () => {
+  const stream = namedSSE([
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { type: "reasoning", id: "rs_1", summary: [] },
+    },
+    {
+      type: "response.output_item.done",
+      output_index: 0,
+      item: { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "ENC" },
+    },
+    textDelta,
+    completed,
+  ])
+  const { ctx } = ctxWith([() => sse(stream)], fakeAuth(["t"]).auth)
+  const last = (await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT), ctx))).at(-1)!
+  if (last.type !== "done") throw new Error("expected done")
+  const messages: Message[] = [{ role: "user", content: [{ type: "text", text: "hi" }] }, last.message]
+  const items = (account: string) =>
+    (chatgptBody(req(CHATGPT_DIALECT, { messages }), new Set(), account).input as any[]).map((i) => i.type)
+  expect(items("acct")).toContain("reasoning")
+  expect(items("other")).not.toContain("reasoning")
 })

@@ -246,6 +246,8 @@ export interface ModelError {
   host?: string
   /** Retries made before giving up, set by the ai client when there were any. */
   retries?: number
+  /** The signed-in account a sign-in error concerns, as the user knows it (e.g. an email). */
+  account?: string
 }
 
 export type StreamEvent =

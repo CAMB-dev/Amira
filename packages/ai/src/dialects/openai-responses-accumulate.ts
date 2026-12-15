@@ -53,21 +53,28 @@ export class ResponsesAccumulator {
   readonly compactions: CompactionItem[] = []
   readonly #onProgress: (() => void) | undefined
   readonly #dialect: string
+  readonly #account: string | undefined
   readonly #errorOf: (raw: unknown) => { error: ModelError; retryable: boolean }
   #terminal: StreamEvent | undefined
 
   /**
    * `onProgress` is called for the server's compaction progress events. `dialect` signs the
    * reasoning and output items (default openai-responses); `errorOf` maps failed responses.
+   * `account` is recorded in reasoning signatures, which replay only for that account.
    */
   constructor(
     model: ModelRef,
     onProgress?: () => void,
-    opts: { dialect?: string; errorOf?: (raw: unknown) => { error: ModelError; retryable: boolean } } = {},
+    opts: {
+      dialect?: string
+      account?: string
+      errorOf?: (raw: unknown) => { error: ModelError; retryable: boolean }
+    } = {},
   ) {
     this.message = { role: "assistant", content: [], model }
     this.#onProgress = onProgress
     this.#dialect = opts.dialect ?? RESPONSES_DIALECT
+    this.#account = opts.account
     this.#errorOf = opts.errorOf ?? responsesError
   }
 
@@ -209,6 +216,7 @@ export class ResponsesAccumulator {
           value: encodeReasoning({
             ...(typeof item.id === "string" ? { id: item.id } : {}),
             encrypted_content: item.encrypted_content,
+            ...(this.#account ? { account: this.#account } : {}),
           }),
         }
         if (!r.block.text) r.block.redacted = true

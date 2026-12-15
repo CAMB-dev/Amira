@@ -7,15 +7,20 @@ export interface ProviderAuth {
   /** Whether an account is signed in now; a request without one fails at once. */
   ready(): boolean
   /**
-   * A current access token. Refreshes it first when it is about to expire, or always with
-   * `force` (after the server rejected it). Rejects with a ProviderAuthError whose message
-   * is fit to show and never holds a token.
+   * A current access token of `account` (default: the one in use now). Refreshes it first
+   * when it is about to expire, or always with `force` (after the server rejected it).
+   * Rejects with a ProviderAuthError whose message is fit to show and never holds a token.
    */
-  token(opts?: { force?: boolean; signal?: AbortSignal }): Promise<string>
-  /** The server rejected a freshly refreshed token: the sign-in no longer works. */
-  rejected?(): void | Promise<void>
-  /** A stable, non-secret key of the account in use, for what is remembered per account. */
+  token(opts?: { force?: boolean; signal?: AbortSignal; account?: string }): Promise<string>
+  /** The server rejected a freshly refreshed token of `account`: that sign-in no longer works. */
+  rejected?(account?: string): void | Promise<void>
+  /**
+   * A stable, non-secret key of the account in use, for what is remembered per account; a
+   * request asks once and keeps using that account.
+   */
   account?(): string | undefined
+  /** How the user knows an account (an email, say), for messages; never a secret. */
+  label?(account?: string): string | undefined
 }
 
 /** A credential that could not be had; `code` says why, `retryable` whether a retry may help. */
@@ -24,6 +29,8 @@ export class ProviderAuthError extends Error {
     message: string,
     readonly code: string,
     readonly retryable = false,
+    /** The account it concerns, as the user knows it. */
+    readonly account?: string,
   ) {
     super(message)
     this.name = "ProviderAuthError"

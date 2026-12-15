@@ -56,6 +56,7 @@ export const CHATGPT_SIGNED_OUT = "chatgpt_signed_out"
 export function chatgptBody(
   req: ModelRequest,
   disabled: ReadonlySet<string> = new Set(),
+  account?: string,
 ): Record<string, unknown> {
   const namespaced = !disabled.has("namespace")
   const tools =
@@ -72,6 +73,7 @@ export function chatgptBody(
     images: req.model.caps.images,
     dialect: CHATGPT_DIALECT,
     ...(namespaced && tools.length ? { namespace: CHATGPT_TOOL_NAMESPACE } : {}),
+    ...(account ? { account } : {}),
   })
   // Without namespaces, the other documented way: tools offered from the start of the input.
   if (tools.length && !namespaced) input.unshift({ type: "additional_tools", role: "developer", tools })
@@ -108,21 +110,43 @@ export function chatgptError(raw: unknown): { error: ModelError; retryable: bool
   }
 }
 
-/** Which feature a refusal names, when it is one that can be left out. */
+/** A feature a refusal names; `remember` when later requests should leave it out too. */
+export interface Refusal {
+  capability: ChatgptCapability
+  remember: boolean
+}
+
+/**
+ * Which feature a 400 refuses, when it is one that can be left out. Only the plan's
+ * unsupported-capability code or an error `param` naming the feature count (never the
+ * message text). A refused reasoning effort value is left out of this request only: another
+ * effort may well be accepted.
+ */
 export function refusedCapability(
   e: ModelError,
   disabled: ReadonlySet<string>,
-): ChatgptCapability | undefined {
+  sent: { reasoning: boolean; namespace: boolean } = { reasoning: true, namespace: true },
+): Refusal | undefined {
   if (e.status !== 400) return undefined
   const param = (e.param ?? "").toLowerCase()
-  const said = e.message.toLowerCase()
+  if (!param) return undefined
   const unsupported = e.code === "subscription_sharing_unsupported_capability"
-  const candidates: ChatgptCapability[] = []
-  if (param.startsWith("reasoning") || (unsupported && said.includes("reasoning")))
-    candidates.push("reasoning")
-  if (param.includes("namespace") || said.includes("namespace") || (unsupported && param.startsWith("tools")))
-    candidates.push("namespace")
-  return candidates.find((c) => !disabled.has(c))
+  const found: Refusal[] = []
+  if (sent.reasoning && (param === "reasoning" || param.startsWith("reasoning."))) {
+    found.push({ capability: "reasoning", remember: param !== "reasoning.effort" })
+  }
+  // The namespace is the only tool sent (tools[0]); its type or the namespace itself is named.
+  if (
+    sent.namespace &&
+    (param.includes("namespace") ||
+      param === "tools" ||
+      param === "tools[0]" ||
+      param === "tools[0].type" ||
+      (unsupported && param.startsWith("tools")))
+  ) {
+    found.push({ capability: "namespace", remember: true })
+  }
+  return found.find((r) => !disabled.has(r.capability))
 }
 
 const OUTPUT = new Set<StreamEvent["type"]>([
@@ -139,16 +163,27 @@ export const openaiResponsesChatgpt: Dialect = {
   async *stream(req: ModelRequest, ctx: DialectContext): AsyncGenerator<StreamEvent> {
     const disabled = new Set<string>(ctx.capabilities?.disabled() ?? [])
     const ref = { provider: req.model.provider, model: req.model.id }
+    // The account is fixed for the whole request: a switch meanwhile does not change it.
+    const account = ctx.auth?.account?.()
+    // Refusals to remember once a request without them has been admitted.
+    const pending: { capability: string; reason: string }[] = []
+    const admitted = () => {
+      for (const p of pending.splice(0)) ctx.capabilities?.disable(p.capability, p.reason)
+    }
     let force = false
+    let started = false
     // At most one forced refresh and one retry per feature left out, all before any output.
     for (let round = 0; round < 4; round++) {
       const acc = new ResponsesAccumulator(ref, undefined, {
         dialect: CHATGPT_DIALECT,
+        ...(account ? { account } : {}),
         errorOf: chatgptError,
       })
       let token: string | undefined
       try {
-        token = ctx.auth ? await ctx.auth.token({ force, signal: ctx.signal }) : ctx.endpoint.apiKey
+        token = ctx.auth
+          ? await ctx.auth.token({ force, signal: ctx.signal, ...(account ? { account } : {}) })
+          : ctx.endpoint.apiKey
       } catch (err) {
         if (ctx.signal.aborted) {
           yield acc.fail({ message: "aborted", code: "aborted" }, false)
@@ -161,8 +196,9 @@ export const openaiResponsesChatgpt: Dialect = {
         yield acc.fail({ message: "not signed in to ChatGPT", code: CHATGPT_SIGNED_OUT, status: 401 }, false)
         return
       }
-      const body = chatgptBody(req, disabled)
+      const body = chatgptBody(req, disabled, account)
       const reasoning = body.reasoning as { summary?: string } | undefined
+      const sent = { reasoning: Boolean(body.reasoning), namespace: Boolean(body.tools) }
       let output = false
       let again: "auth" | "capability" | undefined
       for await (const ev of postStream({
@@ -177,7 +213,15 @@ export const openaiResponsesChatgpt: Dialect = {
         errorOf: (raw) => chatgptError(raw),
       })) {
         if (ev.type !== "error") {
-          if (OUTPUT.has(ev.type)) output = true
+          // One start per request, however many times it is sent.
+          if (ev.type === "start") {
+            if (started) continue
+            started = true
+          }
+          if (OUTPUT.has(ev.type) || ev.type === "done") {
+            output = output || OUTPUT.has(ev.type)
+            admitted()
+          }
           yield ev
           continue
         }
@@ -186,21 +230,27 @@ export const openaiResponsesChatgpt: Dialect = {
           again = "auth"
           break
         }
-        const refused = output ? undefined : refusedCapability(failure.error, disabled)
+        const refused = output ? undefined : refusedCapability(failure.error, disabled, sent)
         if (refused) {
-          disabled.add(refused)
-          ctx.capabilities?.disable(refused, failure.error.message.slice(0, 300))
+          disabled.add(refused.capability)
+          if (refused.remember) {
+            pending.push({ capability: refused.capability, reason: failure.error.message.slice(0, 300) })
+          }
           again = "capability"
           break
         }
-        if (failure.error.status === 401 && ctx.auth) {
-          await Promise.resolve(ctx.auth.rejected?.()).catch(() => {})
+        // Only a token refreshed for this very request and refused before any output means the
+        // sign-in is gone; a 401 later in a stream is reported and the tokens kept.
+        if (!output && force && failure.error.status === 401 && ctx.auth) {
+          await Promise.resolve(ctx.auth.rejected?.(account)).catch(() => {})
+          const label = ctx.auth.label?.(account)
           yield {
             ...failure,
             error: {
               ...failure.error,
               code: CHATGPT_SIGNED_OUT,
               message: `${failure.error.message} (the ChatGPT sign-in no longer works)`,
+              ...(label ? { account: label } : {}),
             },
             retryable: false,
           }
@@ -226,7 +276,12 @@ function settle(ev: ErrorEvent): ErrorEvent {
 function authFailure(acc: ResponsesAccumulator, err: unknown): ErrorEvent {
   if (err instanceof ProviderAuthError) {
     return acc.fail(
-      { message: err.message, code: err.code, ...(err.retryable ? {} : { status: 401 }) },
+      {
+        message: err.message,
+        code: err.code,
+        ...(err.retryable ? {} : { status: 401 }),
+        ...(err.account ? { account: err.account } : {}),
+      },
       err.retryable,
     )
   }
