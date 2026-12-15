@@ -86,7 +86,7 @@ export async function createWorktree(
     cwd: string
     home: string
     name: string
-    /** Whose worktree it is, kept next to it for /agents should it be left behind. */
+    /** Whose worktree it is, kept next to it for /tasks should it be left behind. */
     about?: { title: string; role: string }
   },
 ): Promise<Worktree | { error: string }> {

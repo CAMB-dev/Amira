@@ -185,13 +185,14 @@ export class ExtensionViewer implements Component {
     this.#opts.requestRender?.()
   }
 
-  #close(): void {
+  #close(back = false): void {
     if (this.#disposed) return
     try {
       this.#opts.onClose?.()
     } finally {
       this.dispose()
     }
+    if (back) this.#opts.onBack?.()
   }
 
   /** Whether this view uses declarative widgets. */
@@ -350,7 +351,7 @@ export class ExtensionViewer implements Component {
         this.#uiDirty = true
         this.#opts.requestRender?.()
       } else if (this.#pages.length > 1) this.#popPage()
-      else this.#close()
+      else this.#close(true)
       return true
     }
     if (this.#keys.is(e, "view.close") && !typing) {
@@ -781,7 +782,8 @@ export class ExtensionViewer implements Component {
   #backHint(): string {
     const back = this.#navigationLabel("view.back")
     const close = this.#navigationLabel("view.close")
-    return back ? `${back} ${this.#pages.length > 1 ? "back" : "close"}` : close ? `${close} close` : ""
+    const root = this.#opts.backLabel ?? "close"
+    return back ? `${back} ${this.#pages.length > 1 ? "back" : root}` : close ? `${close} close` : ""
   }
 
   #scrollHint(): string {

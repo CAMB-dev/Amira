@@ -10,7 +10,7 @@ import {
   USER_STOP_REASON,
   type UserMessage,
 } from "@amira/api"
-import { agentsCommand, formatTokens } from "./agents-command.ts"
+import { agentTasks, formatTokens } from "./agent-tasks.ts"
 import { keptWorktrees, sweepNotices } from "./kept-worktrees.ts"
 import { agentPresenter, agentResultPresenter } from "./presenter.ts"
 import { roles } from "./roles-cache.ts"
@@ -20,7 +20,7 @@ import { AGENT_RESULT_TOOL, AGENT_TOOL, agentTool, type BackgroundBatch, resultT
 import { gitWorkspaceProvider } from "./workspace.ts"
 import type { RunGit } from "./worktree.ts"
 
-export * from "./agents-command.ts"
+export * from "./agent-tasks.ts"
 export * from "./roles.ts"
 export type { AgentTask } from "./start-child.ts"
 export * from "./worktree.ts"
@@ -128,7 +128,7 @@ export function createAgentExtension(opts: AgentExtensionOptions = {}) {
     const batches = new Map<string, BackgroundBatch>()
     /** Ids of background sub-agents whose report was sent to their commander as a message. */
     const delivered = new Set<string>()
-    /** Worktrees sub-agents of this process work in now: the sweep and /agents leave them alone. */
+    /** Worktrees sub-agents of this process work in now: the sweep and /tasks leave them alone. */
     const inUse = new Set<string>()
     const getRoles = roles({ api, dirs, reported })
     const notifySweep = sweepNotices(api)
@@ -250,7 +250,8 @@ export function createAgentExtension(opts: AgentExtensionOptions = {}) {
     api.registerTool(result)
     api.registerToolRenderer(AGENT_TOOL, agentPresenter)
     api.registerToolRenderer(AGENT_RESULT_TOOL, agentResultPresenter)
-    api.registerCommand(agentsCommand({ worktrees: kept }))
+    // The tasks hub (/tasks, in the builtin tools) lists sub-agents and kept worktrees from here.
+    api.provideService("agent.tasks", (ctx) => agentTasks(ctx, { worktrees: kept }))
     api.registerView(subagentView(api))
   })
 }

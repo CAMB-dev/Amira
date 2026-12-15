@@ -8,7 +8,7 @@ import {
   type ToolContext,
   type ToolSession,
 } from "@amira/api"
-import { formatTokens } from "./agents-command.ts"
+import { formatTokens } from "./agent-tasks.ts"
 import { type Isolation, type Role, roleModel } from "./roles.ts"
 import {
   createWorktree,

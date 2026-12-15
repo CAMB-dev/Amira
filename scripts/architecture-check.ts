@@ -74,7 +74,7 @@ const internalApiSubpathConsumers = new Map<string, ReadonlySet<string>>([
   ],
   [
     "@amira/api/internal/subagent-transcript",
-    new Set(["extensions/agent/src/agents-command.ts", "extensions/agent/src/subagent-view.ts"]),
+    new Set(["extensions/agent/src/agent-tasks.ts", "extensions/agent/src/subagent-view.ts"]),
   ],
   [
     "@amira/api/internal/text-width",

@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test"
 import { emptyUsage, type SubagentInfo } from "@amira/api"
-import { agentsCommand } from "../../../extensions/agent/src/agents-command.ts"
-import { subagentView } from "../../../extensions/agent/src/subagent-view.ts"
 import { setup, waitFor } from "./app-harness.ts"
+import { tasksHub } from "./tasks-hub-fixture.ts"
 
 for (const mode of ["fullscreen"] as const) {
-  test(`${mode}: an open agents picker updates statuses without reopening or losing selection`, async () => {
+  test(`${mode}: the open tasks hub follows status changes without reopening or losing the selection`, async () => {
     const agents: SubagentInfo[] = ["First child", "Selected child", "Failed child", "Stopped child"].map(
       (title, index) => ({
         id: `child-${index}`,
@@ -19,27 +18,19 @@ for (const mode of ["fullscreen"] as const) {
       }),
     )
     const app = await setup([], {
-      cols: 80,
+      cols: 100,
       rows: 32,
       settings: { mode },
       control: { subagents: () => agents, subagentMessages: () => [] },
-      extensions: [
-        (api) => {
-          api.registerCommand(agentsCommand())
-          api.registerView(subagentView(api))
-        },
-      ],
+      extensions: [tasksHub],
     })
     app.host.setSessionControl(app.commands!.control, () => app.agent)
-    const waiting: string[] = []
-    const off = app.bus.subscribe((event) => {
-      if (event.type === "ui.waiting") waiting.push(event.data.change)
-    })
     try {
       app.terminal.send("/agents\r")
-      await waitFor(() => app.live().includes("working Selected child"), "initial agents picker")
+      await waitFor(() => app.live().includes("working Selected child"), "the hub on Agents")
+      expect(app.live()).toContain("Agents 4")
       app.terminal.send("\x1b[B")
-      const requestId = app.host.ui.pending[0]!.requestId
+      await waitFor(() => /› \S+ working Selected child/.test(app.live()), "the second one selected")
       const selected = agents[1]!
       for (const state of ["paused", "idle", "queued", "working"] as const) {
         selected.status = state === "working" ? "running" : state
@@ -48,8 +39,7 @@ for (const mode of ["fullscreen"] as const) {
           { childSessionId: selected.id, state, turns: 1 },
           { sessionId: app.agent.sessionId },
         )
-        await waitFor(() => app.live().includes(`${state.padEnd(7)} Selected child`), `picker ${state}`)
-        expect(app.host.ui.pending.map((request) => request.requestId)).toEqual([requestId])
+        await waitFor(() => app.live().includes(`${state.padEnd(8)}Selected child`), `hub ${state}`)
       }
       for (const [index, status, word] of [
         [1, "done", "done"],
@@ -63,18 +53,20 @@ for (const mode of ["fullscreen"] as const) {
           { childSessionId: child.id, status, usage: emptyUsage(), durationMs: 1000 },
           { sessionId: app.agent.sessionId },
         )
-        await waitFor(() => app.live().includes(`${word.padEnd(7)} ${child.title}`), `picker ${word}`)
+        await waitFor(() => app.live().includes(`${word.padEnd(8)}${child.title}`), `hub ${word}`)
       }
-      expect(waiting.filter((change) => change === "opened")).toHaveLength(1)
+      // Ended, it moved to Finished; the cursor stayed on it.
+      expect(app.live()).toMatch(/Finished 3[\s\S]*› \S+ done +Selected child/)
       app.terminal.send("\r")
       await waitFor(
         () => app.screen.inAltScreen && app.screen.lines[0]!.includes("done Selected child"),
         "selected child details",
       )
-      expect(app.host.ui.pending).toHaveLength(0)
+      expect(app.live()).toContain("esc back to tasks")
+      app.terminal.send("\x1b")
+      await waitFor(() => app.live().includes("╭─ Tasks"), "back in the hub")
     } finally {
-      off()
-      app.terminal.send("\x1b[27u\x03\x03")
+      app.terminal.send("\x1b\x1b[27u\x03\x03")
       await app.exited
     }
   })

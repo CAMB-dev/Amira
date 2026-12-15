@@ -258,7 +258,7 @@ export class OverlayManager {
   ]
 
   /** Shows a full-screen view; false when it cannot be shown now (see CommandContext.openView). */
-  openView(v: FrontendView): boolean {
+  openView(v: FrontendView, back?: { onBack: () => void; label: string }): boolean {
     if (this.detaching || this.disposed) return false
     const { keys, presenters, env } = this.deps
     const source = this.deps.views
@@ -321,6 +321,7 @@ export class OverlayManager {
         waiting: this.waitingTitles,
         onInputChange: () => this.syncInputClaim(),
         onClose: () => this.viewer === next && this.closeView(),
+        ...(back ? { onBack: back.onBack, backLabel: back.label } : {}),
         requestRender: () => next.ready && this.deps.view().requestOverlayRender(),
         onError: (error) => this.deps.view().notice("warning", `View ${v.kind}: ${error}`),
         onPrint: (text, level) => {

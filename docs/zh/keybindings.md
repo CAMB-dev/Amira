@@ -86,7 +86,9 @@
 
 授权、确认、列表、diff 审查、文本输入和模型通过 `ask_user` 发出的提问都以对话块显示，左侧有竖线，下方显示选项和按键。最多九个选项的非确认列表可以按选项前的数字选择；多选列表中数字切换勾选。`Other…` 在原位置打开文本框，Enter 保留文本，Esc 关闭输入，再按 Esc 取消对话框。多个问题在同一块中依次作答并一起提交：Enter 进入下一题，在后续题按 Esc 返回上一题并保留已有答案。
 
-分区列表可能为不同分区提供额外按键，以提示行为准。`/agents` 中选中子 agent 后按 Enter 打开实时查看器，按 `p` 将其对话记录打印到主对话中；选中保留的 worktree 后按 Enter 查看 diff，再决定合并、保留或丢弃。
+分区列表可能为不同分区提供额外按键，以提示行为准。
+
+在任务中心（`/tasks`；`/agents` 和 `/jobs` 打开其对应标签页）中，Tab 和 Shift+Tab 在 All、Agents、Jobs 和 Worktrees 之间切换；上下移动；→ 进入详情窗格，← 返回。Enter 打开子 agent 或后台任务的实时视图（在视图中按 Esc 返回任务中心）；在子 agent 保留的 worktree 上按 Enter 查看 diff，再决定合并、保留或丢弃。`p` 将对话记录或输出打印到主对话，`x` 停止选中的任务，`X` 停止当前标签页列出的所有未结束任务（搜索后只包括匹配项）；`m`、`k`、`d` 合并、保留或丢弃保留的 worktree；`f` 显示或隐藏已结束的任务；`/` 搜索。停止、合并和丢弃会先确认：`y` 确认，其他键取消。Esc 先离开详情窗格（或详情页）或清除正在输入的搜索，否则关闭任务中心；Ctrl+C 总是关闭任务中心。详见[使用说明](usage.md#任务中心)。
 
 在 `/ext` 管理器中，Tab 和 Shift+Tab 在 Installed、Browse、Updates 之间切换；上下移动；空格勾选一个包，`a` 勾选所有显示的包；`/` 搜索（Enter 保留搜索，Esc 清除），`t` 依次切换索引中的标签；`p` 在 Browse 中切换安装作用域，在其他标签页中切换显示的作用域。`i` 安装，`u` 更新（在 Updates 中，没有勾选时更新全部），`e` 启用或禁用，`x` 按 `y` 确认后删除，`c` 在包声明了设置时打开设置。操作作用于勾选的包，没有勾选时作用于选中的包。Enter 或右方向键进入详情窗格（窄屏下为详情页，Esc 返回），在其中按 Enter 打开设置。批处理运行时 Ctrl+C 取消，完成后 `r` 重试失败的包，Esc 隐藏管理器而批处理继续。在 print 和 RPC 模式下，单独的 `/ext` 打开原来的列表：Enter 管理选中的已安装扩展，或从索引安装选中的扩展；`d` 显示选中扩展的详情。直接输入可以过滤列表，过滤框有文字后 `d` 也会作为过滤文字。安装和更新期间输入框仍可使用，并显示实时进度面板。不在对话框或补全列表中时，Esc（`interrupt`）或 Ctrl+C（`cancel`）取消正在运行的命令并保留草稿，已完成的改动保持安装状态。提示行使用当前的快捷键绑定。包的改动在空闲时运行 `/reload` 后生效。
 
@@ -179,7 +181,7 @@ Ctrl+O（`tool-output`）在摘要 ↔ 完整之间切换；折叠级别会返�
 
 复制快捷键使用 OSC 52，Windows Terminal、VS Code、iTerm2、kitty、WezTerm 等支持；tmux 需要 `set-clipboard on`。Amira 无法确认剪贴板是否实际收到了内容。全屏模式开启鼠标报告；要使用终端自己的文本选择，在 Windows Terminal、Windows/Linux 的 VS Code、xterm 中按住 Shift 拖动。macOS 的 VS Code 使用 Option，或设置 `terminal.integrated.macOptionClickForcesSelection`。鼠标粘贴也可能被报告给 Amira：Windows Terminal 中可按住 Shift 右键，Linux 终端可用 Shift+鼠标中键，也可按 Ctrl+V。
 
-VS Code 自己处理 Ctrl+F、Ctrl+Home、Ctrl+End 和 Ctrl+↑↓（它们在 VS Code 的 `terminal.integrated.commandsToSkipShell` 中），不会传给终端程序，所以 Amira 在该环境优先显示 Alt+F、Alt+Home、Alt+End、Alt+↑。输入框的方向键、Home/End、Ctrl+A/Ctrl+E、单词移动和删除，以及 `/agents` 的 `p` 和查看器快捷键目前不能配置：←/→、Tab 切换，`x` 停止，`p` 关闭查看器并打印当前快照，`q` 或 Esc 关闭。
+VS Code 自己处理 Ctrl+F、Ctrl+Home、Ctrl+End 和 Ctrl+↑↓（它们在 VS Code 的 `terminal.integrated.commandsToSkipShell` 中），不会传给终端程序，所以 Amira 在该环境优先显示 Alt+F、Alt+Home、Alt+End、Alt+↑。输入框的方向键、Home/End、Ctrl+A/Ctrl+E、单词移动和删除，以及任务中心（见上文）、子 agent 查看器和后台任务视图的快捷键目前不能配置。子 agent 查看器：←/→、Tab 切换，`x` 停止，`p` 关闭查看器并打印当前快照，`q` 关闭；后台任务视图：`x` 确认后停止，`q` 关闭。在这些视图中，若是从任务中心打开的，Esc 返回任务中心，否则关闭视图。
 
 ## 查找
 

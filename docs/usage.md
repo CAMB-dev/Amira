@@ -238,18 +238,28 @@ Natural monitor exits and timeouts finishing close together are combined per own
 
 Monitors follow the same ownership and cleanup rules as other background jobs: the main session can see jobs in its tree, while a sub-agent sees only its own. A sub-agent's monitors stop when that sub-agent ends; top-level monitors survive `/clear`, `/resume` and `/fork` and follow the replacement session. Amira stops all remaining monitors on exit. Notices belong to the owning conversation, not an unrelated session.
 
-### Listing, viewing and stopping tasks
+### The tasks hub
 
-`/tasks` is the unified entry point for sub-agents, background shell jobs and monitors. Use the IDs shown in its list:
+`/tasks` opens the tasks hub: one place for this session's sub-agents, the background shell jobs and monitors of this Amira (they carry over session switches) and the worktrees sub-agents kept with their changes in this repository, from any session. Tabs split it into All, Agents, Jobs and Worktrees; `/agents` and `/jobs` open it on their own tab. The list sits on the left, grouped into Live, Worktrees to review and Finished; the right pane shows the selected entry's details and latest output. On a narrow terminal the details are a page of their own.
 
-| Command | Purpose |
+| Key | Action |
 | --- | --- |
-| `/tasks` or `/tasks list` | List all task kinds |
-| `/tasks view <id>` | Open a task's live transcript or output |
-| `/tasks stop <id>` | Stop the specified task |
-| `/tasks stop all` | Stop all live tasks, including queued, idle and paused sub-agents |
+| ↑/↓, PgUp/PgDn, Home/End | Move through the list |
+| Tab / Shift+Tab | Next or previous tab |
+| → / ← | Into the details pane (to scroll it) and back; on a narrow terminal, the details page |
+| Enter | Open the live view of a sub-agent or job; Esc there returns to the hub. On a kept worktree, review its diff |
+| `p` | Print the transcript or output into the conversation and close the hub; on a kept worktree, its summary with the directory and patch paths |
+| `x` | Stop the selected task, after a confirmation |
+| `X` | Stop every live task listed in the tab (a search narrows it to the matches), after one confirmation that names them; worktrees are not touched |
+| `m` / `k` / `d` | Merge, keep or discard the selected kept worktree (merge and discard ask first); `k` does nothing on other entries |
+| `f` | Show or hide finished tasks (shown by default) |
+| `/` | Search the tab by title, kind or ID; Enter keeps the search, Esc clears it |
+| Esc | Leave the details pane or page, or clear a search being typed; otherwise close the hub |
+| Ctrl+C | Close the hub, wherever the focus is |
 
-The existing `/jobs` and `/agents` commands remain available for their respective jobs and sub-agents. The task panel includes all three kinds, rather than only shell jobs. It shows each sub-agent's state and separates running, queued, idle and paused counts; idle and paused sub-agents remain available to view or stop by ID. When a live view is unavailable, `/tasks view <id>` prints the sub-agent's transcript, including tool calls and result previews. Status counts distinguish agents, shell jobs and monitors, label queued, idle and paused agents separately, use an ASCII running indicator only when work is running, and hide zero counts.
+A confirmation takes `y`; any other key cancels it. Outcomes show on the hub's action line and are printed into the conversation. The commands take no arguments: anything after them is ignored with a short hint. In [print and RPC modes](#print-mode) they print a read-only summary instead, grouped as sub-agents, jobs and monitors, and kept worktrees, with each entry's state, ID, title, kind and elapsed time, and each kept worktree's directory and patch (`git apply <patch>` takes its changes over by hand); stopping and reviewing need the interactive UI. When the hub cannot open in the terminal UI (another view or dialog holds the screen), the same summary says so instead.
+
+The tasks panel above the input shows the live sub-agents, jobs and monitors as they run. It shows each sub-agent's state and separates running, queued, idle and paused counts. Status counts distinguish agents, shell jobs and monitors, label queued, idle and paused agents separately, use an ASCII running indicator only when work is running, and hide zero counts.
 
 ## Print mode
 
@@ -327,6 +337,6 @@ Missing output counts use marked text estimates (`~`); a reported total output c
 
 The TUI activity line shows elapsed turn time and output tokens, not tok/s; its streaming estimate is replaced by reported output as each reply ends. The footer has no speed display. Omitted thinking has no reasoning row in the TUI, like live redacted thinking; its signed block is still saved and replayed unchanged. Resumed sessions include earlier usage, but speed is measured only from events in this run. The status bar reports tree usage since the current run started; `/status` can include stored session and sub-agent costs.
 
-`/usage` reports this session's replies by model, and compaction and session-title requests separately; it does not aggregate child-agent costs. Use `/status` and `/agents` for those. Costs depend on known model pricing and reported usage; unknown prices are identified, and totals with unpriced rows are partial estimates. Provider billing remains the source for actual charges.
+`/usage` reports this session's replies by model, and compaction and session-title requests separately; it does not aggregate child-agent costs. Use `/status` and the tasks hub (`/tasks`) for those. Costs depend on known model pricing and reported usage; unknown prices are identified, and totals with unpriced rows are partial estimates. Provider billing remains the source for actual charges.
 
 Related: [Getting started](getting-started.md) · [Providers](providers.md) · [Sub-agents](subagents.md) · [Extensions](extensions.md) · [Settings](settings.md) · [Keybindings](keybindings.md).
