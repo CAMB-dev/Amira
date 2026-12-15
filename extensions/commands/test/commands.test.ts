@@ -372,6 +372,21 @@ test("/help lists other extensions' commands in their own group, descriptions cu
   expect(tui).toMatch(/\/deploy\s+Ship: (very long ){19}very long\n/)
 })
 
+test("/help leaves hidden commands out of its list but describes one asked for by name", async () => {
+  const { run, ext } = await setup()
+  await ext.load((api) => {
+    api.registerCommand({
+      name: "agents",
+      description: "Opens /tasks on the Agents tab",
+      hidden: true,
+      run: () => {},
+    })
+  }, "my-ext")
+  expect((await run("/help", "print")).text).not.toContain("/agents")
+  const { text } = await run("/help agents", "print")
+  expect(text).toContain("/agents\nOpens /tasks on the Agents tab")
+})
+
 test("/help in the TUI keeps whole signatures and names an extension file by its name", async () => {
   const { run, ext } = await setup()
   await ext.load((api) => {

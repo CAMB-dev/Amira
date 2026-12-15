@@ -62,8 +62,8 @@ export interface CommandDefinition {
   /** Must be true to replace a command of the same name registered earlier. */
   override?: boolean
   /**
-   * Runs when typed but stays out of completion lists, /help and `commands()`, e.g. an old
-   * name kept working after its command moved. Default false.
+   * Runs when typed but stays out of completion lists, the /help list and `commands()` (unless
+   * asked for), e.g. an old name kept working after its command moved. Default false.
    */
   hidden?: boolean
   /** `args` is the text after the name, trimmed. Throwing reports the message to the user. */
@@ -97,6 +97,8 @@ export interface CommandInfo {
   hint?: string
   /** The extension that registered it. */
   source: string
+  /** Left out of completion and lists; only `commands({ hidden: true })` returns it. */
+  hidden?: boolean
 }
 
 /** A command alias from settings: typing `/<name> more` runs `/<expansion> more`. */
@@ -142,8 +144,8 @@ export interface CommandContext extends CommandCompleteContext {
    * Retained printers stay bound to the command's originating session.
    */
   print(text: string, level?: CommandOutputLevel, options?: PrintOptions): void
-  /** Every registered command, by name. */
-  commands(): CommandInfo[]
+  /** Every registered command, by name; hidden ones only with `{ hidden: true }`. */
+  commands(options?: { hidden?: boolean }): CommandInfo[]
   /** Every registered skill (run as `$<name>`), by name. */
   skills(): SkillInfo[]
   /** The user's command aliases from settings (`commandAliases`) that are in effect, by name. */

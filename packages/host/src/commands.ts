@@ -92,21 +92,22 @@ export class CommandRegistry {
     return this.#commands.has(name)
   }
 
-  /** The current command of every name, sorted by name; hidden ones are left out. */
-  list(): CommandInfo[] {
+  /** The current command of every name, sorted by name; hidden ones only when asked for. */
+  list(options: { hidden?: boolean } = {}): CommandInfo[] {
     const aliases = new Map<string, string[]>()
     for (const [alias, claim] of this.#aliases()) {
       aliases.set(claim.def.name, [...(aliases.get(claim.def.name) ?? []), alias])
     }
     return [...this.#commands.values()]
       .map((s) => s.at(-1)!)
-      .filter(({ def }) => !def.hidden)
+      .filter(({ def }) => options.hidden || !def.hidden)
       .map(({ def, source }) => ({
         name: def.name,
         aliases: aliases.get(def.name) ?? [],
         description: def.description,
         ...(def.args?.hint ? { hint: def.args.hint } : {}),
         source,
+        ...(def.hidden ? { hidden: true } : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
   }
@@ -377,8 +378,8 @@ export class CommandHost {
     return () => this.#listeners.delete(listener)
   }
 
-  list(): CommandInfo[] {
-    return this.#opts.registry.list()
+  list(options?: { hidden?: boolean }): CommandInfo[] {
+    return this.#opts.registry.list(options)
   }
 
   /** The command a line actually runs, resolving both registered and settings aliases. */
@@ -680,7 +681,7 @@ export class CommandHost {
       signal: opts.signal ?? new AbortController().signal,
       ui: scope.ui(this.#opts.ui.api(uiSource)),
       print,
-      commands: () => this.list(),
+      commands: (options) => this.list(options),
       skills: () => this.skills(),
       aliases: () => this.aliases(),
       quit: () => {
