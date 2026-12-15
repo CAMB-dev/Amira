@@ -1,3 +1,6 @@
+import type { CommandContext } from "./commands.ts"
+import type { TasksSource } from "./tasks.ts"
+
 /**
  * Experimental (D88): services extensions offer each other (ExtensionAPI.provideService and
  * useService), e.g. the browser extension renders HTML to a PNG for the mermaid extension.
@@ -27,6 +30,12 @@ export interface AmiraServices {
    * PNG of it. Rejects when no browser can be started or the page does not finish in time.
    */
   "browser.renderHtmlToPng": (req: HtmlToPngRequest) => Promise<Uint8Array>
+  /**
+   * Offered by the agent extension: this session's sub-agents and the worktrees sub-agents kept
+   * in this repository, as entries of the tasks hub (/tasks), for the command running in `ctx`.
+   * Call `refresh` before the first `entries` to load the kept worktrees.
+   */
+  "agent.tasks": (ctx: CommandContext) => TasksSource
 }
 
 export interface HtmlToPngRequest {

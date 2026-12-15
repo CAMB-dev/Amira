@@ -16,6 +16,7 @@ import type { ProviderAdmin } from "./providers.ts"
 import type { CommandRule, PermissionMode, ShellMode } from "./settings.ts"
 import type { SkillInfo } from "./skills.ts"
 import type { SpawnGroup, SpawnGroupInfo, SpawnGroupOptions, SubagentStatus } from "./subagents.ts"
+import type { TasksHubOptions, TasksSource } from "./tasks.ts"
 import { AGENT_STATUS_BADGES, type AgentStatusState, type ThemeGlyphs } from "./themes.ts"
 import type { PendingNotice, SessionData, ToolExposure, ToolTraits } from "./tools.ts"
 import type { TraceRecord } from "./trace.ts"
@@ -60,6 +61,11 @@ export interface CommandDefinition {
   echo?: boolean
   /** Must be true to replace a command of the same name registered earlier. */
   override?: boolean
+  /**
+   * Runs when typed but stays out of completion lists, /help and `commands()`, e.g. an old
+   * name kept working after its command moved. Default false.
+   */
+  hidden?: boolean
   /** `args` is the text after the name, trimmed. Throwing reports the message to the user. */
   run(args: string, ctx: CommandContext): void | Promise<void>
 }
@@ -173,6 +179,13 @@ export interface CommandContext extends CommandCompleteContext {
    * signal closes it and cancels that work.
    */
   readonly openExtensionManager?: () => Promise<boolean>
+  /**
+   * Opens the frontend's tasks hub over `source` (the TUI has one: tabs, a list, a details pane
+   * and keys to open, print, stop and review); unset elsewhere. Resolves false when it cannot
+   * open now, e.g. while another dialog holds the screen; otherwise true once the user has
+   * closed it. Aborting the command's signal closes it. See TasksSource.
+   */
+  readonly openTasks?: (source: TasksSource, options?: TasksHubOptions) => Promise<boolean>
   /**
    * Shows an owned conversation in the native transcript and composer; unset on frontends
    * without this capability. Returns true when focused, false when it cannot be shown now

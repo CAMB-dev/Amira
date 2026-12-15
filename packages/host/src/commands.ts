@@ -90,7 +90,7 @@ export class CommandRegistry {
     return this.#commands.has(name)
   }
 
-  /** The current command of every name, sorted by name. */
+  /** The current command of every name, sorted by name; hidden ones are left out. */
   list(): CommandInfo[] {
     const aliases = new Map<string, string[]>()
     for (const [alias, claim] of this.#aliases()) {
@@ -98,6 +98,7 @@ export class CommandRegistry {
     }
     return [...this.#commands.values()]
       .map((s) => s.at(-1)!)
+      .filter(({ def }) => !def.hidden)
       .map(({ def, source }) => ({
         name: def.name,
         aliases: aliases.get(def.name) ?? [],
