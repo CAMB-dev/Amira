@@ -119,7 +119,7 @@ amira provider login chatgpt
 
 也可以在 Amira 中打开 `/provider`，选择 **ChatGPT**，再选 **Continue with ChatGPT**（`/provider chatgpt` 直接进入该页面）。浏览器会打开 OpenAI 的登录页；如果没有自动打开，请访问 Amira 输出的地址。登录完成后，Amira 会添加 `chatgpt` provider 及你的套餐提供的模型，用 `/model` 选择其中一个（例如 `chatgpt/<model>`）。每个账号首次登录时，Amira 会提示一次：符合条件的请求将使用你的 ChatGPT 套餐。
 
-使用 `chatgpt` 模型时，状态栏显示 **Using ChatGPT plan · Manage usage**。请求计入套餐的用量限制。达到限制后，Amira 会停止并提示 “Usage limit reached for your ChatGPT plan”，附上 [Manage usage](https://chatgpt.com/settings/usage) 链接；它不会自行切换到其他 provider。
+模型选择器（`/model`）会在 `chatgpt` 模型旁标注 **Using ChatGPT plan · Manage usage** 和用量链接。请求计入套餐的用量限制。达到限制后，Amira 会停止并提示 “Usage limit reached for your ChatGPT plan”，附上 [Manage usage](https://chatgpt.com/settings/usage) 链接；它不会自行切换到其他 provider。
 
 可以登录多个账号，同一时间只有一个账号处于活动状态：
 

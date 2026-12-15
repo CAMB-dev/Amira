@@ -92,7 +92,7 @@ async function setup(
     await bus.flush()
     return { ...r, text: r.output.join("\n") }
   }
-  return { run, asked }
+  return { run, asked, host }
 }
 
 const pick = (r: Request, option: string) =>
@@ -195,15 +195,34 @@ function statusSetup(provider: string) {
   return host
 }
 
-test("Using ChatGPT plan and Manage usage show only while a chatgpt model is in use", async () => {
+test("the plan label is not in the input area's status row", async () => {
   const plan = statusSetup("chatgpt")
   await plan.load(statusExtension, "builtin:status")
-  expect(plan.status.snapshot().find((i) => i.id === "chatgpt-plan")?.text).toBe(
+  expect(JSON.stringify(plan.status.snapshot())).not.toContain("ChatGPT plan")
+})
+
+const PLAN_PROVIDER = {
+  id: "chatgpt",
+  dialect: "openai-responses-chatgpt",
+  baseUrl: "https://api.openai.com/v1",
+  hasKey: true,
+}
+
+test("the model picker and completion mark plan models with Using ChatGPT plan · Manage usage", async () => {
+  const { admin } = fakeAdmin([])
+  const s = await setup(() => undefined, admin, [PLAN_PROVIDER])
+  await s.run("/model")
+  const picker = s.asked[0] as Extract<Request, { kind: "select" }>
+  expect(picker.options).toEqual(["chatgpt/gpt-plan-1"])
+  expect(picker.descriptions).toEqual(["Using ChatGPT plan · Manage usage: chatgpt.com/settings/usage"])
+  const done = await s.host.complete("/model ")
+  expect(done.candidates.map((c) => c.description)).toEqual([
     "Using ChatGPT plan · Manage usage: chatgpt.com/settings/usage",
-  )
-  const other = statusSetup("openai")
-  await other.load(statusExtension, "builtin:status")
-  expect(other.status.snapshot().find((i) => i.id === "chatgpt-plan")).toBeUndefined()
+  ])
+  // A settings provider that is only named chatgpt is no plan.
+  const other = await setup(() => undefined, admin, [{ ...PLAN_PROVIDER, dialect: "openai-chat" }])
+  await other.run("/model")
+  expect((other.asked[0] as Extract<Request, { kind: "select" }>).descriptions).toEqual([""])
 })
 
 test("a settings provider that is only named chatgpt stays listed as itself", async () => {

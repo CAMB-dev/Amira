@@ -119,7 +119,7 @@ amira provider login chatgpt
 
 Or open `/provider` in Amira and choose **ChatGPT**, then **Continue with ChatGPT** (`/provider chatgpt` goes straight there). Your browser opens on OpenAI's sign-in page; if it does not, open the address Amira prints. After the sign-in Amira adds the `chatgpt` provider with the models your plan offers, and pick one with `/model` (for example `chatgpt/<model>`). The first time an account signs in, Amira tells you once that eligible requests now use your ChatGPT plan.
 
-While a `chatgpt` model is in use, the status line shows **Using ChatGPT plan · Manage usage**. Requests count against your plan's limits. When a limit is reached, Amira stops with "Usage limit reached for your ChatGPT plan" and a link to [Manage usage](https://chatgpt.com/settings/usage); it does not switch to another provider by itself.
+The model picker (`/model`) marks `chatgpt` models with **Using ChatGPT plan · Manage usage** and the usage link. Requests count against your plan's limits. When a limit is reached, Amira stops with "Usage limit reached for your ChatGPT plan" and a link to [Manage usage](https://chatgpt.com/settings/usage); it does not switch to another provider by itself.
 
 You can sign in to more than one account. One account is active at a time:
 

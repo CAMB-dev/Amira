@@ -1,5 +1,13 @@
 import { type CommandContext, type CommandDefinition, modelLabel } from "@amira/api"
+import { isPlanModel, PLAN_NOTE, planProviders } from "./chatgpt-command.ts"
 import { pickThinking } from "./thinking-command.ts"
+
+/** A model's note in pickers and completion: current, and the ChatGPT plan's usage line. */
+function modelNote(model: string, current: string, plan: ReadonlySet<string>): string {
+  return [model === current ? "current" : "", isPlanModel(plan, model) ? PLAN_NOTE : ""]
+    .filter(Boolean)
+    .join(" · ")
+}
 
 /**
  * Picks one of `models`, opening on the current one and marking it as the completion list
@@ -11,6 +19,7 @@ export async function pickModel(
   models: string[],
 ): Promise<string | undefined> {
   const current = modelLabel(ctx.session.info().model)
+  const plan = planProviders(ctx.session.providers())
   // Group by provider when multiple providers are present so long model lists stay scannable.
   const groups = new Map<string, string[]>()
   for (const model of models) {
@@ -35,7 +44,7 @@ export async function pickModel(
   const pick = await ctx.ui.choose(title, ordered, {
     sections,
     ...(ordered.includes(current) ? { initial: current } : {}),
-    descriptions: ordered.map((model) => (model === current ? "current" : "")),
+    descriptions: ordered.map((model) => modelNote(model, current, plan)),
     signal: ctx.signal,
   })
   return pick?.option
@@ -49,10 +58,11 @@ export function modelCommand(): CommandDefinition {
       hint: "[provider/model]",
       complete: (_prefix, ctx) => {
         const current = modelLabel(ctx.session.info().model)
-        return ctx.session.models().map((value) => ({
-          value,
-          ...(value === current ? { description: "current" } : {}),
-        }))
+        const plan = planProviders(ctx.session.providers())
+        return ctx.session.models().map((value) => {
+          const description = modelNote(value, current, plan)
+          return { value, ...(description ? { description } : {}) }
+        })
       },
     },
     async run(args, ctx) {
