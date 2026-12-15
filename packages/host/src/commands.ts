@@ -12,6 +12,8 @@ import type {
   SendOptions,
   SessionControl,
   SkillInfo,
+  TasksHubOptions,
+  TasksSource,
 } from "@amira/api"
 import type { Agent, EventBus } from "@amira/core"
 import { CommandContextScope } from "./command-context-scope.ts"
@@ -280,6 +282,8 @@ export interface CommandRunOptions {
   openRewind?: () => boolean
   /** Opens the frontend's extension manager over the command's context; frontends without one leave it out. */
   openExtensionManager?: (ctx: CommandContext) => Promise<boolean>
+  /** Opens the frontend's tasks hub over the command's context; frontends without one leave it out. */
+  openTasks?: (ctx: CommandContext, source: TasksSource, options: TasksHubOptions) => Promise<boolean>
   /** Focuses an owned conversation's native transcript and composer, where supported. */
   focusConversation?: CommandContext["focusConversation"]
   /** Returns to the main transcript and composer, where supported. */
@@ -668,6 +672,7 @@ export class CommandHost {
     const frontendCurrent = () => scope.current() && (opts.isFrontendCurrent?.() ?? true)
     const openView = opts.openView && scope.view(opts.openView, opts.isFrontendCurrent)
     const manager = opts.openExtensionManager
+    const tasks = opts.openTasks
     const context: CommandContext = {
       cwd: this.#agent.cwd,
       session: scope.control(control, opts.onSend),
@@ -684,6 +689,12 @@ export class CommandHost {
       ...(openView ? { openView } : {}),
       ...(opts.openRewind ? { openRewind: () => frontendCurrent() && opts.openRewind!() } : {}),
       ...(manager ? { openExtensionManager: async () => frontendCurrent() && (await manager(context)) } : {}),
+      ...(tasks
+        ? {
+            openTasks: async (source: TasksSource, options?: TasksHubOptions) =>
+              frontendCurrent() && (await tasks(context, source, options ?? {})),
+          }
+        : {}),
       ...(opts.focusConversation
         ? {
             focusConversation: (conversation: OwnedConversation) =>

@@ -385,7 +385,10 @@ test("a hidden command runs when typed but stays out of the list and completion"
   let ran = ""
   registry.register(cmd("tasks"), "test")
   registry.register(cmd("tally"), "test")
-  registry.register(cmd("tags", { hidden: true, run: (args) => void (ran = `tags ${args}`) }), "test")
+  const run = (args: string) => {
+    ran = `tags ${args}`
+  }
+  registry.register(cmd("tags", { hidden: true, run }), "test")
   expect(registry.list().map((c) => c.name)).toEqual(["tally", "tasks"])
   expect((await host.complete("/ta")).candidates.map((c) => c.value)).toEqual(["tally", "tasks"])
   expect(await host.run("/tags now", { frontend: "tui" })).toMatchObject({ ok: true, command: "tags" })

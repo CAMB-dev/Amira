@@ -67,6 +67,7 @@ export interface CommandRunnerOptions {
   openView: (view: FrontendView) => boolean
   openRewind: () => boolean
   openExtensionManager?: (ctx: CommandContext) => Promise<boolean>
+  openTasks?: CommandRunOptions["openTasks"]
   focusConversation?: (conversation: OwnedConversation) => boolean
   unfocusConversation?: () => boolean
   guardCommand?: (line: string) => boolean
@@ -152,6 +153,7 @@ export function createCommandRunner(options: CommandRunnerOptions): CommandRunne
         openView: options.openView,
         openRewind: options.openRewind,
         ...(options.openExtensionManager ? { openExtensionManager: options.openExtensionManager } : {}),
+        ...(options.openTasks ? { openTasks: options.openTasks } : {}),
         focusConversation: options.focusConversation,
         unfocusConversation: options.unfocusConversation,
         keys: keyHelp,

@@ -66,6 +66,7 @@ import { defaultKeys, Keybindings, keyLabel } from "./keybindings.ts"
 import { ReplyRenderers } from "./markdown-nodes.ts"
 import { PromptHistory } from "./prompt-history.ts"
 import { replyCitations } from "./server-tools.ts"
+import { openTasksHub } from "./tasks-hub/open.ts"
 import { detailCommand, toggleDetail } from "./verbose.ts"
 import { type TranscriptView, View, type ViewHost } from "./view.ts"
 
@@ -421,6 +422,8 @@ async function runFullscreen(
     openRewind: () => rewind.openRewind(),
     openExtensionManager: (ctx) =>
       openExtensionManager(ctx, { overlays, requestRender: () => view.requestRender() }),
+    openTasks: (ctx, source, options) =>
+      openTasksHub(ctx, source, options, { overlays, requestRender: () => view.requestRender() }),
     focusConversation: focus.focus,
     unfocusConversation: focus.unfocus,
     guardCommand: (line) => focus.guardCommand(line),

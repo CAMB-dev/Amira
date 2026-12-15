@@ -21,7 +21,7 @@ export interface FrameContext extends Paint {
 
 const sep: Seg = ["  ·  ", "dim"]
 
-function box(ascii: boolean) {
+export function box(ascii: boolean) {
   return ascii
     ? { tl: "+", tr: "+", bl: "+", br: "+", h: "-", v: "|", ml: "+", mr: "+", down: "+", up: "+" }
     : { tl: "╭", tr: "╮", bl: "╰", br: "╯", h: "─", v: "│", ml: "├", mr: "┤", down: "┬", up: "┴" }
@@ -323,7 +323,7 @@ export function paneWindow(
   return out
 }
 
-function rule(w: number, ascii: boolean, join?: { at: number; ch: string }): Line {
+export function rule(w: number, ascii: boolean, join?: { at: number; ch: string }): Line {
   const b = box(ascii)
   if (!join) return [[`${b.ml}${b.h.repeat(w - 2)}${b.mr}`, "border"]]
   return [[`${b.ml}${b.h.repeat(join.at - 1)}${join.ch}${b.h.repeat(w - join.at - 2)}${b.mr}`, "border"]]

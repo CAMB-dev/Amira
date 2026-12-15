@@ -925,3 +925,24 @@ test("extension status badges share host styling and spinner redraws", () => {
   expect(viewer.render(60, ctx).join("\n")).toContain(defaultTheme.muted("○ idle"))
   expect(viewer.animating).toBe(false)
 })
+
+test("a view opened with a way back names it in the footer; Esc goes back there, Ctrl+C only closes", () => {
+  const calls: string[] = []
+  const open = () =>
+    new ExtensionViewer(
+      { kind: "child", title: () => "Child", render: () => [{ kind: "text", text: "body" }] },
+      {},
+      {
+        onClose: () => calls.push("close"),
+        onBack: () => calls.push("back"),
+        backLabel: "back to tasks",
+      },
+    )
+  const viewer = open()
+  expect(viewer.render(80, renderContext).map(stripAnsi).join("\n")).toContain("esc back to tasks")
+  viewer.handleInput(keyEvent("escape"))
+  expect(calls).toEqual(["close", "back"])
+  calls.length = 0
+  open().handleInput({ type: "key", name: "c", ctrl: true, alt: false, shift: false })
+  expect(calls).toEqual(["close"])
+})

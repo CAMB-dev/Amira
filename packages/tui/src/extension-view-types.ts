@@ -46,6 +46,12 @@ export interface ExtensionViewerOptions {
   now?: () => number
   /** Called when the user (or the view) asks to leave it. */
   onClose?: () => void
+  /**
+   * Called after onClose when the user went back from the root page (view.back), e.g. to
+   * return to the tasks hub the view was opened from; `backLabel` names where in the footer.
+   */
+  onBack?: () => void
+  backLabel?: string
   /** Asks for a redraw, for key handlers that changed the data. */
   requestRender?: () => void
   /** Reports a view that threw, e.g. as an extension error; the view shows a line instead. */
