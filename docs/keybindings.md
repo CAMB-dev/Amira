@@ -262,8 +262,9 @@ Amira keeps the conversation and
 scrolls it itself. These keys act on the transcript before the input gets them. Home, End and
 plain characters act on the transcript only while the input is empty; otherwise the input
 uses them. The mouse wheel scrolls three rows a notch, and dragging selects text (see
-[Text selection](#text-selection)); a click does nothing else, so the keyboard stays with the
-input. Blocks are selected with the keyboard (`select.start`).
+[Text selection](#text-selection)). A click on the first row of a block marked `▸`/`▾` folds
+or unfolds it, as `select.toggle` does; other clicks do nothing else, so the keyboard stays
+with the input. Blocks are selected with the keyboard (`select.start`).
 
 The view follows the newest output. Scrolled up, it stays where it is while the conversation
 grows, and the row under it says how many rows are below (`↓ 124 rows below`, or

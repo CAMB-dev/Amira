@@ -47,6 +47,8 @@ The [setting](settings.md) `tui.mode` is deprecated and ignored. For one release
 
 The transcript contains your messages, streamed replies, thinking where the model supplies it, tool activity, questions and notices. In full-screen mode, PgUp/PgDn scroll; End returns to the newest output when the input is empty. Ctrl+F searches the transcript. Ctrl+Up selects a block; ↑/↓ move between blocks, Enter folds or unfolds, and `y` copies. Some terminals need the alternate bindings listed in [Keybindings](keybindings.md).
 
+Blocks with more to show (tool calls with output, thinking, sent messages with long pastes or images) have a triangle at the start of their first row: `▸` while folded, `▾` once unfolded (`>` and `v` with the ASCII theme). It sits in the second cell, where the tree line or the space after the block's symbol is, so `├─Ran true` and `├▸Ran bun test` keep their text in one column; a call with nothing more to show has no triangle. In full-screen mode a click on that row folds or unfolds the block, as Enter on a selected block does; dragging still selects text, and clicks on other rows only clear the selection. The conversation printed on exit has no triangles.
+
 Ctrl+O toggles summary and full tool output; from collapsed it returns to summary. `/verbose collapsed` selects collapsed, and `/verbose` without an argument still cycles all three levels. Alt+C copies the last reply as Markdown. In full-screen mode dragging selects and copies text; Shift+drag uses the terminal's own selection. Type `?` with an empty input to see the keys currently bound.
 
 ## Sending, steering and queueing
