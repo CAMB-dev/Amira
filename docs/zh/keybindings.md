@@ -94,7 +94,7 @@
 
 已加载且声明设置的扩展还提供 **Settings** 操作；独立文件列在 **Standalone** 分组中，只提供 Settings 和 Show details。`/ext config <name>` 可直接打开设置页面，使用 `/ext` 中显示的宿主生成文件名（例如 `my-extension`；与文件或包重名时追加 `-2`、`-3`）。也可以使用带引号的绝对路径：`/ext config "/path/to/my extension.ts"`、`/ext config "C:\\extensions\\my extension.ts"`。这些命令名称不会改变独立文件设置使用的绝对路径存储身份。实时预览不会改变保存值。上下键选择行，左右键或 `-` / `+` 调整数字，输入数字在范围内设置值，左右键循环选项，空格切换 on/off。文本和颜色使用单行输入。`ctrl+r` 将当前行重置为默认值。Enter 在页面内询问保存到用户还是项目设置，再次 Enter 保存并立即通知扩展。Esc 丢弃草稿。焦点行下方的说明会自动换行，不同于默认值的设置带有标记。
 
-在 `/provider` 中，方向键在 provider 卡片间移动，`/` 搜索卡片，Enter 打开选中 provider 的页面；Esc 先返回卡片墙，再关闭。字母键作用于选中的卡片或当前页面：`u` 选择模型、`e` 编辑、`k` 设置密钥、`t` 测试、`d` 删除、`a` 添加；ChatGPT 上 `c` Continue with ChatGPT、`s` 切换账号、`o` 退出登录、`m` Manage usage。全屏表单的多选字段支持直接输入过滤 ID 和标签，Backspace 编辑过滤内容，空格切换勾选，Ctrl+A 全选匹配过滤条件的选项或清空，Ctrl+X 反选这些选项，包括屏幕外的匹配行。过滤范围外的选择保留。Esc 先清除非空过滤内容，再取消表单。这些字段内按键不改变文本编辑器的绑定，Ctrl+S 仍用于保存。
+在 `/provider` 中，方向键在 provider 卡片间移动，`/` 搜索卡片，Enter 打开选中 provider 的页面；Esc 先返回卡片墙，再关闭。字母键作用于选中的卡片或当前页面：`u` 选择模型、`e` 编辑、`k` 设置密钥、`t` 测试、`d` 删除、`a` 添加；ChatGPT 上 `c` Continue with ChatGPT、`s` 切换到选中账号、`o` 退出选中账号、`m` Manage usage。全屏表单的多选字段支持直接输入过滤 ID 和标签，Backspace 编辑过滤内容，空格切换勾选，Ctrl+A 全选匹配过滤条件的选项或清空，Ctrl+X 反选这些选项，包括屏幕外的匹配行。过滤范围外的选择保留。Esc 先清除非空过滤内容，再取消表单。这些字段内按键不改变文本编辑器的绑定，Ctrl+S 仍用于保存。
 
 在 `/resume` 中直接输入会搜索标题和对话内容，匹配的文字显示在每行下方；Ctrl+D 在确认后删除选中的会话。
 

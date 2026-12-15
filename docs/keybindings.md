@@ -167,7 +167,7 @@ focused row, and values differing from defaults are marked.
 In `/provider`, arrows move between the provider cards, `/` searches them, and Enter opens
 the selected provider's page; Esc goes back to the cards, then closes. Letters act on the
 selected card or page: `u` use a model, `e` edit, `k` set key, `t` test, `d` remove, `a` add;
-on ChatGPT, `c` Continue with ChatGPT, `s` switch account, `o` sign out, `m` Manage usage. In full-screen form multiselects,
+on ChatGPT, `c` Continue with ChatGPT, `s` switch to and `o` sign out the selected account, `m` Manage usage. In full-screen form multiselects,
 typing filters IDs and labels, Backspace edits the filter, Space toggles, Ctrl+A selects all
 filtered options or clears them, and Ctrl+X inverts filtered options, including off-screen matches.
 Selections outside the filter are kept.
