@@ -124,11 +124,13 @@ While a `chatgpt` model is in use, the status line shows **Using ChatGPT plan ·
 You can sign in to more than one account. One account is active at a time:
 
 ```sh
-amira provider accounts chatgpt               # list accounts; the active one is marked
+amira provider accounts chatgpt
 amira provider accounts chatgpt --use b@example.com
-amira provider logout chatgpt                 # sign out the active account
-amira provider logout chatgpt --all           # sign out every account
+amira provider logout chatgpt
+amira provider logout chatgpt --all
 ```
+
+`accounts` lists the accounts and marks the active one; `--use` switches to another. `logout` signs out the active account, `--all` every account.
 
 The same actions are on the ChatGPT page of `/provider`. Signing out revokes the sign-in at OpenAI and deletes its tokens; the account stays listed so you can sign in again.
 

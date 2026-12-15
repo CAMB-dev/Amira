@@ -124,11 +124,13 @@ amira provider login chatgpt
 可以登录多个账号，同一时间只有一个账号处于活动状态：
 
 ```sh
-amira provider accounts chatgpt               # 列出账号，标记活动账号
+amira provider accounts chatgpt
 amira provider accounts chatgpt --use b@example.com
-amira provider logout chatgpt                 # 退出活动账号
-amira provider logout chatgpt --all           # 退出所有账号
+amira provider logout chatgpt
+amira provider logout chatgpt --all
 ```
+
+`accounts` 列出账号并标记活动账号；`--use` 切换到另一个账号。`logout` 退出活动账号，`--all` 退出所有账号。
 
 `/provider` 的 ChatGPT 页面提供同样的操作。退出登录会在 OpenAI 撤销该登录并删除令牌；账号仍保留在列表中，方便重新登录。
 

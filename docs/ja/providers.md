@@ -124,11 +124,13 @@ Amira で `/provider` を開き、**ChatGPT**、**Continue with ChatGPT** の順
 複数のアカウントでサインインできます。有効なアカウントは一度に 1 つです。
 
 ```sh
-amira provider accounts chatgpt               # アカウントの一覧（有効なものに印）
+amira provider accounts chatgpt
 amira provider accounts chatgpt --use b@example.com
-amira provider logout chatgpt                 # 有効なアカウントからサインアウト
-amira provider logout chatgpt --all           # すべてのアカウントからサインアウト
+amira provider logout chatgpt
+amira provider logout chatgpt --all
 ```
+
+`accounts` はアカウントを一覧表示し、有効なものに印を付けます。`--use` で別のアカウントに切り替えます。`logout` は有効なアカウントから、`--all` はすべてのアカウントからサインアウトします。
 
 同じ操作は `/provider` の ChatGPT ページにもあります。サインアウトすると OpenAI 側でサインインを取り消し、トークンを削除します。アカウントは一覧に残るので、もう一度サインインできます。
 
