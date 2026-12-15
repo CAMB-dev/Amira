@@ -59,6 +59,9 @@ function rowRecorder() {
   }
 }
 
+/** Wide enough that a short result is not cut: whether a call has more to show is not a matter of width. */
+const MORE_WIDTH = 200
+
 /** The words of rows past the marker column: what they say, whatever their layout. */
 function said(rows: readonly string[]): string {
   return rows
@@ -91,7 +94,7 @@ export class ToolBlock extends Block {
     | undefined
   /** Set by folding it: how much of it shows, whatever the global level. */
   folding: ToolDetailLevel | undefined
-  /** Whether its least and its full detail say different things, by version and width. */
+  /** Whether its least and its full detail say different things, by version. */
   #more: { key: string; value: boolean } | undefined
 
   #last = false
@@ -291,15 +294,22 @@ export class ToolBlock extends Block {
     return this.#hasMore(env) ? { row: 0 } : undefined
   }
 
-  /** Whether some detail level shows more than the least: output, a longer result, sub-agents. */
+  /**
+   * Whether some detail level shows more than the least: sub-agents, a result of more than one
+   * line, or (a short result) output the least level leaves out, such as a diff. Short results
+   * are drawn both ways once per version, at a fixed width, so frames and resizes cost nothing.
+   */
   #hasMore(env: BlockEnv): boolean {
     if (this.tree(env.nodes).length) return true
+    let nonEmpty = 0
+    for (const line of toolResultText(this.end!.result).split("\n"))
+      if (line.trim() && ++nonEmpty > 1) return true
     const presenter = env.presenters?.get(this.name)
-    const key = `${this.version}/${env.width}/${presenter ? 1 : 0}`
+    const key = `${this.version}/${presenter ? 1 : 0}`
     if (this.#more?.key === key) return this.#more.value
     const at = (detail: ToolDetailLevel) =>
       said(
-        finishedToolLines(env.theme, presenter, this.finished(), detail, env.width, { last: this.last }).map(
+        finishedToolLines(env.theme, presenter, this.finished(), detail, MORE_WIDTH, { last: this.last }).map(
           stripAnsi,
         ),
       )
@@ -338,7 +348,8 @@ export class ToolBlock extends Block {
 
 /**
  * Successful calls in a row that only looked around (read, searched, listed files), as one
- * row: "├ Read 2 files (a.ts, b.ts)  ▸". Unfolded, each call and its full output.
+ * row: "├─Read 2 files · Searched 1 pattern" (marked ▸ in front by the transcript). Unfolded,
+ * each call and its full output.
  */
 export class ExploredBlock extends Block {
   readonly kind = "tool"

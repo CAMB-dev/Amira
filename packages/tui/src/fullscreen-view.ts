@@ -441,7 +441,6 @@ export function createFullscreenView(host: ViewHost): TranscriptView {
     requestRender: () => renderer.requestRender(),
     showNote: (text) => host.showNote(text),
     terminal,
-    env: () => env(activeLeftWidth ?? geometry().width),
   })
 
   /**

@@ -8,7 +8,6 @@ import { Block, type BlockEnv, type FoldHead } from "./base.ts"
 export class DisplayBlock extends Block {
   readonly kind = "notice" as const
   #open: boolean | undefined
-  #headRows = 1
 
   constructor(
     readonly level: NoticeLevel,
@@ -20,7 +19,6 @@ export class DisplayBlock extends Block {
 
   lines(env: BlockEnv): string[] {
     const head = noticeLines(env.theme, this.level, this.text, env.width)
-    this.#headRows = head.length
     if (!this.options.details) return head
     const folded = this.isFolded(env)
     const chrome = chromeGlyphs(env.glyphs ?? { pointer: glyphs.pointer })
@@ -56,9 +54,11 @@ export class DisplayBlock extends Block {
     return this.#open !== undefined
   }
 
-  override foldHead(): FoldHead | undefined {
-    // Its cue ends the last row of its head.
-    return this.options.details ? { row: Math.max(0, this.#headRows - 1), drawn: true } : undefined
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
+    if (!this.options.details) return undefined
+    // Its cue ends the last row of its head, the notice above its details.
+    const head = noticeLines(env.theme, this.level, this.text, env.width).length
+    return { row: Math.max(0, Math.min(lines.length, head) - 1), drawn: true }
   }
 }
 

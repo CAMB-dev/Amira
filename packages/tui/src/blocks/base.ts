@@ -12,9 +12,15 @@ import {
 } from "@amira/tui-kit"
 import { messageTimestamp, timestampIn, userBandPaddingIn, userLines, userText } from "../format.ts"
 import { glyphs, viewEllipsis } from "../glyphs.ts"
-import { MARKER_WIDTH } from "../grid.ts"
+import { contentRoom, MARKER_WIDTH } from "../grid.ts"
 import type { ReplyRenderers } from "../markdown-nodes.ts"
-import { imageLabel, type SentImage, imageBytes as sentImageBytes, sentPieces } from "../sent-pastes.ts"
+import {
+  imageLabel,
+  type SentImage,
+  sentHides,
+  imageBytes as sentImageBytes,
+  sentPieces,
+} from "../sent-pastes.ts"
 import type { SpawnGroups, SubagentNode } from "../subagents.ts"
 import { type CopyRow, chromeRows, gutterRows, sliceCells } from "../text-selection.ts"
 import type { PresenterSource } from "../tool-view.ts"
@@ -291,7 +297,6 @@ export class LinesBlock extends Block {
 export class DetailNoticeBlock extends Block {
   readonly kind = "notice" as const
   #open: boolean | undefined
-  #headRows = 1
 
   constructor(
     readonly level: NoticeLevel,
@@ -307,7 +312,6 @@ export class DetailNoticeBlock extends Block {
 
   lines(env: BlockEnv): string[] {
     const head = noticeLines(env.theme, this.level, this.text, env.width)
-    this.#headRows = head.length
     const shown = this.#shown(env)
     const chrome = chromeGlyphs(env.glyphs ?? { pointer: glyphs.pointer })
     const cue = `  ${env.theme.muted(shown ? chrome.disclosureOpen : chrome.disclosureClosed)}`
@@ -337,9 +341,10 @@ export class DetailNoticeBlock extends Block {
     return this.#open !== undefined
   }
 
-  override foldHead(): FoldHead {
-    // Its cue ends the last row of its head.
-    return { row: Math.max(0, this.#headRows - 1), drawn: true }
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead {
+    // Its cue ends the last row of its head, the notice above its details.
+    const head = noticeLines(env.theme, this.level, this.text, env.width).length
+    return { row: Math.max(0, Math.min(lines.length, head) - 1), drawn: true }
   }
 }
 
@@ -441,9 +446,19 @@ export class UserBlock extends LinesBlock {
     return !this.#shows(env)
   }
 
-  override foldHead(_env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
-    // The first row of its text, under the band's padding.
-    return this.foldable() ? { row: userBandPaddingIn(lines) } : undefined
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
+    // The first row of its text, under the band's padding; only when unfolding shows more.
+    return this.#hides(env) ? { row: userBandPaddingIn(lines) } : undefined
+  }
+
+  /** Whether its previews leave something out, by version, width and whether images draw. */
+  #hidden: { key: string; value: boolean } | undefined
+
+  #hides(env: BlockEnv): boolean {
+    const key = `${this.version}/${env.width}/${env.images ? 1 : 0}`
+    if (this.#hidden?.key !== key)
+      this.#hidden = { key, value: sentHides(this.message, contentRoom(env.width), !!env.images) }
+    return this.#hidden.value
   }
 
   override get refolded(): boolean {
