@@ -28,7 +28,7 @@ for (const dialect of BUILTIN_DIALECTS) {
           role: "user",
           content: [...(imageOnly ? [] : [text]), { type: "image_url", image_url: { url } }],
         })
-      } else if (dialect.id === "openai-responses") {
+      } else if (dialect.id === "openai-responses" || dialect.id === "openai-responses-chatgpt") {
         expect(seen.body.input[0]).toEqual({
           type: "message",
           role: "user",

@@ -53,8 +53,11 @@ export interface ProviderSettings {
   apiKeyEnv?: string
   /** Variables tried in order when apiKeyEnv is unset. */
   apiKeyEnvFallbacks?: string[]
-  /** Selects stored, environment or no key; omitted keeps environment-then-auth.json resolution. */
-  keySource?: "auth" | "env" | "none"
+  /**
+   * Selects stored, environment or no key; omitted keeps environment-then-auth.json resolution.
+   * "oauth": a sign-in supplies the token (the ChatGPT plan provider).
+   */
+  keySource?: "auth" | "env" | "none" | "oauth"
   headers?: Record<string, string>
   compat?: ProviderCompat
   /** The model catalog's (models.dev) id for this provider, or false to not use the catalog (D51). */

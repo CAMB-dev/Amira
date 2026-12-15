@@ -52,12 +52,23 @@ export class ResponsesAccumulator {
   /** Compaction items the response produced (a compaction_trigger request should make one). */
   readonly compactions: CompactionItem[] = []
   readonly #onProgress: (() => void) | undefined
+  readonly #dialect: string
+  readonly #errorOf: (raw: unknown) => { error: ModelError; retryable: boolean }
   #terminal: StreamEvent | undefined
 
-  /** `onProgress` is called for the server's compaction progress events. */
-  constructor(model: ModelRef, onProgress?: () => void) {
+  /**
+   * `onProgress` is called for the server's compaction progress events. `dialect` signs the
+   * reasoning and output items (default openai-responses); `errorOf` maps failed responses.
+   */
+  constructor(
+    model: ModelRef,
+    onProgress?: () => void,
+    opts: { dialect?: string; errorOf?: (raw: unknown) => { error: ModelError; retryable: boolean } } = {},
+  ) {
     this.message = { role: "assistant", content: [], model }
     this.#onProgress = onProgress
+    this.#dialect = opts.dialect ?? RESPONSES_DIALECT
+    this.#errorOf = opts.errorOf ?? responsesError
   }
 
   /** The done or error event once the response has finished. */
@@ -125,12 +136,14 @@ export class ResponsesAccumulator {
         this.#terminal = this.end(ev.response?.incomplete_details?.reason)
         break
       case "response.failed": {
-        const { error, retryable } = responsesError(ev.response?.error ?? "the response failed")
+        const { error, retryable } = this.#errorOf(ev.response?.error ?? "the response failed")
         this.#terminal = this.fail(error, retryable)
         break
       }
       case "error": {
-        const { error, retryable } = responsesError(ev.error ?? { code: ev.code, message: ev.message })
+        const { error, retryable } = this.#errorOf(
+          ev.error ?? { code: ev.code, message: ev.message, param: ev.param },
+        )
         this.#terminal = this.fail(error, retryable)
         break
       }
@@ -192,7 +205,7 @@ export class ResponsesAccumulator {
       }
       if (typeof item.encrypted_content === "string" && item.encrypted_content) {
         r.block.signature = {
-          dialect: RESPONSES_DIALECT,
+          dialect: this.#dialect,
           value: encodeReasoning({
             ...(typeof item.id === "string" ? { id: item.id } : {}),
             encrypted_content: item.encrypted_content,
@@ -229,7 +242,7 @@ export class ResponsesAccumulator {
   #sign(key: string) {
     const block = this.#texts.get(key)
     const meta = this.#messages.get(key)
-    if (block && meta) block.signature = { dialect: RESPONSES_DIALECT, value: encodeMessage(meta) }
+    if (block && meta) block.signature = { dialect: this.#dialect, value: encodeMessage(meta) }
   }
 
   *#text(key: string, delta: unknown): Generator<StreamEvent> {

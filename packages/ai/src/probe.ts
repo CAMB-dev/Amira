@@ -86,6 +86,23 @@ export async function listModels(ep: ProbeEndpoint, opts: ProbeOptions = {}): Pr
         }),
       )
     }
+    case "openai-responses-chatgpt": {
+      // ChatGPT plan models: `models[]` (not `data`), only those meant to be listed, in order.
+      const body = await get(`${base}/models`, ep.apiKey ? { authorization: `Bearer ${ep.apiKey}` } : {})
+      if (!Array.isArray(body?.models))
+        throw new ProbeError(`${host(base)} answered without a model list ("models")`, "format")
+      return uniq(
+        body.models.flatMap((m: any): ListedModel[] => {
+          if (typeof m?.slug !== "string" || !m.slug || m.visibility !== "list") return []
+          return [
+            {
+              id: m.slug,
+              ...(typeof m.display_name === "string" && m.display_name ? { name: m.display_name } : {}),
+            },
+          ]
+        }),
+      )
+    }
     case "anthropic-messages": {
       const root = /\/v1$/.test(base) ? base : `${base}/v1`
       const headers: Record<string, string> = {

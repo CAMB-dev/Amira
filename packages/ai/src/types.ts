@@ -238,6 +238,8 @@ export interface ModelError {
   message: string
   status?: number
   code?: string
+  /** The request parameter the provider blamed (an error body's `param`), when it named one. */
+  param?: string
   /** What kind of failure it is (errors.ts); the ai client sets it on the errors it hands out. */
   kind?: ModelErrorKind
   /** The host the request went to, set by the ai client, for messages ("Cannot reach api.x.com"). */

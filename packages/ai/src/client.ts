@@ -16,6 +16,7 @@ import {
   type NativeCompaction,
 } from "./native-compaction.ts"
 import type { ProbeEndpoint } from "./probe.ts"
+import type { CapabilityMemory, RequestCapabilities } from "./provider-auth.ts"
 import { isNoModel, type ProviderConfig, resolveModelInfo } from "./providers.ts"
 import { type RateClock, RateLimiters } from "./rate-limiter.ts"
 import { requestBoundaryFetch } from "./request-boundary.ts"
@@ -63,9 +64,11 @@ export interface AiOptions {
   webSearch?: boolean
   /** Keeps the ways of server-side compaction that failed as unsupported between runs. */
   compactionMemory?: CompactionMemory
+  /** Keeps request features a provider refused (per provider, account and model) between runs. */
+  capabilityMemory?: CapabilityMemory
 }
 
-type CredentialSource = "explicit" | "env" | "stored" | "none"
+type CredentialSource = "explicit" | "env" | "stored" | "oauth" | "none"
 
 export interface Ai {
   /** Resolves "provider/model" (the model id may itself contain slashes). */
@@ -161,7 +164,8 @@ export function createAi(opts: AiOptions = {}): Ai {
   const storedKeys: Record<string, string> = Object.assign(Object.create(null), opts.apiKeys)
 
   const credentialOf = (p: ProviderConfig): { source: CredentialSource; apiKey: string | undefined } => {
-    if (p.keySource === "none") return { source: "none", apiKey: undefined }
+    if (p.auth) return { source: "oauth", apiKey: undefined }
+    if (p.keySource === "none" || p.keySource === "oauth") return { source: "none", apiKey: undefined }
     if (p.apiKey !== undefined) return { source: "explicit", apiKey: p.apiKey.trim() || undefined }
     if (p.keySource !== "auth") {
       const fromEnv = keyFromEnv(p, env)
@@ -180,7 +184,7 @@ export function createAi(opts: AiOptions = {}): Ai {
     }
   }
   const hasKey = (p: ProviderConfig) =>
-    p.keySource === "none" || !p.apiKeyEnv || Boolean(credentialOf(p).apiKey)
+    p.auth ? p.auth.ready() : p.keySource === "none" || !p.apiKeyEnv || Boolean(credentialOf(p).apiKey)
 
   const unknownProvider = (id: string) => {
     const ids = [...providers.keys()]
@@ -197,7 +201,8 @@ export function createAi(opts: AiOptions = {}): Ai {
   /** What a dialect needs to reach the provider, or why no request can be sent. */
   const contextOf = (p: ProviderConfig, signal: AbortSignal): DialectContext | string => {
     const endpoint = endpointOf(p)
-    if (p.keySource !== "none" && p.apiKeyEnv && !endpoint.apiKey) {
+    if (p.keySource === "oauth" && !p.auth) return `provider ${p.id} has no sign-in`
+    if (!p.auth && p.keySource !== "none" && p.apiKeyEnv && !endpoint.apiKey) {
       const names = [p.apiKeyEnv, ...(p.apiKeyEnvFallbacks ?? [])].join(" or ")
       return `${names} is not set; export it to use provider ${p.id}`
     }
@@ -207,6 +212,28 @@ export function createAi(opts: AiOptions = {}): Ai {
       fetch: requestBoundaryFetch(doFetch),
       ...(opts.userAgent !== undefined ? { userAgent: opts.userAgent } : {}),
       ...(p.compat ? { compat: p.compat } : {}),
+      ...(p.auth ? { auth: p.auth } : {}),
+    }
+  }
+
+  /** What this provider, account and model refused before, when a memory is kept. */
+  const capabilitiesOf = (p: ProviderConfig, modelId: string): RequestCapabilities | undefined => {
+    const memory = opts.capabilityMemory
+    if (!memory) return undefined
+    const key = `${p.id}\n${p.auth?.account?.() ?? ""}\n${modelId}`
+    return {
+      disabled: () => {
+        try {
+          return memory.disabled(key)
+        } catch {
+          return []
+        }
+      },
+      disable: (capability, reason) => {
+        try {
+          memory.disable(key, capability, reason)
+        } catch {}
+      },
     }
   }
 
@@ -408,8 +435,10 @@ export function createAi(opts: AiOptions = {}): Ai {
       const dialect = dialects.get(req.model.dialect)
       if (!dialect) return failed(req, `unknown dialect "${req.model.dialect}"`, "unknown_dialect")
       const sig = signal ?? new AbortController().signal
-      const ctx = contextOf(p, sig)
-      if (typeof ctx === "string") return failed(req, ctx, "missing_api_key")
+      const resolved = contextOf(p, sig)
+      if (typeof resolved === "string") return failed(req, resolved, "missing_api_key")
+      const capabilities = capabilitiesOf(p, req.model.id)
+      const ctx = capabilities ? { ...resolved, capabilities } : resolved
       // Signed reasoning, output items, checkpoints and server tools' items go back only where
       // they came from (canReplay, canReplayServerTool); elsewhere they go as text.
       const host = hostOf(p.baseUrl)

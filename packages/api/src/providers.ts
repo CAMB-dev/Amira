@@ -1,8 +1,8 @@
 import type { ContextWindowSource } from "@amira/ai"
 import type { ModelSettings, ProviderSettings } from "./settings.ts"
 
-/** Where a provider's API key comes from. */
-export type ProviderKeySource = "auth" | "env" | "none"
+/** Where a provider's API key comes from; "oauth": a sign-in (Sign in with ChatGPT) supplies tokens. */
+export type ProviderKeySource = "auth" | "env" | "none" | "oauth"
 
 /** A vendor from the model catalog, with a protocol and endpoint when supported. */
 export interface ProviderVendor {

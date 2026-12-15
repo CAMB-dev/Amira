@@ -1,3 +1,4 @@
+import type { ProviderAuth, RequestCapabilities } from "./provider-auth.ts"
 import type { AssistantMessage, ModelError, ModelRequest, StreamEvent, Usage } from "./types.ts"
 
 /** Credentials and endpoint a dialect talks to, resolved from a provider config. */
@@ -48,6 +49,10 @@ export interface DialectContext {
   fetch: typeof fetch
   userAgent?: string
   compat?: ProviderCompat
+  /** Where the access token comes from when the provider signs in instead of using a key. */
+  auth?: ProviderAuth
+  /** Request features this provider, account and model refused before (and remembers). */
+  capabilities?: RequestCapabilities
 }
 
 /**
