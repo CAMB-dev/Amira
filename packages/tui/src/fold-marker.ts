@@ -8,11 +8,23 @@ import type { TranscriptPane } from "./transcript-pane.ts"
 /** The column of the marker: the second cell of the marker column, after the block's own glyph. */
 const MARKER_COL = 1
 
+/** The fold head last found for a block: one look per drawing of its lines in a frame. */
+const heads = new WeakMap<Block, { lines: readonly string[]; env: BlockEnv; head: FoldHead | undefined }>()
+
 /** Its fold head, when `line` of its `lines` is that head. */
-function headAt(block: Block, lines: readonly string[], line: number, env: BlockEnv): FoldHead | undefined {
+export function headAt(
+  block: Block,
+  lines: readonly string[],
+  line: number,
+  env: BlockEnv,
+): FoldHead | undefined {
   if (line < 0 || line >= lines.length) return undefined
-  const head = block.foldHead(env, lines)
-  return head?.row === line ? head : undefined
+  let hit = heads.get(block)
+  if (hit?.lines !== lines || hit.env !== env) {
+    hit = { lines, env, head: block.foldHead(env, lines) }
+    heads.set(block, hit)
+  }
+  return hit.head?.row === line ? hit.head : undefined
 }
 
 /** ▸ while it shows less than it can, ▾ once it shows all; ASCII themes use > and v. */
@@ -53,25 +65,34 @@ export function withCell(line: string, col: number, cell: string): string {
   return `${text(0, at)}${cell}${before}${text(at + 1)}`
 }
 
-/**
- * A click at a row of the viewport: when it is the head of a foldable block, folds or unfolds
- * it. A view that follows the end goes on following, unless the head would leave it: then the
- * block's start becomes the top row. A scrolled view keeps its top, so the head stays put.
- * False when the row is no such head.
- */
-export function foldAt(pane: TranscriptPane, row: number, env: BlockEnv): boolean {
+/** A row of the transcript, for a click: the block and its line under the press. */
+export interface FoldTarget {
+  block: Block
+  line: number
+}
+
+/** The fold head at a row of the viewport in the last frame, if one is there. */
+export function foldTargetAt(pane: TranscriptPane, row: number): FoldTarget | undefined {
   const r = pane.rowAt(row)
-  if (!r) return false
-  const { block, line } = r
-  if (!headAt(block, pane.lines(block, env), line, env) || !block.foldable(env)) return false
+  const env = pane.env
+  if (!r || !env) return undefined
+  if (!headAt(r.block, pane.lines(r.block, env), r.line, env) || !r.block.foldable(env)) return undefined
+  return { block: r.block, line: r.line }
+}
+
+/**
+ * A click released on `row`, pressed on `target`: when the row still shows that head (output
+ * streaming in can move rows), folds or unfolds its block with the env of the last frame.
+ * The rows above the head stay where they are, so it keeps its screen row: a view that
+ * followed the end stops following when it must to keep it there, and follows again when the
+ * rest fits, as scrolling does. False when the row shows something else.
+ */
+export function foldAt(pane: TranscriptPane, row: number, target: FoldTarget): boolean {
+  const now = foldTargetAt(pane, row)
+  const env = pane.env
+  if (!env || now?.block !== target.block || now.line !== target.line) return false
   const view = pane.viewState()
-  const height = pane.padding + pane.layout.length
-  block.toggleFold(env)
-  if (view.following) {
-    // A trial frame; the real one follows.
-    pane.render(env, height)
-    if (!pane.layout.some((x) => x.block === block && x.line === line))
-      pane.restoreView({ following: false, unseen: view.unseen, anchor: { block, offset: 0 } })
-  }
+  if (view.top) pane.restoreView({ ...view, following: false, anchor: view.top })
+  target.block.toggleFold(env)
   return true
 }

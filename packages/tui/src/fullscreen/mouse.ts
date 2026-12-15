@@ -1,6 +1,6 @@
 import { type MouseInput, MULTI_CLICK_MS, modes, osc, type Terminal } from "@amira/tui-kit"
-import type { Block, BlockEnv } from "../blocks/base.ts"
-import { foldAt } from "../fold-marker.ts"
+import type { Block } from "../blocks/base.ts"
+import { type FoldTarget, foldAt, foldTargetAt } from "../fold-marker.ts"
 import { mouseLabels, mousePasteHint } from "../mouse-labels.ts"
 import type { TranscriptPane } from "../transcript-pane.ts"
 
@@ -25,8 +25,6 @@ export interface MouseDeps {
   requestRender: () => void
   showNote: (text: string) => void
   terminal: Terminal
-  /** What blocks are drawn with now: a click on a block's head folds it with this. */
-  env?: () => BlockEnv
 }
 
 export function createMouse(deps: MouseDeps) {
@@ -41,8 +39,11 @@ export function createMouse(deps: MouseDeps) {
   let leftTop = false
   /** Whether the left button went down in the transcript: its release copies. */
   let armed = false
-  /** A single press in the transcript that has not moved off its cell: released, it is a click. */
-  let click: { x: number; y: number } | undefined
+  /**
+   * A single plain press on a block's fold head that has not moved off its cell: released
+   * there, on the same head, it folds or unfolds the block.
+   */
+  let click: { x: number; y: number; target: FoldTarget } | undefined
 
   /**
    * Scrolls every EDGE_SCROLL_MS while the drag is held at the edge of the transcript: on its
@@ -89,6 +90,8 @@ export function createMouse(deps: MouseDeps) {
 
   function mouse(e: MouseInput): boolean {
     if (e.action === "wheel") {
+      // The rows move under the mouse: a press before it is no click.
+      click = undefined
       if (e.button === "up") pane.scrollBy(-WHEEL_ROWS)
       else if (e.button === "down") pane.scrollBy(WHEEL_ROWS)
       return true
@@ -137,7 +140,10 @@ export function createMouse(deps: MouseDeps) {
       const count = again ? (lastPress!.count % 3) + 1 : 1
       lastPress = { x: e.x, y: e.y, at: now, count }
       armed = e.y >= 0 && e.y < paneRows()
-      click = armed && count === 1 ? { x: e.x, y: e.y } : undefined
+      // With a modifier held, a press is no click (Shift is the terminal's own selection).
+      const target =
+        armed && count === 1 && !e.ctrl && !e.alt && !e.shift ? foldTargetAt(pane, e.y) : undefined
+      click = target ? { x: e.x, y: e.y, target } : undefined
       if (!armed) return true
       pane.select(undefined)
       if (count === 2) pane.selectWord(e.y, e.x)
@@ -151,10 +157,11 @@ export function createMouse(deps: MouseDeps) {
       return true
     }
     if (e.action === "drag") {
-      if (!pane.dragging) return true
-      // Moved off: the next press is no double click, and this one no click.
-      if (!near(lastPress)) lastPress = undefined
+      // Moved off its cell, even back again, a press is no click.
       if (click && (click.x !== e.x || click.y !== e.y)) click = undefined
+      if (!pane.dragging) return true
+      // Moved off: the next press is no double click.
+      if (!near(lastPress)) lastPress = undefined
       // Keep screen coordinates: the selection view clamps against each frame's current overlay.
       pane.dragTo(e.y, e.x)
       edgeScroll(e.y)
@@ -164,10 +171,10 @@ export function createMouse(deps: MouseDeps) {
     stopDrag()
     const clicked = click && click.x === e.x && click.y === e.y && !pane.hasText ? click : undefined
     click = undefined
-    if (clicked && armed && deps.env && foldAt(pane, clicked.y, deps.env())) {
-      // A click on a block's head folds or unfolds it; a quick second one does so again.
+    if (clicked && armed && foldAt(pane, clicked.y, clicked.target)) {
+      // A click on a block's head folds or unfolds it. The press stays the last one, so a
+      // quick second press selects a word there (a third, the line), as on any row.
       armed = false
-      lastPress = undefined
       requestRender()
       return true
     }

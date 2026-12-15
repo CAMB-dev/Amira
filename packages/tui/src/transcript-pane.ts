@@ -114,7 +114,8 @@ export class TranscriptPane {
   /** The first row of the last frame. */
   private top: Position | undefined
   private frame = 0
-  private env: BlockEnv | undefined
+  /** What the last frame was drawn with (read only outside). */
+  env: BlockEnv | undefined
   private height = 1
   /** Nonselectable top rows drawn over the transcript, without changing its height. */
   private overlayRows = 0

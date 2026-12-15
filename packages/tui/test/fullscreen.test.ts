@@ -797,7 +797,8 @@ test("a click selects no block: a draft keeps Enter, typing types; right-click s
   terminal.send("go\r")
   await shows("first answer")
   await idle()
-  const row = screen.lines.findIndex((l) => l.includes("read a.ts"))
+  // A reply row: a click on the call's head would fold it (and hold the view there).
+  const row = screen.lines.findIndex((l) => l.includes("first answer"))
   expect(row).toBeGreaterThanOrEqual(0)
   terminal.send("next question")
   await shows("│ › next question")
