@@ -317,7 +317,7 @@ D111 为 `ExtensionAPI` 增加必需的 `readonly dataDir: string` 属性。`api
 
 ### 工具结果与展示器行
 
-工具结果的 `content` 是发给模型的文本或图片。可选的 `details` 保存展示器所需的结构化数据，默认只在当前运行中保留。在结果上设置 `persistDetails: true`，即可将这些数据的 JSON 快照保存在会话历史中，供恢复后的对话记录和 `/agents` 使用。内置 provider 序列化器不会将 details 发给模型。
+工具结果的 `content` 是发给模型的文本或图片。可选的 `details` 保存展示器所需的结构化数据，默认只在当前运行中保留。在结果上设置 `persistDetails: true`，即可将这些数据的 JSON 快照保存在会话历史中，供恢复后的对话记录和子 agent 查看器使用。内置 provider 序列化器不会将 details 发给模型。
 
 每个结果最多持久保存 **16 KiB（16,384 字节）的序列化 UTF-8 details**，计入 JSON 引号和转义字符。超出上限，或无法序列化的值（如循环引用或 `BigInt`）会被**丢弃，而不是截断**。实时展示器仍能收到原始 details；历史记录则回退到已保存的结果文本或输出文件的预览。因此，`content` 必须在没有 details 时也能表达结果。旧会话仍可加载；`ask_user` 不会从旧记录的文本中推断所选选项。
 
@@ -345,9 +345,11 @@ TUI 启动时通过终端背景探测选择明暗主题（优先 OSC 11，其次
 
 命令默认会将输入的 slash 命令行回显到对话记录中。在传给 `api.registerCommand()` 的 `CommandDefinition` 上设置 `echo: false`，即可在全屏 TUI 中省略这一行，例如用于 `/btw <question>`。这只隐藏前端的输入回显：命令自身的输出（`ctx.print`、通知和视图）仍照常显示，输入历史（↑）也仍会记录该行。打印模式和 RPC 的行为不变。
 
+在 `CommandDefinition` 上设置 `hidden: true`，命令就不会出现在命令列表、补全和 `/help` 列表中，但完整输入时仍可运行；内置的 `/agents` 和 `/jobs`（`/tasks` 的别名）就使用了它。`ctx.commands()` 不包含隐藏命令；`ctx.commands({ hidden: true })` 会包含它们并标记 `hidden: true`，`/help agents` 正是借此仍能描述这类命令。API 0.1.77 新增。
+
 ### 全屏与停靠视图
 
-通过 `api.registerView()` 注册 `ViewDefinition`，命令用 `ctx.openView?.({ kind, data, state })` 打开它，可选的 `state` 为初始 `Partial<UiState>`。视图返回结构化的 `ViewLine` 对象；前端负责终端、换行、滚动、输入提示和确认。`subagent` 类型和 `/agents` 命令由内置 agent 扩展注册。没有加载该扩展时，从对话中的子 agent 块打开视图会提示实时视图不可用。
+通过 `api.registerView()` 注册 `ViewDefinition`，命令用 `ctx.openView?.({ kind, data, state })` 打开它，可选的 `state` 为初始 `Partial<UiState>`。视图返回结构化的 `ViewLine` 对象；前端负责终端、换行、滚动、输入提示和确认。`subagent` 类型和任务中心所用的 `agent.tasks` 服务由内置 agent 扩展注册。没有加载该扩展时，从对话中的子 agent 块打开视图会提示实时视图不可用。
 
 终端能传递 F6 时，F6 在所有显示主输入框的视图（见下文）与主输入框之间切换焦点，包括默认视图。可配置的 `view.focus` action 默认绑定为 `["f6", "ctrl+tab"]`；终端能传递 Ctrl+Tab 时，它也是别名，但 Windows Terminal 可能截获它，旧式终端可能将其报告为普通 Tab。F6 可避开这些 Ctrl+Tab 问题，但 VS Code 集成终端默认会截获 F6，因为 `terminal.integrated.commandsToSkipShell` 中包含 `workbench.action.focusNextPart`。可在 VS Code 设置的 `terminal.integrated.commandsToSkipShell` 中添加 `"-workbench.action.focusNextPart"`，或将 Amira 的 `view.focus` 重新绑定到终端能传递的按键。单独的 Shift+Tab 不能绑定到 `view.focus`；它保留用于权限模式切换和视图反向导航。默认视图仍可用 Tab，提示继续显示 `tab→input/view`，不显示 F6。设置 `ViewDefinition.needsTab: true` 可保留 Tab/Shift+Tab 用于组件导航或视图快捷键；默认焦点提示显示 `f6→input/view`，而不是 Ctrl+Tab。宿主焦点切换从不占用 Shift+Tab。内置子 agent 视图声明此选项。`/`、`i`、可打印键路由、Esc 和焦点样式见[扩展视图](keybindings.md#扩展视图)。已激活的视图内输入框和输入提示仍接收自身输入。
 
@@ -576,7 +578,7 @@ api.registerCommand({
 
 ### 子 agent 控制
 
-从 `@amira/api` 导入 `subagentTranscriptText(info, messages, all, now?)`，可将子 agent 的对话渲染为紧凑的纯文本。`/agents` 和 `/tasks` 在无法打开实时视图时使用它。即使收到通知或追问，它也会保留子 agent 原始任务的边界，包含工具调用、结果预览及完整的最终回复。格式化和消息筛选辅助函数属于内部实现；不要从其他扩展或内部包子路径导入它们。
+从 `@amira/api` 导入 `subagentTranscriptText(info, messages, all, now?)`，可将子 agent 的对话渲染为紧凑的纯文本。任务中心在子 agent 上按 `p` 时使用它，在实时视图无法打开时按 Enter 也会使用它；打印模式的摘要只列出状态。即使收到通知或追问，它也会保留子 agent 原始任务的边界，包含工具调用、结果预览及完整的最终回复。格式化和消息筛选辅助函数属于内部实现；不要从其他扩展或内部包子路径导入它们。
 
 `SessionControl.messageSubagent(id, text)` 向后代子 agent 发送用户消息：运行中会在下一次模型调用前收到，空闲的持久子 agent 会开始新一轮，排队中的子 agent 仅在获得执行名额后收到。消息以用户身份记录在子 agent 的对话及总线事件中，而不是父模型通知。未知、已结束或正在停止的子 agent 返回 false。`pauseSubagent(id)` 在下一次模型调用前暂停，允许当前模型或工具调用完成，不中止工作或丢失结果；`resumeSubagent(id)` 解除暂停。暂停状态通过 `SubagentInfo.status` 和 `subagent.state` 的 paused 表示。已获准执行的暂停子 agent 仍占用树及组的并发名额，不会为其他子 agent 释放名额；暂停时仍可停止。暂停仅适用于运行中的子 agent，不适用于排队或空闲状态；未知、已结束或已处于目标状态时，暂停及恢复返回 false。此暂停独立于扩展的消息队列（包括 swarm 的暂停），恢复一方不会解除另一方。
 
@@ -584,7 +586,7 @@ RPC 客户端使用 `subagent.message` 携带 `{ sessionId, text }`，使用 `su
 
 ### 声明式视图组件（Experimental，实验功能）
 
-D104 L3 为 `ViewDefinition` 增加实验性的 `ui(data, ctx): UiNode`，不改变 `API_VERSION`。所有类型均从 `@amira/api` 导入，无需依赖 TUI 或 tui-kit。视图提供 `ui` 或原有的 `render`；提供 `ui` 后，它会替代标题、页眉和逐行渲染的屏幕内容，但仍必须提供 `title`，供窗口或错误回退使用。原有纯 `ViewLine` 视图（包括 `/agents` 和任务视图）的行为不变。
+D104 L3 为 `ViewDefinition` 增加实验性的 `ui(data, ctx): UiNode`，不改变 `API_VERSION`。所有类型均从 `@amira/api` 导入，无需依赖 TUI 或 tui-kit。视图提供 `ui` 或原有的 `render`；提供 `ui` 后，它会替代标题、页眉和逐行渲染的屏幕内容，但仍必须提供 `title`，供窗口或错误回退使用。原有纯 `ViewLine` 视图（包括子 agent 视图和后台任务视图）的行为不变。
 
 ```ts
 import type { ViewDefinition } from "@amira/api"
@@ -658,6 +660,8 @@ host 在 before 拦截器和审批之前固定 `shellKind()` 的结果，并通�
 命令可以调用 `ctx.openRewind()` 打开与连按两次 Esc 相同的回退选择器；只有具备该选择器的前端（终端 UI）才提供这个方法，选择器暂时无法打开时（例如轮次进行中）返回 false。
 
 同样，`ctx.openExtensionManager()` 基于 `ctx.session.extensionAdmin` 打开终端 UI 的扩展管理器（即 `/ext` 打开的界面）。暂时无法打开时（例如另一个对话框占据屏幕）返回 false；用户关闭管理器且其中启动的操作完成后返回 true；中止命令的 signal 会关闭管理器并取消这些操作。宿主支持时，`extensionAdmin.contents(name, scope)` 给出已安装包在本会话中注册的内容（`commands`、`tools`、`settings`，该副本未加载时 `loaded` 为 false）以及 README 的第一段；`search` 返回的索引条目带有 `engine`、`tags`、`homepage` 和 `source`，`list` 返回的已安装包带有清单中的 `engine`、`sourceType`、`pinned` 和 `installedAt`。
+
+`ctx.openTasks(source, options)` 基于 `TasksSource` 打开终端 UI 的任务中心（即 `/tasks` 打开的界面）；`TasksHubOptions.tab` 是打开时所在的 `TasksTab`（`all`、`agents`、`jobs` 或 `worktrees`，默认 `all`）。source 的 `entries()` 列出 `TaskEntry` 行：`id`、所属的 `tab`、`kind`、可选的 agent 状态 `state`、`live`、`title`、嵌套深度 `depth`、简短的 `aside`（任务中心会缩写较大的计数，如 `+1.2k`）以及 `warn` 标记。条目在每次重绘时都会读取，有任务运行时每秒多次，因此要保持轻量。详情窗格显示条目的 `TaskDetails`：标签/值形式的 `TaskFact` 和最新几行 `tail`，来自条目本身以及可选的 `details(id)`；任务中心只为选中的条目调用后者：读取对话记录、日志或文件的工作都放在这里，并加以缓存，最多大约每秒重新收集一次。可选的 `refresh()` 重新加载 `entries()` 无法同步读取的内容；读取条目的一方要先调用它（任务中心在打开时、每次操作后以及某个未结束条目结束时调用），失败时显示为提示，之前读取的条目仍可使用。可选的 `view(id)`（任务中心打开的 `FrontendView`，在其中按 Esc 返回）、`print(id)`、`stop(ids)`、`review(id)`（使用创建该 source 的命令的对话框；期间任务中心隐藏）、`merge(id)`、`keep(id)` 和 `discard(id)` 提供任务中心的按键功能。操作返回 `TaskOutcome`：其 `text` 打印到主对话，一行的 `summary`（默认取第一行）显示在任务中心的操作行。暂时无法打开时（另一个全屏视图或对话框占据屏幕、另一个对话在前台，或 signal 已中止），`openTasks` 返回 false；任务中心关闭或将屏幕交给某个视图后返回 true；没有任务中心的前端不设置它。内置 agent 扩展以 `agent.tasks` 服务提供其子 agent 和保留的 worktree（`useService("agent.tasks")?.(ctx)` 返回绑定到该命令上下文的 `TasksSource`）。`openTasks`、tasks 相关类型和该服务均在 API 0.1.77 中新增。
 
 `SessionControl.rewind(index)` 默认恢复已捕获的文件修改。如果没有扩展接管文件恢复，而 core 的文件历史已禁用、不可用或已清理，调用会拒绝并说明原因，不会静默退化为仅回退对话。拒绝时对话保持不变。要仅回退对话，请显式传入 `{ restoreFiles: false }`。`planRewind(index)` 可预览恢复是否可用，并通过 `note` 说明原因。
 
@@ -794,7 +798,7 @@ api.registerWorkspaceProvider(provider)
 
 ### 后台任务
 
-`ExtensionAPI.backgroundJobs` 是扩展级视图：它只能启动任务，并列出、读取、等待、停止和订阅本扩展自己启动的任务；它不能配置 host 注册表、停止全部任务、关闭会话或在根会话之间转移任务。`/jobs` 命令和 TUI 面板等内置前端代码使用仅供 host 使用的 `hostBackgroundJobs()` 能力，因此仍能看到工具启动的会话任务；工具执行器应使用会话级的 `ctx.backgroundJobs`，因为这个公共边界会携带任务所有权和可见性。
+`ExtensionAPI.backgroundJobs` 是扩展级视图：它只能启动任务，并列出、读取、等待、停止和订阅本扩展自己启动的任务；它不能配置 host 注册表、停止全部任务、关闭会话或在根会话之间转移任务。任务中心的后台任务列表和 TUI 面板等内置前端代码使用仅供 host 使用的 `hostBackgroundJobs()` 能力，因此仍能看到工具启动的会话任务；工具执行器应使用会话级的 `ctx.backgroundJobs`，因为这个公共边界会携带任务所有权和可见性。
 
 启动任务时提供 `command`、`argv`、`cwd`、`env` 和 `shell`。会话 host 会自动记录子 agent 的所有者；主会话可以看到自己的任务和所有子 agent 的任务，子 agent 只能看到自己的任务。`list`、`get`、`running`、`output`、`tail` 和 `stop` 都会执行可见性检查，不可访问的任务会按不存在处理。
 

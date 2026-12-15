@@ -2,7 +2,15 @@ import { statSync } from "node:fs"
 import { type ProviderAuth, ProviderAuthError } from "@amira/ai"
 import { type FileLock, waitFileLock } from "@amira/core"
 import { ChatgptAuthError, ChatgptOAuth, hasPlanScope, type OAuthOptions, type TokenSet } from "./oauth.ts"
-import { type ChatgptAccount, type ChatgptAuth, readChatgptAuth, updateChatgptAuth } from "./store.ts"
+import {
+  type ChatgptAccount,
+  type ChatgptAuth,
+  hasTokens,
+  readChatgptAuth,
+  rememberedOf,
+  sameEmail,
+  updateChatgptAuth,
+} from "./store.ts"
 
 /** Refresh this long before the access token expires. */
 export const REFRESH_MARGIN_MS = 5 * 60_000
@@ -23,8 +31,23 @@ export interface ChatgptAccountInfo {
   email?: string
   name?: string
   active: boolean
-  /** The sign-in no longer works or was signed out: sign in again to use it. */
+  /** The sign-in no longer works (it was refused): sign in again to use it. */
   signedOut: boolean
+}
+
+/** A registration signed out of: not an account any more, but signing in again reuses it. */
+export interface ChatgptRememberedInfo {
+  /** Its issued client id. */
+  id: string
+  email?: string
+  lastSignedInAt?: number
+}
+
+/** What a sign-in is for: a listed account, or a remembered registration (`remembered`). */
+export interface ChatgptLoginTarget {
+  id: string
+  email?: string
+  remembered: boolean
 }
 
 export interface ChatgptAccountsOptions extends OAuthOptions {
@@ -37,9 +60,9 @@ export interface ChatgptAccountsOptions extends OAuthOptions {
 }
 
 export interface ChatgptLoginOptions {
-  /** Signs in again this saved registration (by email, name or id). */
+  /** Signs in again this account or remembered registration (by email, name or id). */
   account?: string
-  /** Registers a new account even when one is signed out. */
+  /** Registers a new account even when one is signed out or remembered. */
   new?: boolean
   openUrl: (url: string) => void | Promise<void>
   onUrl?: (url: string) => void
@@ -117,11 +140,23 @@ export class ChatgptAccounts {
     return this.list().find((a) => a.active)
   }
 
-  /** The saved registration a selector (email, name or id) names; throws when none or several do. */
+  /** Registrations signed out of, which a sign-in can reuse; most recently signed in first. */
+  remembered(): ChatgptRememberedInfo[] {
+    const auth = this.#tryRead()
+    if (!auth) return []
+    return Object.values(auth.remembered)
+      .map((r) => ({
+        id: r.clientId,
+        ...(r.email ? { email: r.email } : {}),
+        ...(r.lastSignedInAt !== undefined ? { lastSignedInAt: r.lastSignedInAt } : {}),
+      }))
+      .sort((a, b) => (b.lastSignedInAt ?? 0) - (a.lastSignedInAt ?? 0))
+  }
+
+  /** The account a selector (email, name or id) names; throws when none or several do. */
   find(selector: string): ChatgptAccountInfo {
     const all = this.list()
-    const exact = all.filter((a) => a.id === selector)
-    const matches = exact.length ? exact : all.filter((a) => a.email === selector || a.name === selector)
+    const matches = matching(all, selector)
     if (matches.length === 1) return matches[0]!
     if (!matches.length) throw new Error(`no ChatGPT account "${selector}"; accounts: ${labels(all)}`)
     throw new Error(`"${selector}" names several ChatGPT accounts; use its id: ${labels(matches)}`)
@@ -135,35 +170,62 @@ export class ChatgptAccounts {
   }
 
   /**
-   * Which registration a sign-in without `account` is for: the active one when it is signed
-   * out, else the only signed-out one; none (a new account) when no account is signed out.
-   * Several signed-out accounts need a name, or `new`.
+   * Which registration a sign-in is for. `account` names an account, else a remembered
+   * registration (by email or id). Without it: the active account when its sign-in no longer
+   * works, else the only such account, else the only remembered registration; none (register
+   * anew) otherwise. Several accounts whose sign-in no longer works need a name, or `new`.
    */
-  loginTarget(opts: { account?: string; new?: boolean } = {}): ChatgptAccountInfo | undefined {
-    if (opts.account) return this.find(opts.account)
-    if (opts.new) return undefined
+  loginTarget(opts: { account?: string; new?: boolean } = {}): ChatgptLoginTarget | undefined {
     const all = this.list()
+    const remembered = this.remembered()
+    const asTarget = (a: ChatgptAccountInfo | ChatgptRememberedInfo, r: boolean): ChatgptLoginTarget => ({
+      id: a.id,
+      ...(a.email ? { email: a.email } : {}),
+      remembered: r,
+    })
+    if (opts.account) {
+      const selector = opts.account
+      const accounts = matching(all, selector)
+      if (accounts.length === 1) return asTarget(accounts[0]!, false)
+      if (accounts.length > 1)
+        throw new Error(`"${selector}" names several ChatGPT accounts; use its id: ${labels(accounts)}`)
+      const exact = remembered.filter((r) => r.id === selector)
+      const known = exact.length ? exact : remembered.filter((r) => sameEmail(r.email, selector))
+      if (known.length === 1) return asTarget(known[0]!, true)
+      if (known.length > 1)
+        throw new Error(`"${selector}" names several earlier ChatGPT sign-ins; use its id: ${labels(known)}`)
+      throw new Error(
+        `no ChatGPT account "${selector}"; accounts: ${labels(all)}${remembered.length ? `; signed out earlier: ${labels(remembered)}` : ""}`,
+      )
+    }
+    if (opts.new) return undefined
     const active = all.find((a) => a.active)
-    if (active?.signedOut) return active
+    if (active?.signedOut) return asTarget(active, false)
     const out = all.filter((a) => a.signedOut)
-    if (out.length <= 1) return out[0]
-    throw new Error(
-      `several ChatGPT accounts are signed out (${labels(out)}): name the one to sign in again, or add a new account with --new`,
-    )
+    if (out.length === 1) return asTarget(out[0]!, false)
+    if (out.length > 1) {
+      throw new Error(
+        `several ChatGPT accounts are signed out (${labels(out)}): name the one to sign in again, or add a new account with --new`,
+      )
+    }
+    return remembered.length === 1 ? asTarget(remembered[0]!, true) : undefined
   }
 
   async login(opts: ChatgptLoginOptions): Promise<ChatgptLoginResult> {
     const before = await this.#update((auth) => auth)
     const target = this.loginTarget(opts)
-    const saved = target ? before.accounts[target.id] : undefined
+    const saved = target && !target.remembered ? before.accounts[target.id] : undefined
+    // Signing in again with a remembered registration's client id (re-authorization), not anew.
+    const known = target?.remembered ? before.remembered[target.id] : undefined
     const pending = target ? undefined : before.pending
-    const clientId = saved?.clientId ?? pending
+    const clientId = saved?.clientId ?? known?.clientId ?? pending
+    const loginHint = saved?.email ?? known?.email
     let signIn: Awaited<ReturnType<ChatgptOAuth["signIn"]>>
     try {
       signIn = await this.oauth.signIn({
         hostId: before.hostId,
         ...(clientId ? { clientId } : {}),
-        ...(saved?.email ? { loginHint: saved.email } : {}),
+        ...(loginHint ? { loginHint } : {}),
         ...(saved?.idToken && !saved.signedOut ? { idTokenHint: saved.idToken } : {}),
         openUrl: opts.openUrl,
         ...(opts.onUrl ? { onUrl: opts.onUrl } : {}),
@@ -179,6 +241,12 @@ export class ChatgptAccounts {
       // refused codes keep it for the next try.
       if (pending && err instanceof ChatgptAuthError && BAD_CLIENT.has(err.code)) {
         await this.#update(({ pending: _, ...auth }) => auth).catch(() => {})
+      }
+      if (known && err instanceof ChatgptAuthError && BAD_CLIENT.has(err.code)) {
+        await this.#update((auth) => {
+          const { [known.clientId]: _, ...remembered } = auth.remembered
+          return { ...auth, remembered }
+        }).catch(() => {})
       }
       throw err
     }
@@ -205,19 +273,38 @@ export class ChatgptAccounts {
       after = await this.#update((auth) => {
         const { pending: _, ...rest } = auth
         const old = auth.accounts[issued]
+        const { [issued]: oldRemembered, ...remembered } = auth.remembered
         const base: ChatgptAccount = {
           clientId: issued,
           sub: claims.sub,
           ...(claims.email ? { email: claims.email } : {}),
           ...(claims.name ? { name: claims.name } : {}),
-          ...(old?.noticeShown ? { noticeShown: true } : {}),
+          ...(old?.noticeShown || oldRemembered?.noticeShown ? { noticeShown: true } : {}),
         }
-        // Without plan usage only the registration is kept, signed out, for the next try.
+        // Without plan usage only the registration is kept for the next try: a listed account
+        // stays listed (signed out), a new or remembered one stays remembered.
         if (!planned) {
-          return { ...rest, accounts: { ...auth.accounts, [issued]: { ...base, signedOut: true } } }
+          if (old) return { ...rest, accounts: { ...auth.accounts, [issued]: { ...base, signedOut: true } } }
+          const kept = {
+            ...rememberedOf(base),
+            ...(oldRemembered?.lastSignedInAt !== undefined
+              ? { lastSignedInAt: oldRemembered.lastSignedInAt }
+              : {}),
+          }
+          return { ...rest, remembered: { ...remembered, [issued]: kept } }
+        }
+        // Earlier registrations of the same email without tokens are leftovers of signing out
+        // and in again: dropped. Ones with tokens (another workspace) stay.
+        const accounts: Record<string, ChatgptAccount> = {}
+        for (const [id, a] of Object.entries(auth.accounts)) {
+          if (id === issued || hasTokens(a) || !sameEmail(a.email, claims.email)) accounts[id] = a
+        }
+        for (const [id, r] of Object.entries(remembered)) {
+          if (sameEmail(r.email, claims.email)) delete remembered[id]
         }
         const account: ChatgptAccount = {
           ...base,
+          signedInAt: this.#now(),
           accessToken: tokens.accessToken,
           ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
           ...(tokens.idToken ? { idToken: tokens.idToken } : {}),
@@ -225,7 +312,7 @@ export class ChatgptAccounts {
           ...(tokens.earliestRefreshAt !== undefined ? { earliestRefreshAt: tokens.earliestRefreshAt } : {}),
           ...(tokens.scope !== undefined ? { scope: tokens.scope } : {}),
         }
-        return { ...rest, active: issued, accounts: { ...auth.accounts, [issued]: account } }
+        return { ...rest, active: issued, accounts: { ...accounts, [issued]: account }, remembered }
       })
     } catch (err) {
       // Not saved: the fresh sign-in is given back rather than left valid somewhere.
@@ -257,10 +344,11 @@ export class ChatgptAccounts {
   }
 
   /**
-   * Signs registrations out: revokes their refresh tokens and deletes their tokens, keeping the
-   * registrations (client ids) and host id. Local tokens go even when the revocation could
-   * not be confirmed; `unconfirmed` lists those accounts. Holds the refresh lock, so no
-   * refresh writes tokens back meanwhile.
+   * Signs registrations out: revokes their refresh tokens, deletes their tokens and takes them
+   * off the account list. Each is remembered (client id, email, last sign-in) so that signing
+   * in again reuses it; the host id stays. Local tokens go even when the revocation could not
+   * be confirmed; `unconfirmed` lists those accounts. Holds the refresh lock, so no refresh
+   * writes tokens back meanwhile.
    */
   async logout(
     selector?: string,
@@ -291,12 +379,15 @@ export class ChatgptAccounts {
       const ids = new Set(targets.map((t) => t.id))
       await this.#update((cur) => {
         const accounts = { ...cur.accounts }
+        const remembered = { ...cur.remembered }
         for (const id of ids) {
           const a = accounts[id]
-          if (a) accounts[id] = signedOutAccount(a)
+          if (!a) continue
+          delete accounts[id]
+          remembered[id] = rememberedOf(a)
         }
         const { active, ...rest } = cur
-        return { ...rest, ...(active && !ids.has(active) ? { active } : {}), accounts }
+        return { ...rest, ...(active && !ids.has(active) ? { active } : {}), accounts, remembered }
       })
       for (const id of ids) this.#unsaved.delete(id)
       return { signedOut: targets.map((t) => ({ ...t, active: false, signedOut: true })), unconfirmed }
@@ -569,11 +660,6 @@ function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   })
 }
 
-function signedOutAccount(a: ChatgptAccount): ChatgptAccount {
-  const { accessToken: _a, refreshToken: _r, idToken: _i, ...rest } = a
-  return { ...rest, signedOut: true }
-}
-
 function signedOutError(a?: ChatgptAccount): ProviderAuthError {
   const label = a ? accountLabel({ id: a.clientId, ...a }) : undefined
   return new ProviderAuthError(
@@ -594,7 +680,13 @@ function info(id: string, a: ChatgptAccount, active: string | undefined): Chatgp
   }
 }
 
-function labels(accounts: ChatgptAccountInfo[]): string {
+/** Accounts a selector names: by id, else by email (any case) or name. */
+function matching(all: ChatgptAccountInfo[], selector: string): ChatgptAccountInfo[] {
+  const exact = all.filter((a) => a.id === selector)
+  return exact.length ? exact : all.filter((a) => sameEmail(a.email, selector) || a.name === selector)
+}
+
+function labels(accounts: { id: string; email?: string }[]): string {
   return accounts.map((a) => (a.email ? `${a.email} (${a.id})` : a.id)).join(", ") || "none"
 }
 

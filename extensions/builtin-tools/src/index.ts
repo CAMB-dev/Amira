@@ -16,7 +16,7 @@ import { toolSearchExtension, toolSearchTool } from "./tool-search.ts"
 import { writeTool } from "./write.ts"
 
 export { configureJobs, jobsConfig } from "./jobs.ts"
-export { jobsCommand, jobsPanel, jobView, registerJobs } from "./jobs-ui.ts"
+export { jobsPanel, jobTasks, jobView, registerJobs } from "./jobs-ui.ts"
 export {
   applyPatchTool,
   askUserPresenter,

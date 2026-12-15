@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test"
 import { emptyUsage, type UiState } from "@amira/api"
 import { type MouseInput, visibleWidth } from "@amira/tui-kit"
-import { agentsCommand } from "../../../extensions/agent/src/index.ts"
-import { subagentView } from "../../../extensions/agent/src/subagent-view.ts"
 import { plain } from "../../tui-kit/test/context.ts"
 import { contentGeometry, contentMouse, marginView } from "../src/margins.ts"
 import { setup, waitFor } from "./app-harness.ts"
 import { marginFrame } from "./margins-fixture.ts"
+import { subagentViewer } from "./tasks-hub-fixture.ts"
 
 const press: MouseInput = {
   type: "mouse",
@@ -135,7 +134,7 @@ for (const mode of ["fullscreen"] as const) {
     }
   })
 
-  test(`${mode}: the actual /agents viewer shares the content column`, async () => {
+  test(`${mode}: the actual sub-agent viewer shares the content column`, async () => {
     const app = await setup([], {
       cols: 70,
       rows: 30,
@@ -155,16 +154,11 @@ for (const mode of ["fullscreen"] as const) {
         ],
         subagentMessages: () => [{ role: "user", content: [{ type: "text", text: "Check files" }] }],
       },
-      extensions: [
-        (api) => {
-          api.registerCommand(agentsCommand())
-          api.registerView(subagentView(api))
-        },
-      ],
+      extensions: [subagentViewer],
     })
     app.host.setSessionControl(app.commands!.control, () => app.agent)
     try {
-      app.terminal.send("/agents view child\r")
+      app.terminal.send("/view-subagent child\r")
       await waitFor(() => app.live().includes("Check files") && app.screen.inAltScreen, "agents viewer")
       expect(app.screen.lines[0]).toBe("")
       expect(app.screen.lines.at(-1)).toBe("")

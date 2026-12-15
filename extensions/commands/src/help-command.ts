@@ -15,7 +15,10 @@ export function helpCommand(): CommandDefinition {
       const all = ctx.commands()
       const query = args.trim().replace(/^\//, "")
       if (query) {
-        const match = all.find((c) => c.name === query || c.aliases.includes(query))
+        // A hidden command (an old name kept working) is still described when asked for by name.
+        const match = ctx
+          .commands({ hidden: true })
+          .find((c) => c.name === query || c.aliases.includes(query))
         if (!match) throw new Error(`Unknown command "/${query}". Run /help to list all commands.`)
         const lines = [
           `/${match.name}${match.hint ? ` ${match.hint}` : ""}`,

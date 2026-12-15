@@ -380,6 +380,26 @@ test("completion ranks command names, then the command's own argument candidates
   expect(await host.complete("/unknown x")).toEqual({ candidates: [] })
 })
 
+test("a hidden command runs when typed but stays out of the list and completion", async () => {
+  const { registry, host } = hostSetup()
+  let ran = ""
+  registry.register(cmd("tasks"), "test")
+  registry.register(cmd("tally"), "test")
+  const run = (args: string) => {
+    ran = `tags ${args}`
+  }
+  registry.register(cmd("tags", { hidden: true, run }), "test")
+  expect(registry.list().map((c) => c.name)).toEqual(["tally", "tasks"])
+  expect(registry.list({ hidden: true }).map((c) => [c.name, c.hidden])).toEqual([
+    ["tags", true],
+    ["tally", undefined],
+    ["tasks", undefined],
+  ])
+  expect((await host.complete("/ta")).candidates.map((c) => c.value)).toEqual(["tally", "tasks"])
+  expect(await host.run("/tags now", { frontend: "tui" })).toMatchObject({ ok: true, command: "tags" })
+  expect(ran).toBe("tags now")
+})
+
 test("a command's alias runs the command, which the outcome and output name", async () => {
   const { registry, host, outputs } = hostSetup()
   const seen: string[] = []

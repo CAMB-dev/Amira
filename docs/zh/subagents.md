@@ -46,7 +46,7 @@ frontmatter 支持 `name`、`description`、`model`、`tools` 和 `isolation`。
 
 主会话采用默认后台模式时，`agent_result` 不会阻塞等待，只报告进度或收取已经完成的结果，每份结果只投递一次。设置 `subagents.background` 为 `false` 后，调用恢复为默认等待，也可在单次调用中使用 `background: true`。子 agent 自己发起的调用默认等待；如果在后台启动任务，通常必须在结束前收取结果，除非它是由扩展管理的持久子 agent。
 
-Esc 只打断主轮次，其后台子 agent 会继续运行。用 `/agents stop <n|id>` 停止一个，或 `/agents stop all` 停止全部。手动停止的子 agent 的报告会等待下一条用户消息，不会主动启动新的模型轮次。`/clear`、切换会话和退出会停止已关闭对话的子 agent 及其后台任务；切换会话时，该对话自己的顶层后台任务会转到新会话。[打印和 RPC 模式](usage.md#打印模式)在正常退出前会等待后台结果及其触发的轮次。
+Esc 只打断主轮次，其后台子 agent 会继续运行。可在[任务中心](usage.md#任务中心)中停止它们：`x` 停止选中的子 agent，`X` 停止当前标签页中所有未结束的任务。手动停止的子 agent 的报告会等待下一条用户消息，不会主动启动新的模型轮次。`/clear`、切换会话和退出会停止已关闭对话的子 agent 及其后台任务；切换会话时，该对话自己的顶层后台任务会转到新会话。[打印和 RPC 模式](usage.md#打印模式)在正常退出前会等待后台结果及其触发的轮次。
 
 默认允许主 agent 下面嵌套两层子 agent，**整个 agent 树**最多同时有四个工作中的子 agent，其余任务排队。用 `subagents.maxDepth` 与 `subagents.maxConcurrent` 修改限制。等待子任务的父 agent 不占工作名额。`budget.tokens` 与 `budget.costUsd` 限制整个 agent 树，包括主 agent；默认不设预算。token 预算包含输入、输出、缓存读取和写入；费用预算依赖上报费用。预算超限会停止仍在运行的子 agent，并拒绝启动新的子 agent。
 
@@ -54,19 +54,11 @@ Esc 只打断主轮次，其后台子 agent 会继续运行。用 `/agents stop 
 
 ## 列表与查看器
 
-| 命令 | 操作 |
-| --- | --- |
-| `/agents` | 选择子 agent 查看，或审查保留的 worktree |
-| `/agents <n|id>` | 将子 agent 的对话记录输出到主对话 |
-| `/agents view` | 查看最近的运行中子 agent，没有则查看最近一个 |
-| `/agents view <n|id>` | 打开指定子 agent 的实时查看器 |
-| `/agents stop <n|id>` | 停止指定子 agent |
-| `/agents stop all` | 停止所有尚未结束的子 agent |
-| `/agents worktrees` | 列出当前仓库保留的 worktree |
+`/tasks` 打开任务中心，其中列出本会话的子 agent，以及后台任务、监控和保留的 worktree；`/agents` 直接打开其中的 Agents 标签页。按键见[任务中心](usage.md#任务中心)。每个子 agent 的行显示状态、标题和耗时，并缩进在启动它的子 agent 之下；详情窗格还显示角色和模型、token 与费用用量、持久子 agent 的轮次、ID、任务以及回复的最后几行。已结束的子 agent 保留在 Finished 分组中（按 `f` 隐藏）。
 
-可以用从 1 开始的列表序号、完整 ID 或唯一的 ID 前缀定位。列表显示标题、角色、状态、耗时、token，以及已知费用。交互选择器中 Enter 打开查看器，`p` 将对话记录输出到主对话。打印模式以文本列出项目；实时查看器需要交互界面。
+在子 agent 上按 Enter 打开其实时查看器，在查看器中按 Esc 返回任务中心；按 `p` 则将其对话记录输出到主对话。这些命令不接受参数。在打印和 RPC 模式下，`/agents` 输出与 `/tasks` 相同的只读摘要（子 agent、后台任务与监控，以及保留的 worktree 及其路径），因为查看器和停止操作需要交互界面。
 
-查看器随子 agent 工作实时更新。←/→ 或 Tab/Shift+Tab 切换子 agent。视图声明 `needsTab: true`，因此 F6（`view.focus`，默认按键 `["f6", "ctrl+tab"]`）在查看器与主输入框之间切换焦点；Tab/Shift+Tab 仍切换子 agent。终端能传递 Ctrl+Tab 时，它也是别名；Windows Terminal 可能截获它，旧式终端可能将其报告为普通 Tab，因此通常优先使用 F6；VS Code 需要下方按键绑定文档中说明的配置。默认焦点提示显示 `f6→input/view`，而不是 Ctrl+Tab。其他焦点操作见[扩展视图](keybindings.md#扩展视图)。`p` 输出当前对话记录；`x` 请求停止当前子 agent，接着 `y` 确认，其他键取消停止。Esc、`q` 或 Ctrl+C 关闭查看器。主会话有待回答的对话框时，查看器会显示提醒。
+查看器随子 agent 工作实时更新。←/→ 或 Tab/Shift+Tab 切换子 agent。视图声明 `needsTab: true`，因此 F6（`view.focus`，默认按键 `["f6", "ctrl+tab"]`）在查看器与主输入框之间切换焦点；Tab/Shift+Tab 仍切换子 agent。终端能传递 Ctrl+Tab 时，它也是别名；Windows Terminal 可能截获它，旧式终端可能将其报告为普通 Tab，因此通常优先使用 F6；VS Code 需要下方按键绑定文档中说明的配置。默认焦点提示显示 `f6→input/view`，而不是 Ctrl+Tab。其他焦点操作见[扩展视图](keybindings.md#扩展视图)。`p` 输出当前对话记录；`x` 请求停止当前子 agent，接着 `y` 确认，其他键取消停止。从任务中心打开时，Esc 返回任务中心，否则关闭查看器；`q` 或 Ctrl+C 关闭查看器。主会话有待回答的对话框时，查看器会显示提醒。
 
 ### 状态徽标图例
 
@@ -98,7 +90,7 @@ agent 状态徽标使用当前主题的符号，必要时使用 ASCII 替代。�
 
 需要审查的无冲突补丁提供 `Merge`，而非部分应用。取消审查或无法回答时会保留 worktree。失败或停止的子 agent 也保留未完成的改动，不自动合并；结果会说明 worktree 与补丁路径。共享目录中的任务直接修改当前目录，没有隔离补丁可供合并。
 
-打开 `/agents` 并选中保留的 worktree，可以审查当前 diff，再选择合并、保留或丢弃。后续合并若有冲突，不会应用任何内容，worktree 继续保留。`/agents worktrees` 仅列出条目，不打开审查选择器。
+保留的 worktree 列在任务中心（`/tasks`）的 Worktrees 标签页中；有待审查的 worktree 时也会列在 All 中。按 Enter 查看当前 diff，再选择合并、保留或丢弃；也可以直接在列表中按 `m` 合并、`k` 保留、`d` 丢弃，其中合并和丢弃会先确认。后续合并若有冲突，不会应用任何内容，worktree 继续保留。
 
 保留的 worktree 会参与清理：七天未活动后先公告删除，至少再过一天才删除。清理在当前仓库另一个子 agent 获得 worktree 时执行，并非持续后台运行。选择 `Keep` 会重新开始保留期限，正在使用的 worktree 不参与清理。
 

@@ -61,16 +61,21 @@ export function chatgptSummary(admin: ProviderAdmin): string {
   }
 }
 
-/** Signs in (a new account, or the registration `account` again), then shows the one-time notice when due. */
+/**
+ * Signs in (the registration `account` again; else a new account with `fresh`; else as the
+ * host picks: a signed-out or remembered registration when there is one to reuse), then shows
+ * the one-time notice when due.
+ */
 export async function signInChatgpt(
   ctx: CommandContext,
   admin: ProviderAdmin,
   account?: string,
+  fresh = false,
 ): Promise<boolean> {
   if (!canSignIn(admin)) throw new Error("this host cannot sign in to ChatGPT")
   ctx.print(`${CONTINUE_WITH_CHATGPT}: opening your browser to sign in… (Esc cancels)`)
   const r = await admin.login(CHATGPT_PROVIDER, {
-    ...(account ? { account } : { new: true }),
+    ...(account ? { account } : fresh ? { new: true } : {}),
     onUrl: (url) => ctx.print(`If no browser opened, visit: ${url}`),
     signal: ctx.signal,
   })
@@ -85,8 +90,8 @@ export async function signInChatgpt(
 
 /**
  * The ChatGPT page of /provider (kept simple; the provider page is to be redesigned): the
- * accounts with the active one marked, and Continue with ChatGPT, switch, sign out and
- * Manage usage.
+ * accounts with the active one marked, registrations signed out of earlier ("Sign in again
+ * as …"), and Continue with ChatGPT, switch, sign out and Manage usage.
  */
 export async function manageChatgpt(
   ctx: CommandContext,
@@ -101,17 +106,37 @@ export async function manageChatgpt(
       ? `${accountName(a)} (${a.id})`
       : accountName(a),
   )
+  const remembered = admin.rememberedAccounts?.(CHATGPT_PROVIDER) ?? []
+  const again = remembered.map((r) => {
+    const name = r.email ?? r.id
+    return `Sign in again as ${remembered.some((o) => o !== r && (o.email ?? o.id) === name) ? `${name} (${r.id})` : name}`
+  })
+  // What Continue with ChatGPT signs in, as the host picks it: an account whose sign-in no
+  // longer works, else the only remembered registration, else a new one. With several signed
+  // out (and none active) the host would ask which; each has its own row, so Continue adds one.
+  const signedOut = accounts.filter((a) => a.signedOut)
+  const reuse =
+    signedOut.find((a) => a.active) ??
+    (signedOut.length === 1 ? signedOut[0] : undefined) ??
+    (!signedOut.length && remembered.length === 1 ? remembered[0] : undefined)
+  const fresh = !reuse && signedOut.length > 1
   const options = [
     CONTINUE_WITH_CHATGPT,
     ...labels,
+    ...again,
     ...(accounts.some((a) => a.active && !a.signedOut) ? ["Use a model from it"] : []),
     MANAGE_USAGE,
   ]
   const descriptions = [
-    accounts.length ? "Add another ChatGPT account" : "Sign in to use your ChatGPT plan (Plus or Pro)",
+    reuse
+      ? `Sign in again as ${reuse.email ?? reuse.id}`
+      : accounts.length
+        ? "Add another ChatGPT account"
+        : "Sign in to use your ChatGPT plan (Plus or Pro)",
     ...accounts.map((a) =>
       [a.active ? "current" : "", a.signedOut ? "signed out" : "signed in"].filter(Boolean).join(" · "),
     ),
+    ...remembered.map(() => "Signed out earlier"),
     ...(accounts.some((a) => a.active && !a.signedOut) ? ["Pick a chatgpt/… model"] : []),
     CHATGPT_USAGE_URL,
   ]
@@ -122,7 +147,12 @@ export async function manageChatgpt(
   })
   if (!picked) return
   if (picked.option === CONTINUE_WITH_CHATGPT) {
-    await signInChatgpt(ctx, admin)
+    await signInChatgpt(ctx, admin, undefined, fresh)
+    return
+  }
+  const earlier = remembered[again.indexOf(picked.option)]
+  if (earlier) {
+    await signInChatgpt(ctx, admin, earlier.id)
     return
   }
   if (picked.option === MANAGE_USAGE) {

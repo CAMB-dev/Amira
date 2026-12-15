@@ -17,8 +17,6 @@ import {
 import { Agent, EventBus, InterceptorRegistry, ToolRegistry } from "@amira/core"
 import { AgentTree, CommandHost, ExtensionHost, listSubagents } from "@amira/host"
 import { FakeTerminal, type GraphicsReplies, visibleWidth } from "@amira/tui-kit"
-import { agentsCommand } from "../../../extensions/agent/src/index.ts"
-import { subagentView } from "../../../extensions/agent/src/subagent-view.ts"
 import { builtinPresenters } from "../../../extensions/builtin-tools/src/index.ts"
 import statusExtension from "../../../extensions/commands/src/status.ts"
 import { fakePayload } from "../../tui-kit/test/fake-images.ts"
@@ -28,6 +26,7 @@ import type { Block } from "../src/blocks.ts"
 import { fileList } from "../src/file-index.ts"
 import { formatDuration, localClock } from "../src/format.ts"
 import { TranscriptPane } from "../src/transcript-pane.ts"
+import { subagentViewer } from "./tasks-hub-fixture.ts"
 
 // Read clocks from their source blocks, not from wall time after rendering or unfolding.
 let blocks: Block[]
@@ -95,7 +94,7 @@ interface Options {
   /** Runs on the agent once the history is in, before the UI starts (e.g. a compaction). */
   prepare?: (agent: Agent) => Promise<unknown>
   settings?: TuiSettings
-  /** /agents and a /quit, with the session control the viewer reads. */
+  /** /view-subagent and a /quit, with the session control the viewer reads. */
   commands?: boolean
   /** What the terminal says about graphics when asked (only when images are not off). */
   graphics?: GraphicsReplies
@@ -152,8 +151,7 @@ async function setup(steps: MockStep[], o: Options = {}) {
   if (o.commands) {
     const quit: CommandDefinition = { name: "quit", description: "Leave", run: (_a, ctx) => ctx.quit() }
     await host.load((api) => {
-      api.registerCommand(agentsCommand())
-      api.registerView(subagentView(api))
+      subagentViewer(api)
       api.registerCommand(quit)
     }, "builtin:agent")
     const control = {
@@ -1350,7 +1348,7 @@ test("dialogs answer in the bottom area; forms and the viewer take the screen wi
   expect(await form).toEqual({ url: "https://ci.example" })
   await shows("└─ask  ✓ true")
   // So does the sub-agent viewer.
-  terminal.send("/agents view\r")
+  terminal.send("/view-subagent\r")
   await shows("No sub-agents")
   expect(screen.altSwitches).toEqual([true])
   terminal.send(ESC)

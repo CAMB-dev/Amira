@@ -3,7 +3,7 @@ import { type JobEvent, JobRegistry } from "@amira/proc"
 import { registerJobs } from "../../../extensions/builtin-tools/src/index.ts"
 import { setup, waitFor } from "./app-harness.ts"
 
-/** Background jobs over fake processes: what the panel, /jobs and the notices show. */
+/** Background jobs over fake processes: what the panel, the tasks hub and the notices show. */
 function fakeJobs() {
   const procs: { emit: (e: JobEvent) => void; stops: number[] }[] = []
   const registry = new JobRegistry({
@@ -78,35 +78,39 @@ function screenLines(text: string): string[] {
 }
 
 for (const mode of ["fullscreen"] as const) {
-  test(`/jobs lists the jobs; x stops one, Enter opens its live output (${mode})`, async () => {
+  test(`/jobs opens the tasks hub on Jobs; x stops one, Enter opens its live output (${mode})`, async () => {
     const jobs = fakeJobs()
     jobs.start("npm run dev", "VITE ready in 300 ms\n")
     const { proc: watcher } = jobs.start("tsc --watch", "Found 0 errors. Watching for file changes.\n")
     const { terminal, live, all, shows, exited } = await setup([], {
-      cols: 100,
+      cols: 110,
       rows: 30,
       settings: { mode },
       extensions: [(api) => registerJobs(api, jobs.registry)],
     })
     terminal.send("/jobs\r")
-    await shows("Background jobs")
-    await waitFor(() => live().includes("job1 · running 0s · npm run dev"), "the list")
-    expect(live()).toContain("job2 · running 0s · tsc --watch")
+    await waitFor(() => live().includes("Jobs 2") && live().includes("npm run dev"), "the hub on Jobs")
+    expect(live()).toContain("tsc --watch")
+    // The selected job's details: its command, state and latest output.
     expect(live()).toContain("VITE ready in 300 ms")
     expect(live()).toMatch(/x stop/)
-    // x on the highlighted (first) job asks for confirmation (nothing preselected); Down + Enter chooses Yes.
+    // x on the selected (first) job asks first; y stops it.
     terminal.send("x")
-    await waitFor(() => live().includes("Stop job1?"), "stop confirmation")
-    terminal.send("\x1b[B\r")
+    await waitFor(() => live().includes("Stop job1 (npm run dev)?"), "stop confirmation")
+    terminal.send("y")
     await shows("Stopped job1.")
     expect(jobs.procs[0]!.stops).toEqual([2000])
     await waitFor(() => jobs.registry.get("job1")!.status === "stopped", "job1 stopped")
     // Stopped on request: no notice that it ended.
     expect(all()).not.toContain("Background job job1")
 
-    // Enter on the remaining running job (now first under Running) opens the view with its output.
-    terminal.send("/jobs\r")
-    await waitFor(() => live().includes("job2 · running"), "the list again")
+    // The stopped one moved to Finished with the cursor; Up selects the job still running, Enter opens it.
+    await waitFor(
+      () => /Live 1[\s\S]*Finished 1[\s\S]*› \S+ stopped +npm run dev/.test(live()),
+      "job1 under Finished",
+    )
+    terminal.send("\x1b[A")
+    await waitFor(() => /› \S+ working +tsc --watch/.test(live()), "job2 selected")
     terminal.send("\r")
     await waitFor(() => live().includes("job2 · tsc --watch"), "the view")
     expect(live()).toContain("Found 0 errors. Watching for file changes.")
@@ -117,8 +121,11 @@ for (const mode of ["fullscreen"] as const) {
     await waitFor(() => live().includes("Stop job2?"), "the confirmation")
     terminal.send("y")
     await waitFor(() => live().includes("was stopped after"), "the stopped state")
-    terminal.send("q")
-    await waitFor(() => !live().includes("job2 · tsc --watch"), "the view to close")
+    // Esc goes back to the hub, where nothing is live any more.
+    terminal.send("\x1b")
+    await waitFor(() => live().includes("Finished 2"), "back in the hub")
+    terminal.send("\x1b")
+    await waitFor(() => !live().includes("Finished 2"), "the hub to close")
     terminal.send("\x03")
     await exited
   })

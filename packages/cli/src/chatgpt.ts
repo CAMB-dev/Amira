@@ -287,7 +287,10 @@ export function chatgptAdmin(opts: {
   home: string
   chatgpt?: ChatgptOptions
   onSignedIn?: (models: string[]) => string | undefined
-}): Pick<ProviderAdmin, "accounts" | "login" | "logout" | "useAccount" | "noticeShown"> {
+}): Pick<
+  ProviderAdmin,
+  "accounts" | "rememberedAccounts" | "login" | "logout" | "useAccount" | "noticeShown"
+> {
   const { ai, home } = opts
   const check = (provider: string) => {
     if (provider !== CHATGPT_PROVIDER)
@@ -324,6 +327,12 @@ export function chatgptAdmin(opts: {
     accounts: (provider) => {
       check(provider)
       return accounts().list().map(accountInfo)
+    },
+    rememberedAccounts: (provider) => {
+      check(provider)
+      return accounts()
+        .remembered()
+        .map((r) => ({ ...r }))
     },
     login: async (provider, o = {}): Promise<ProviderLoginResult> => {
       check(provider)

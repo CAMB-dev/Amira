@@ -2,8 +2,6 @@ import { expect, test } from "bun:test"
 import { emptyUsage, type ViewDefinition } from "@amira/api"
 import { ThemeRegistry } from "@amira/host"
 import { Editor, key, Spinner, stripAnsi } from "@amira/tui-kit"
-import { agentsCommand } from "../../../extensions/agent/src/index.ts"
-import { subagentView } from "../../../extensions/agent/src/subagent-view.ts"
 import ascii from "../../cli/themes/ascii.json"
 import { plain } from "../../tui-kit/test/context.ts"
 import { activityRow } from "../src/app/activity-row.ts"
@@ -17,6 +15,7 @@ import { KeyReference } from "../src/key-reference.ts"
 import { defaultKeybindings } from "../src/keybindings.ts"
 import { modelErrorNotice, noticeLines } from "../src/transcript.ts"
 import { setup, waitFor } from "./app-harness.ts"
+import { tasksHub } from "./tasks-hub-fixture.ts"
 
 const chrome = (rows: string[]) => expect(rows.map(stripAnsi).join("\n")).not.toMatch(/[^\p{ASCII}]/u)
 const ctx = { ...plain, glyphs: ascii.glyphs }
@@ -114,7 +113,7 @@ test("ASCII fullscreen scroll notes cover old and new output", async () => {
   }
 })
 
-test("ASCII agents detail chrome excludes, but preserves, Unicode fixture content", async () => {
+test("ASCII tasks hub and agents detail chrome excludes, but preserves, Unicode fixture content", async () => {
   const fixture = "正文 العربية"
   const app = await setup([], {
     cols: 120,
@@ -143,25 +142,25 @@ test("ASCII agents detail chrome excludes, but preserves, Unicode fixture conten
         },
       ],
     },
-    extensions: [
-      (api) => {
-        api.registerCommand(agentsCommand())
-        api.registerView(subagentView(api))
-      },
-    ],
+    extensions: [tasksHub],
   })
   app.host.setSessionControl(app.commands!.control, () => app.agent)
   try {
     app.terminal.send("/agents\r")
-    await waitFor(() => app.live().includes("Sub-agents"), "agents list")
-    chrome(app.screen.lines)
+    await waitFor(
+      () => app.live().includes("Check files") && app.live().includes("Agents 1"),
+      "the tasks hub",
+    )
+    expect(app.live()).toContain(fixture)
+    chrome(app.screen.lines.map((line) => line.replace(fixture, "")))
     app.terminal.send("\r")
     await waitFor(() => app.live().includes(fixture), "agents fixture")
     expect(app.live()).toContain(fixture)
     expect(app.live()).toContain("done")
     chrome(app.screen.lines.map((line) => line.replace(fixture, "")))
   } finally {
-    app.terminal.send("\x1b[27u\x03\x03")
+    // Ctrl+C closes the view without going back to the hub; two more quit.
+    app.terminal.send("\x03\x03\x03")
     await app.exited
   }
 })

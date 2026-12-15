@@ -1,5 +1,5 @@
 /** Public API for Amira extensions. Extensions may import only from this package. */
-export const API_VERSION = "0.1.78"
+export const API_VERSION = "0.1.79"
 
 export type {
   AssistantMessage,
@@ -50,6 +50,7 @@ export * from "./settings-defaults.ts"
 export * from "./skills.ts"
 export { subagentTranscriptText } from "./subagent-transcript.ts"
 export * from "./subagents.ts"
+export * from "./tasks.ts"
 export type { TerminalApi, TerminalProgress } from "./terminal.ts"
 export * from "./themes.ts"
 export * from "./tool-details.ts"
