@@ -11,8 +11,12 @@ export interface TasksHubDeps {
     readonly hasFullscreen: boolean
     readonly dialogs: { readonly length: number }
     openLocalOverlay(overlay: LocalOverlay): () => void
-    openView(view: FrontendView, back?: { onBack: () => void; label: string }): boolean
   }
+  /**
+   * Shows a live view in the hub's place, with Esc there leading back; false when it cannot
+   * now (e.g. another conversation is in the foreground).
+   */
+  openView(view: FrontendView, back: { onBack: () => void; label: string }): boolean
   requestRender(): void
   now?: () => number
 }
@@ -20,6 +24,23 @@ export interface TasksHubDeps {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** Resolves false when it cannot open now; true once the hub is closed or has handed over. */
+/**
+ * The app's `openTasks`: the hub belongs to the main session, so its live views open only while
+ * `foreground()` says the main session is in front (not quitting, no other conversation focused).
+ */
+export function tasksHubOpener(
+  overlays: TasksHubDeps["overlays"] & {
+    openView(view: FrontendView, back: { onBack: () => void; label: string }): boolean
+  },
+  screen: { requestRender(): void },
+  foreground: () => boolean,
+) {
+  const openView: TasksHubDeps["openView"] = (view, back) => foreground() && overlays.openView(view, back)
+  const requestRender = () => screen.requestRender()
+  return (ctx: CommandContext, source: TasksSource, options: TasksHubOptions = {}) =>
+    openTasksHub(ctx, source, options, { overlays, openView, requestRender })
+}
+
 export function openTasksHub(
   ctx: CommandContext,
   source: TasksSource,
@@ -90,7 +111,7 @@ export function openTasksHub(
         const target = source.view?.(entry.id)
         if (!target) return printEntry(entry)
         hide()
-        const opened = deps.overlays.openView(target, { onBack: show, label: "back to tasks" })
+        const opened = deps.openView(target, { onBack: show, label: "back to tasks" })
         end()
         if (!opened) print(source.print?.(entry.id) ?? `${entry.id} is no longer listed.`)
       },

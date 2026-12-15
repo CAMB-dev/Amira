@@ -11,7 +11,7 @@ import {
 } from "@amira/tui-kit"
 import type { LocalOverlay } from "../src/app/overlays.ts"
 import { TasksModel } from "../src/tasks-hub/model.ts"
-import { openTasksHub } from "../src/tasks-hub/open.ts"
+import { openTasksHub, tasksHubOpener } from "../src/tasks-hub/open.ts"
 import { TasksHubView } from "../src/tasks-hub/view.ts"
 import { type FakeSource, fakeSource } from "./tasks-hub-fixture.ts"
 
@@ -262,11 +262,11 @@ function overlays() {
             if (state.open === o) state.open = undefined
           }
         },
-        openView(view: FrontendView, back?: { onBack: () => void; label: string }) {
-          if (!state.canOpenView) return false
-          state.views.push({ view, ...(back ? { back } : {}) })
-          return true
-        },
+      },
+      openView(view: FrontendView, back: { onBack: () => void; label: string }) {
+        if (!state.canOpenView) return false
+        state.views.push({ view, back })
+        return true
       },
       requestRender: () => {},
     },
@@ -357,6 +357,22 @@ test("the hub does not open over another full-screen view; a view that cannot op
   ;(state.open as TasksHubView).handleInput(key("enter"))
   expect(await first).toBe(true)
   expect(printed).toEqual(["printed s_7f3a21c4"])
+})
+
+test("the app's opener opens views only while the main session is in the foreground", async () => {
+  const printed: string[] = []
+  const { state, deps } = overlays()
+  let foreground = false
+  const open = tasksHubOpener({ ...deps.overlays, openView: deps.openView }, deps, () => foreground)
+  const first = open(command(printed), fakeSource())
+  ;(state.open as TasksHubView).handleInput(key("enter"))
+  expect(await first).toBe(true)
+  expect(state.views).toEqual([])
+  expect(printed).toEqual(["printed s_7f3a21c4"])
+  foreground = true
+  void open(command(printed), fakeSource(), { tab: "jobs" })
+  ;(state.open as TasksHubView).handleInput(key("enter"))
+  expect(state.views.map((v) => v.view.kind)).toEqual(["background-job"])
 })
 
 test("entries without a view print on enter", () => {

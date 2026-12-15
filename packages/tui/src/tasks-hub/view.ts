@@ -6,7 +6,7 @@ import type { TaskEntry, TaskOutcome } from "@amira/api"
 import { chromeGlyphs, type InputEvent, matchesKey, type RenderContext, Spinner } from "@amira/tui-kit"
 import type { LocalOverlay } from "../app/overlays.ts"
 import { clean } from "../ext-manager/text.ts"
-import { asciiGlyphs } from "../glyphs.ts"
+import { asciiGlyphs, viewEllipsis } from "../glyphs.ts"
 import { isWorktree, TAB_LABELS, type TasksModel } from "./model.ts"
 import { renderHub, SPLIT_WIDTH } from "./render.ts"
 
@@ -47,9 +47,10 @@ export class TasksHubView implements LocalOverlay {
     this.#actions = actions
   }
 
+  /** Redraws only while something animates: a working spinner or a running action. */
   get refreshIntervalMs(): number | undefined {
     const m = this.model
-    return m.busy || m.entries.some((e) => e.live) ? Spinner.INTERVAL_MS : undefined
+    return m.busy || m.entries.some((e) => e.state === "working") ? Spinner.INTERVAL_MS : undefined
   }
 
   dispose(): void {
@@ -188,7 +189,7 @@ export class TasksHubView implements LocalOverlay {
     m.confirm = {
       question: `Stop ${what}?`,
       yes: "stops it",
-      run: () => this.#actions.run(`Stopping ${cur.id}…`, () => m.source.stop!([cur.id])),
+      run: () => this.#actions.run(`Stopping ${cur.id}${viewEllipsis()}`, () => m.source.stop!([cur.id])),
     }
   }
 
@@ -200,7 +201,10 @@ export class TasksHubView implements LocalOverlay {
     m.confirm = {
       question: `Stop the ${plural(live.length, "live task")} in ${TAB_LABELS[m.tab]} (${scope(live)})?${m.tab === "all" ? " Worktrees are not touched." : ""}`,
       yes: "stops them",
-      run: () => this.#actions.run(`Stopping ${plural(ids.length, "task")}…`, () => m.source.stop!(ids)),
+      run: () =>
+        this.#actions.run(`Stopping ${plural(ids.length, "task")}${viewEllipsis()}`, () =>
+          m.source.stop!(ids),
+        ),
     }
   }
 
@@ -211,14 +215,14 @@ export class TasksHubView implements LocalOverlay {
     m.confirm = {
       question: `Merge the changes of ${cur.title} into the working tree?`,
       yes: "merges them",
-      run: () => this.#actions.run(`Merging ${cur.id}…`, () => m.source.merge!(cur.id)),
+      run: () => this.#actions.run(`Merging ${cur.id}${viewEllipsis()}`, () => m.source.merge!(cur.id)),
     }
   }
 
   #keep(cur: TaskEntry): void {
     const m = this.model
     if (!m.source.keep) return
-    this.#actions.run(`Keeping ${cur.id}…`, () => m.source.keep!(cur.id))
+    this.#actions.run(`Keeping ${cur.id}${viewEllipsis()}`, () => m.source.keep!(cur.id))
   }
 
   #discard(): void {
@@ -228,7 +232,7 @@ export class TasksHubView implements LocalOverlay {
     m.confirm = {
       question: `Discard the worktree of ${cur.title} with its changes? This cannot be undone.`,
       yes: "discards it",
-      run: () => this.#actions.run(`Discarding ${cur.id}…`, () => m.source.discard!(cur.id)),
+      run: () => this.#actions.run(`Discarding ${cur.id}${viewEllipsis()}`, () => m.source.discard!(cur.id)),
     }
   }
 }

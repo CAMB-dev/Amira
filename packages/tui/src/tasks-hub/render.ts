@@ -32,7 +32,7 @@ export interface HubContext {
   now: number
 }
 
-const sep: Seg = ["  ·  ", "dim"]
+const sep = (): Seg => [`  ${glyphs.separator}  `, "dim"]
 const REVIEW = "review"
 
 /** The symbol a kept worktree shows in place of a status badge. */
@@ -59,8 +59,8 @@ function top(model: TasksModel, w: number, ascii: boolean): Line {
   const kept = model.all("worktrees").length
   const title: Line = [
     ["Tasks", "b fg"],
-    ...[...states].map(([state, n]): Seg => [` · ${n} ${state}`, "muted"]),
-    ...(kept ? ([[` · ${count(kept, "worktree")} to review`, "warning"]] as Seg[]) : []),
+    ...[...states].map(([state, n]): Seg => [` ${glyphs.separator} ${n} ${state}`, "muted"]),
+    ...(kept ? ([[` ${glyphs.separator} ${count(kept, "worktree")} to review`, "warning"]] as Seg[]) : []),
   ]
   const right: Line = [["this session", "muted"]]
   const head = trunc(title, w - 6)
@@ -77,7 +77,7 @@ function top(model: TasksModel, w: number, ascii: boolean): Line {
   return [[`${b.tl}${b.h} `, "border"], ...head, [` ${b.h.repeat(Math.max(0, room))}${b.tr}`, "border"]]
 }
 
-function tabRow(model: TasksModel, iw: number): Line {
+function tabRow(model: TasksModel, iw: number, ascii: boolean): Line {
   const segs: Line = []
   for (const [i, tab] of TABS.entries()) {
     if (i) segs.push([` ${glyphs.separator} `, "dim"])
@@ -86,9 +86,9 @@ function tabRow(model: TasksModel, iw: number): Line {
   if (model.tab === "worktrees" || !model.entries.length) return segs
   const right: Line = [
     ["finished ", "muted"],
-    ["‹", "dim"],
+    [ascii ? "<" : "‹", "dim"],
     [` ${model.showFinished ? "shown" : "hidden"} `, "fg"],
-    ["›", "dim"],
+    [ascii ? ">" : "›", "dim"],
     ["   ", ""],
     ["f", "b fg2"],
     [" toggle", "muted"],
@@ -209,11 +209,11 @@ export function detailLines(e: TaskEntry, w: number, p: HubContext): Line[] {
       trunc(
         [
           ["enter", "b fg2"],
-          [" diff · ", "muted"],
+          [` diff ${glyphs.separator} `, "muted"],
           ["m", "b fg2"],
-          [" merge · ", "muted"],
+          [` merge ${glyphs.separator} `, "muted"],
           ["k", "b fg2"],
-          [" keep · ", "muted"],
+          [` keep ${glyphs.separator} `, "muted"],
           ["d", "b fg2"],
           [" discard", "muted"],
         ],
@@ -244,10 +244,10 @@ export function actionLine(model: TasksModel, p: HubContext): Line {
   if (model.confirm)
     return [
       [model.confirm.question, "warning"],
-      sep,
+      sep(),
       ["y", "b fg2"],
       [` ${model.confirm.yes}`, "muted"],
-      sep,
+      sep(),
       ["any other key keeps it", "muted"],
     ]
   if (model.busy)
@@ -265,7 +265,7 @@ export function actionLine(model: TasksModel, p: HubContext): Line {
   const listed = all.length - kept
   const out: Line = []
   const add = (segs: Seg[]) => {
-    if (out.length) out.push(sep)
+    if (out.length) out.push(sep())
     out.push(...segs)
   }
   if (model.tab !== "worktrees") add([[count(listed, "task"), "fg"]])
@@ -372,7 +372,7 @@ export function renderHub(model: TasksModel, w: number, h: number, ctx: HubConte
     [" ", ""],
     [b.v, "border"],
   ]
-  const lines: Line[] = [top(model, w, ctx.ascii), rowOf(tabRow(model, iw))]
+  const lines: Line[] = [top(model, w, ctx.ascii), rowOf(tabRow(model, iw, ctx.ascii))]
   const empty = !model.entries.length && !model.error
   const hint = fitHint(
     empty
