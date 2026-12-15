@@ -1,4 +1,5 @@
 import { HitRegions, type MouseInput, visibleWidth } from "@amira/tui-kit"
+import { cardAt } from "./cards.ts"
 import { inside, type Rect } from "./layout.ts"
 import { expandable, treeIndent } from "./tree.ts"
 import { buttonLabel, type Plan, tabLabels, type WidgetHost, widgetId } from "./widgets.ts"
@@ -64,7 +65,7 @@ export class WidgetHits {
           { plan, kind, key, index },
           { x: rect.x + x, y: rect.y + y, width: Math.min(width, rect.width - x), height: 1 },
         )
-      if (node.type === "text" || node.type === "tree" || node.type === "table")
+      if (node.type === "text" || node.type === "tree" || node.type === "table" || node.type === "cards")
         this.#add({ plan, kind: "focus" }, rect)
       if (node.type === "tree") {
         const tree = plan.tree!
@@ -78,6 +79,15 @@ export class WidgetHits {
           if (expandable(row.item)) {
             const x = 2 + tree.leadWidth + visibleWidth(treeIndent(tree, i, rect.width))
             add("disclosure", x, y, 2, row.item.key, i)
+          }
+        }
+      } else if (node.type === "cards") {
+        const layout = plan.cards!
+        const top = plan.scroll!.top
+        for (let y = 0; y < rect.height && top + y < layout.lines.length; y++) {
+          for (let x = 0; x < rect.width; x += layout.cardWidth + 1) {
+            const index = cardAt(layout, top + y, x)
+            if (index !== undefined) add("row", x, y, layout.cardWidth, node.items[index]!.key, index)
           }
         }
       } else if (node.type === "table") {

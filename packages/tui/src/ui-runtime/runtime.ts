@@ -3,6 +3,7 @@ import { type InputEvent, isSubmitKey, LineInput, matchesKey, type Theme } from 
 import { terminalText } from "../diff-view.ts"
 import { defaultKeybindings, isTypingKey, type Keybindings, viewScrollAction } from "../keybindings.ts"
 import type { SegmentRenderContext } from "../view-lines.ts"
+import { cardSpan, moveCard } from "./cards.ts"
 import { cells, inside } from "./layout.ts"
 import { WidgetHits } from "./mouse.ts"
 import { expandable, type TreeIndex, type TreeRow } from "./tree.ts"
@@ -187,7 +188,9 @@ export class UiRuntime {
         ? !!p.tree?.rows.length
         : p.node.type === "table"
           ? p.node.rows.length > 0
-          : p.node.type === "button" || (p.node.type === "tabs" && p.node.tabs.length > 0),
+          : p.node.type === "cards"
+            ? p.node.items.length > 0
+            : p.node.type === "button" || (p.node.type === "tabs" && p.node.tabs.length > 0),
     )
   }
 
@@ -298,6 +301,19 @@ export class UiRuntime {
       }
       return true
     }
+    if (node.type === "cards") {
+      const selected = this.state.selected[id]
+      const index = node.items.findIndex((i) => i.key === selected)
+      if (e.name === "enter") {
+        if (selected !== undefined && index >= 0) this.#event({ type: "activate", id, key: selected })
+        return true
+      }
+      const next = plan.cards && moveCard(plan.cards, index, e.name)
+      if (next !== undefined) {
+        if (next !== index) this.#select(plan, next)
+        return true
+      }
+    }
     if (node.type === "tree" || node.type === "table") {
       const selected = this.state.selected[id]
       const index =
@@ -370,6 +386,19 @@ export class UiRuntime {
 
   #select(plan: Plan, index: number): void {
     const node = plan.node
+    if (node.type === "cards") {
+      const key = node.items[index]?.key
+      const span = plan.cards && cardSpan(plan.cards, index)
+      if (key === undefined || !span) return
+      this.state.selected[node.id] = key
+      const scroll = this.state.scroll[node.id]!
+      if (span.top < scroll.top) scroll.top = span.top
+      else if (span.bottom >= scroll.top + plan.viewport)
+        scroll.top = Math.max(0, Math.min(span.top, span.bottom - plan.viewport + 1))
+      scroll.following = false
+      this.#event({ type: "select", id: node.id, key })
+      return
+    }
     if (node.type !== "tree" && node.type !== "table") return
     const row = plan.tree?.rows[index]
     const key = node.type === "tree" ? row?.item.key : node.rows[index]?.key
