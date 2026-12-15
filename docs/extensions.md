@@ -317,7 +317,7 @@ This only exempts the enclosing Amira home protection. Git metadata, `.gitmodule
 
 ### Tool results and presenter lines
 
-A tool result's `content` is its model-facing text or images. Optional `details` holds structured presenter data and is transient by default. Set `persistDetails: true` on the result to retain a JSON snapshot of those details in saved history, including resumed transcripts and `/agents`. Built-in provider serializers do not send details to the model.
+A tool result's `content` is its model-facing text or images. Optional `details` holds structured presenter data and is transient by default. Set `persistDetails: true` on the result to retain a JSON snapshot of those details in saved history, including resumed transcripts and the sub-agent viewer. Built-in provider serializers do not send details to the model.
 
 Each result can persist at most **16 KiB (16,384 bytes) of serialized UTF-8 details**, including JSON quotes and escapes. Oversized details, or values that cannot be serialized (such as cycles or `BigInt`), are **dropped, not truncated**. Live presenters still receive the original details; history falls back to the saved result text or its artifact preview. Always make `content` useful without details. Older sessions without details continue to load; `ask_user` does not infer selections from their saved text.
 
@@ -345,12 +345,14 @@ The TUI's light/dark theme is selected at startup using its terminal background 
 
 Commands echo the typed slash-command line into the transcript by default. Set `echo: false` on the `CommandDefinition` passed to `api.registerCommand()` to omit that line in the full-screen TUI, for example for `/btw <question>`. This hides only the frontend's echo: the command's own output (`ctx.print`, notices and views) still shows as usual, and prompt history (↑) still records the line. Print mode and RPC behavior are unchanged.
 
+Set `hidden: true` on a `CommandDefinition` to keep a command out of the command list, completion and `/help` while it still runs when typed in full; the built-in `/agents` and `/jobs` aliases of `/tasks` use it. Added in API 0.1.76.
+
 ### Fullscreen and docked views
 
 Register a `ViewDefinition` with `api.registerView()` and open it from a command with
 `ctx.openView?.({ kind, data, state })`, with optional initial `Partial<UiState>`. Views return structured `ViewLine` objects; the frontend owns
 the terminal, wrapping, scrolling, prompts and confirmations. The `subagent` kind and
-`/agents` command are registered by the built-in agent extension. Without that extension,
+the `agent.tasks` service behind the tasks hub are registered by the built-in agent extension. Without that extension,
 opening a child from a transcript block reports that the live view is unavailable.
 
 When the terminal delivers it, F6 toggles focus between the view and the composer in all
@@ -629,7 +631,7 @@ A custom view can still display an owned conversation without replacing the main
 
 ### Sub-agent controls
 
-Import `subagentTranscriptText(info, messages, all, now?)` from `@amira/api` to render a compact plain-text child transcript. `/agents` and `/tasks` use it when the live view is unavailable. It keeps the child's original task boundary across notices and follow-ups, with tool calls, result previews and the full final reply. Formatting and message-selection helpers are internal; do not import them from another extension or an internal package subpath.
+Import `subagentTranscriptText(info, messages, all, now?)` from `@amira/api` to render a compact plain-text child transcript. The tasks hub's `p` key and its print-mode fallback use it. It keeps the child's original task boundary across notices and follow-ups, with tool calls, result previews and the full final reply. Formatting and message-selection helpers are internal; do not import them from another extension or an internal package subpath.
 
 `SessionControl.messageSubagent(id, text)` sends a user-authored message to a descendant: during work it reaches the next model call, an idle persistent child starts another turn, and a queued child receives it only when admitted. Messages appear in the child's transcript and bus events as user messages, not parent-model notices. It returns false for unknown, finished or stopping children. `pauseSubagent(id)` holds before the next model call, allowing current model/tool work to finish without aborting or losing results; `resumeSubagent(id)` releases that hold. Paused children report `paused` through `SubagentInfo.status` and `subagent.state`. An admitted paused child keeps its tree and group admission slot, so pausing does not free concurrency for another child. Stop still works while paused. Pause applies only to a running child (not queued or idle); pause/resume return false when unknown, finished or already in the requested state. This hold is independent of an extension's message queue (including swarm's pause); resuming one does not release the other.
 
@@ -637,7 +639,7 @@ RPC clients use `subagent.message` with `{ sessionId, text }`, `subagent.pause` 
 
 ### Declarative view widgets (Experimental)
 
-D104 L3 adds an experimental `ui(data, ctx): UiNode` path to `ViewDefinition`, without changing `API_VERSION`. Import its types only from `@amira/api`; no TUI or tui-kit dependency is needed. Supply `ui` or the existing `render`. When `ui` is present it replaces the title, header and line-rendered screen content; `title` is still required for window/fallback presentation. Existing line-only views, including `/agents` and job views, keep their current behavior.
+D104 L3 adds an experimental `ui(data, ctx): UiNode` path to `ViewDefinition`, without changing `API_VERSION`. Import its types only from `@amira/api`; no TUI or tui-kit dependency is needed. Supply `ui` or the existing `render`. When `ui` is present it replaces the title, header and line-rendered screen content; `title` is still required for window/fallback presentation. Existing line-only views, including the sub-agent and job views, keep their current behavior.
 
 ```ts
 import type { ViewDefinition } from "@amira/api"
@@ -720,6 +722,8 @@ The host captures `shellKind()` before running pre-call interceptors or requesti
 A command opens the rewind picker that double Esc opens with `ctx.openRewind()`; it is set only where the frontend has the picker (the terminal UI) and returns false when the picker cannot open now, for example during a turn.
 
 Likewise `ctx.openExtensionManager()` opens the terminal UI's extension manager (what `/ext` opens) over `ctx.session.extensionAdmin`. It resolves false when the manager cannot open now, for example while another dialog holds the screen, and true once the user has closed it and the work started there has finished; aborting the command's signal closes it and cancels that work. `extensionAdmin.contents(name, scope)`, where the host supports it, tells what an installed package registered in this session (`commands`, `tools`, `settings`, and `loaded: false` when that copy is not loaded) and the first paragraph of its README; index entries from `search` carry `engine`, `tags`, `homepage` and `source`, and installed packages from `list` carry their manifest `engine`, `sourceType`, `pinned` and `installedAt`.
+
+`ctx.openTasks(source, { tab })` opens the terminal UI's tasks hub (what `/tasks` opens) over a `TasksSource`: `entries()` lists `TaskEntry` rows (an `id`, the `tab` among `agents`, `jobs` and `worktrees`, a `kind`, an optional agent status `state`, `live`, `title`, nesting `depth`, a short `aside`, a `warn` flag, label/value `facts` and a `tail` of latest output for the details pane), and the optional `refresh`, `view(id)` (a `FrontendView` the hub opens with Esc leading back), `print(id)`, `stop(ids)`, `review(id, ctx)`, `merge(id)`, `keep(id)` and `discard(id)` give the hub its keys; the actions resolve to a `TaskOutcome` the hub shows and prints. It resolves false when the hub cannot open now (another full-screen view or dialog holds the screen, or the signal is aborted) and true once the hub has closed or handed the screen to a view; the frontends without it leave `openTasks` unset. The built-in agent extension provides its sub-agents and kept worktrees as the `agent.tasks` service (`useService("agent.tasks")?.(ctx)` returns a `TasksSource`). `openTasks`, the tasks types and that service were added in API 0.1.76.
 
 `SessionControl.rewind(index)` restores captured file changes by default. Without an extension restoration owner, it rejects with a reason if core file history is disabled, unavailable or pruned; it does not silently rewind only the conversation. The conversation stays unchanged on refusal. Pass `{ restoreFiles: false }` explicitly to rewind only the conversation. `planRewind(index)` previews availability and explains it in `note`.
 
@@ -861,7 +865,7 @@ its bus, which emits nothing until a provider is registered there.
 
 ### Background jobs
 
-`ExtensionAPI.backgroundJobs` is an extension-scoped view: it can start jobs and list, read, wait for, stop and subscribe only to jobs that the same extension started. It cannot configure the host registry, stop all jobs, close sessions or hand jobs between roots. Built-in frontend code such as the `/jobs` command and TUI panel uses the host-only `hostBackgroundJobs()` capability, so it can see session jobs started by tools; tool executors should use the session-scoped `ctx.backgroundJobs` capability instead, which carries ownership and visibility.
+`ExtensionAPI.backgroundJobs` is an extension-scoped view: it can start jobs and list, read, wait for, stop and subscribe only to jobs that the same extension started. It cannot configure the host registry, stop all jobs, close sessions or hand jobs between roots. Built-in frontend code such as the tasks hub's job list and the TUI panel uses the host-only `hostBackgroundJobs()` capability, so it can see session jobs started by tools; tool executors should use the session-scoped `ctx.backgroundJobs` capability instead, which carries ownership and visibility.
 
 Start a job with `command`, `argv`, `cwd`, `env` and `shell`. The session host records the owning sub-agent automatically, while a main session can see its own jobs and all jobs in its sub-agents; a sub-agent can see only its own jobs. `list`, `get`, `running`, `output`, `tail` and `stop` enforce that visibility, and inaccessible jobs are treated as missing.
 

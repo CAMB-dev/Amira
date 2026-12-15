@@ -46,7 +46,7 @@ By default, the main session's `agent` call returns immediately with child IDs, 
 
 `agent_result` does not wait in this default main-session mode; it reports progress or collects a result already available. A result is delivered once. Setting `subagents.background` to `false` restores blocking calls by default, with `background: true` still available on individual calls. A child agent's own calls wait by default; for background tasks it must collect results before finishing unless it is a persistent child managed by an extension.
 
-Esc interrupts the main turn while its background children continue. Stop them with `/agents stop <n|id>` or `/agents stop all`. A manually stopped child's report waits for the next user message instead of starting a new model turn. `/clear`, switching sessions and exiting stop the closed conversation's sub-agents and their background jobs; on a switch, the conversation's own top-level background jobs carry over to the new session. In [print and RPC modes](usage.md#print-mode), Amira waits for background results and the turns they start before exiting normally.
+Esc interrupts the main turn while its background children continue. Stop them from the [tasks hub](usage.md#the-tasks-hub): `x` stops the selected child, `X` every live one in the tab. A manually stopped child's report waits for the next user message instead of starting a new model turn. `/clear`, switching sessions and exiting stop the closed conversation's sub-agents and their background jobs; on a switch, the conversation's own top-level background jobs carry over to the new session. In [print and RPC modes](usage.md#print-mode), Amira waits for background results and the turns they start before exiting normally.
 
 Defaults allow two nesting levels below the main agent and four working children **across the whole agent tree**; further tasks queue. Configure `subagents.maxDepth` and `subagents.maxConcurrent` to change them. A parent waiting on its children does not occupy a working slot. `budget.tokens` and `budget.costUsd` constrain the whole tree, including the main agent; no budget is set by default. Token budgets count input, output and cache reads and writes. Cost budgets depend on reported costs. Exceeding the budget stops live children and refuses new ones.
 
@@ -54,19 +54,11 @@ A child works under the same permission mode and rules as its parent, and shares
 
 ## Listing and viewing
 
-| Command | Action |
-| --- | --- |
-| `/agents` | Pick a child to view, or a kept worktree to review |
-| `/agents <n|id>` | Print a child's transcript into the conversation |
-| `/agents view` | View the latest running child, otherwise the latest child |
-| `/agents view <n|id>` | Open that child's live viewer |
-| `/agents stop <n|id>` | Stop one live child |
-| `/agents stop all` | Stop all live children |
-| `/agents worktrees` | List kept worktrees for this repository |
+`/tasks` opens the tasks hub, which lists this session's sub-agents next to background jobs, monitors and kept worktrees; `/agents` opens it on its Agents tab. See [The tasks hub](usage.md#the-tasks-hub) for its keys. Each sub-agent's row shows its state, title and elapsed time, nested under the child that started it; the details pane adds its role and model, token and cost usage, turns for a persistent child, ID, task and the last lines of its reply. Finished children stay listed under Finished (`f` hides them).
 
-References can be a 1-based list number, full ID or unique ID prefix. Rows show title, role, state, elapsed time, tokens and cost when known. In the interactive picker, Enter opens a child; `p` prints its transcript instead. Print mode lists entries as text, and the live viewer requires the interactive UI.
+Enter on a child opens its live viewer, and Esc there returns to the hub; `p` prints its transcript into the conversation instead. The commands take no arguments. In print and RPC modes `/agents` prints a plain list of the children and their states, since the viewer and stopping need the interactive UI.
 
-The viewer updates as the child works. ←/→ or Tab/Shift+Tab switch children. The view declares `needsTab: true`, so F6 (`view.focus`, default keys `["f6", "ctrl+tab"]`) switches focus between the viewer and the composer, while Tab/Shift+Tab keep switching children. Ctrl+Tab is an alias where delivered; Windows Terminal may intercept it and legacy terminals may report it as plain Tab, so prefer F6, except that VS Code needs the configuration described in the linked keybindings docs. The default focus hints show `f6→input/view`, not Ctrl+Tab. See [Extension views](keybindings.md#extension-views) for the other focus controls. `p` prints the displayed transcript, `x` asks to stop the displayed child and `y` confirms; another key cancels that stop. Esc, `q` or Ctrl+C closes the viewer. It also displays a reminder when a main-session dialog waits behind it.
+The viewer updates as the child works. ←/→ or Tab/Shift+Tab switch children. The view declares `needsTab: true`, so F6 (`view.focus`, default keys `["f6", "ctrl+tab"]`) switches focus between the viewer and the composer, while Tab/Shift+Tab keep switching children. Ctrl+Tab is an alias where delivered; Windows Terminal may intercept it and legacy terminals may report it as plain Tab, so prefer F6, except that VS Code needs the configuration described in the linked keybindings docs. The default focus hints show `f6→input/view`, not Ctrl+Tab. See [Extension views](keybindings.md#extension-views) for the other focus controls. `p` prints the displayed transcript, `x` asks to stop the displayed child and `y` confirms; another key cancels that stop. Esc goes back to the tasks hub when the viewer was opened from it, and otherwise closes the viewer; `q` or Ctrl+C closes it. It also displays a reminder when a main-session dialog waits behind it.
 
 ### Status badge legend
 
@@ -98,7 +90,7 @@ Conflicts open a diff review with these choices:
 
 A clean patch requiring review offers `Merge` instead of partial application. Cancelling or being unable to answer keeps the worktree. Failed or stopped children keep their incomplete changes without merging them. The result identifies the worktree and patch paths. A shared-directory task's edits already affect your directory and have no isolated patch to merge.
 
-Open `/agents` and choose a kept worktree to review its current diff, merge, keep or discard it. A later merge that conflicts applies nothing and retains the worktree. `/agents worktrees` only lists; it does not open the review picker.
+Kept worktrees are listed on the Worktrees tab of the tasks hub (`/tasks`), and on All while any wait for review. Enter shows the current diff to merge, keep or discard it; `m` merges, `k` keeps and `d` discards straight from the list, merging and discarding after a confirmation. A later merge that conflicts applies nothing and retains the worktree.
 
 Kept worktrees are subject to cleanup: after seven days of inactivity they are announced for deletion, with at least another day before removal. Cleanup runs when another child gets a worktree in this repository, rather than continuously. Choosing `Keep` restarts the retention period. Worktrees currently in use are excluded.
 

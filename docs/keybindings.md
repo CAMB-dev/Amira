@@ -122,12 +122,16 @@ another in the same block and answered together: Enter goes on to the next quest
 on a later question goes back to the one before, keeping the answers given.
 
 Some lists are split into sections with keys of their own, shown in the hint line while an
-option of that section is selected; such a key answers on the selected option. In the
-`/agents` list, Enter on a sub-agent opens the live viewer on it and `p` prints its transcript
-into the conversation instead; Enter on a worktree a sub-agent kept shows its diff, to merge,
-keep or discard it. In the `/jobs` list (background jobs, such as a dev server the model
-started), Enter opens a live view on the job's output, `x` stops the job and `p` prints the end
-of its output into the conversation instead.
+option of that section is selected; such a key answers on the selected option.
+
+In the tasks hub (`/tasks`; `/agents` and `/jobs` open it on their tab), Tab and Shift+Tab
+switch between All, Agents, Jobs and Worktrees; up/down move; → enters the details pane and ←
+leaves it. Enter opens the live view of a sub-agent or job (Esc there comes back to the hub)
+and, on a worktree a sub-agent kept, shows its diff to merge, keep or discard it. `p` prints the
+transcript or output into the conversation, `x` stops the selected task and `X` every live one
+in the tab, `m`, `k` and `d` merge, keep or discard a kept worktree, `f` shows or hides finished
+tasks and `/` searches. Stopping, merging and discarding ask first: `y` confirms, any other key
+cancels. Esc or Ctrl+C closes the hub. See [Usage](usage.md#the-tasks-hub).
 
 In the `/ext` manager, Tab and Shift+Tab switch between Installed, Browse and Updates; up/down
 move; space ticks a package and `a` ticks every one shown; `/` searches (Enter keeps the
@@ -367,10 +371,9 @@ VS Code keeps Ctrl+F, Ctrl+Home, Ctrl+End and Ctrl+↑↓ for its terminal (they
 first and the key reference (`?`) lists them first.
 
 Editing keys inside the input (arrows, Home/End, Ctrl+A/Ctrl+E, word moves and deletes) and
-the keys of the `/agents` list (`p` prints the selected sub-agent) and of its viewer (←/→ and
-Tab switch, `x` stops, `p` closes it and prints a snapshot of the one shown, `q`/Esc close), of
-the `/jobs` list (`x` stops the selected job, `p` prints it) and of a job's view (`x` stops it
-after a confirmation, `q`/Esc close) are fixed for now.
+the keys of the tasks hub (above), of the sub-agent viewer (←/→ and Tab switch, `x` stops, `p`
+closes it and prints a snapshot of the one shown, Esc goes back, `q` closes) and of a job's view
+(`x` stops it after a confirmation, Esc goes back, `q` closes) are fixed for now.
 
 ## Terminal settings
 
