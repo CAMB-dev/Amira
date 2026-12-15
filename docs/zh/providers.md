@@ -69,7 +69,7 @@ amira provider add openai-chat --id my-provider --base-url https://api.example.c
 
 ## 凭据与设置
 
-API 密钥可以保存在 `~/.amira/auth.json`，也可以从环境变量读取，或不使用密钥。不支持 OAuth。交互表单的密钥输入会被遮蔽。`AMIRA_HOME` 可以更改用户目录，设置文件和凭据文件的位置也随之改变。
+API 密钥可以保存在 `~/.amira/auth.json`，也可以从环境变量读取，或不使用密钥。如需用 ChatGPT 套餐代替密钥，见 [ChatGPT 套餐](#chatgpt-套餐sign-in-with-chatgpt)。交互表单的密钥输入会被遮蔽。`AMIRA_HOME` 可以更改用户目录，设置文件和凭据文件的位置也随之改变。
 
 API 密钥字段为空或仅含空白时，表示不替换密钥：测试和保存继续使用当前已配置的凭据，空白保存不会写入新密钥。已配置 provider 的连接测试与普通请求共用当前内存中的凭据解析器；其他进程修改或删除 auth.json，不会切换运行中会话用于测试的凭据。明确改变草稿的密钥来源或输入非空新密钥，仍会在测试中生效。
 
@@ -108,6 +108,37 @@ amira
 ```
 
 项目设置可以调整模型信息，但地址、密钥变量名、备用变量名和请求头只接受用户设置中的值。合并规则和仅限用户设置的字段见[设置参考](settings.md)。
+
+## ChatGPT 套餐（Sign in with ChatGPT）
+
+如果你订阅了 ChatGPT Plus 或 Pro，可以在 Amira 中直接使用套餐，无需 API 密钥。此功能仅供你本人在本地使用。在终端中登录：
+
+```sh
+amira provider login chatgpt
+```
+
+也可以在 Amira 中打开 `/provider`，选择 **ChatGPT**，再选 **Continue with ChatGPT**（`/provider chatgpt` 直接进入该页面）。浏览器会打开 OpenAI 的登录页；如果没有自动打开，请访问 Amira 输出的地址。登录完成后，Amira 会添加 `chatgpt` provider 及你的套餐提供的模型，用 `/model` 选择其中一个（例如 `chatgpt/<model>`）。每个账号首次登录时，Amira 会提示一次：符合条件的请求将使用你的 ChatGPT 套餐。
+
+使用 `chatgpt` 模型时，状态栏显示 **Using ChatGPT plan · Manage usage**。请求计入套餐的用量限制。达到限制后，Amira 会停止并提示 “Usage limit reached for your ChatGPT plan”，附上 [Manage usage](https://chatgpt.com/settings/usage) 链接；它不会自行切换到其他 provider。
+
+可以登录多个账号，同一时间只有一个账号处于活动状态：
+
+```sh
+amira provider accounts chatgpt               # 列出账号，标记活动账号
+amira provider accounts chatgpt --use b@example.com
+amira provider logout chatgpt                 # 退出活动账号
+amira provider logout chatgpt --all           # 退出所有账号
+```
+
+`/provider` 的 ChatGPT 页面提供同样的操作。退出登录会在 OpenAI 撤销该登录并删除令牌；账号仍保留在列表中，方便重新登录。
+
+登录信息保存在 `~/.amira/auth.json` 的 `chatgpt` 键下，文件权限与保存的 API 密钥相同。请像对待密码一样保护该文件。Amira 从不输出令牌。访问令牌会在过期前刷新，多个 Amira 窗口共享同一次刷新。如果 OpenAI 拒绝了登录，请用 `/provider chatgpt` 重新登录。
+
+限制：
+
+- Sign in with ChatGPT 是 OpenAI 的预览功能，套餐 provider 只支持 Responses API 的一部分。Amira 会去掉套餐不接受的内容：托管工具（如网页搜索）、`/fast`、服务端压缩和强制工具选择。Amira 自己的工具照常可用。
+- 如果套餐拒绝某个请求功能（例如推理设置），Amira 会去掉该功能重试一次，并为该模型记住这一点。
+- 如果设置中有名为 `chatgpt` 的 provider，它会取代登录产生的 provider；如需同时使用，请将其改名。
 
 ## 模型信息与上下文窗口
 
