@@ -17,7 +17,7 @@ Provider 定义请求使用的协议、地址和凭据。发送第一个任务�
 
 ## 添加、编辑与删除
 
-在交互会话中，`/provider` 打开 provider 管理页面，显示 ID、协议、Base URL、模型数量、密钥来源和已知的连接测试结果。选择 **+ Add provider** 添加服务；选中 provider 后可选择 **Use a model from it**、**Edit**、**Set key**、**Test connection** 或 **Remove**。Esc 关闭页面。print（`-p`）和 RPC 中仍打印 provider 表格。
+在交互会话中，`/provider` 打开 provider 卡片墙，按连接方式分组：**Sign in**（ChatGPT）、**API key** 和 **Local**（无密钥、运行在本机的服务）。每张卡片显示连接方式（例如 `API key · auth.json` 或 `API key · $DEEPSEEK_API_KEY`）、用文字写出的状态（`key ready`、`key missing`、`no key needed`、`signed in`、`signed out`）、模型数量、已保存配置的最近一次连接测试结果，以及下一步操作和对应按键，例如 `k set key`、`c Continue with ChatGPT` 或 `m Manage usage`。卡片列数随终端宽度变化，窄屏时为一列；方向键在卡片间移动，卡片墙随选中项滚动，`/` 搜索卡片。字母键作用于选中的卡片：`u` 选择模型、`e` 编辑、`k` 设置密钥、`t` 测试、`d` 删除、`a` 添加。Enter 打开该 provider 的独立页面：状态、协议、端点、密钥和测试结果、模型列表、settings.json 条目，以及 **Use model**、**Edit**、**Set key**、**Test** 和 **Remove**（有已保存密钥时需确认两次）。Esc 返回卡片墙，在卡片墙上按 Esc 关闭。**+ Add provider** 卡片打开添加页：ChatGPT 登录、常用厂商、协议按钮、**Custom form** 和目录搜索（`/`）。print（`-p`）和 RPC 中仍打印 provider 表格。
 
 `/provider add` 直接打开单页表单，顶部是 **Vendor**。可在 **Popular** 和 **All vendors** 中按名称或 ID 搜索，或选择 **Custom (choose protocol)**。列表读取缓存的 models.dev 目录，不等待网络下载。选择目录中的服务商会预填 ID、协议和 URL，并折叠为摘要行；选择 **Edit** 可展开。切换目录服务商会重新填入这些信息（编辑时已有 ID 保持不变）；**Custom** 始终展开。未编辑的密钥设置跟随服务商预设，手动修改的凭据和模型选择会保留。目录模型不会自动勾选。ID 重复时建议 `-2` 等后缀。仍可用 `/provider add deepseek` 或 `/provider add openai-chat` 预选服务商或协议。
 
@@ -31,7 +31,7 @@ Provider 定义请求使用的协议、地址和凭据。发送第一个任务�
 
 实时 **settings.json preview** 显示将写入的条目，省略空值和默认的 false 值，遮蔽请求头中的敏感值，并单独显示遮蔽的 **key → auth.json** 行。默认折叠为 `▸ Preview settings.json (N lines)`，点击可展开、收起，点击后也可按 Enter 切换；纯键盘操作可用 **Ctrl+P**，不会移动字段焦点。预览不是 Tab 焦点：展开后随卡片滚动，不会截获字段导航。PgUp/PgDn 滚动卡片内容，不改变焦点。添加和编辑表单使用居中卡片，以标签/控件两列网格排列，并保留清晰的输入区域。窄屏或较矮的终端回退为普通滚动表单；宽度不足时标签移至输入上方。
 
-页脚始终显示 **Test**、**Save** 和 **Cancel**。**Test** 或 **Ctrl+T** 才会向第一个已选模型发送极小的连接测试请求，可能产生费用；结果在表单内显示，不会保存。**Save** 或 **Ctrl+S** 直接写入，不自动测试，也没有计费同意复选框；测试失败后也可直接保存。↑↓、Tab 和 Shift+Tab 在字段间移动，Enter 编辑字段或打开下拉列表。←→ 移动文本光标、在已打开的下拉列表中切换选项，或在同一行的按钮间移动，到行尾不循环。Esc 先关闭下拉列表，再取消表单；已有改动时仍会确认是否丢弃。首个字段处按 Shift+Tab 可到达页脚按钮。保存后返回管理页面并高亮该 provider；**Use a model from it** 打开只显示该服务模型的选择器。对话框和非 TTY 命令行按相同顺序提问，最后显示遮蔽的摘要/预览并确认。依赖回调的表单在 RPC 中自动使用逐项问答，即使客户端请求原生静态表单。非 TTY 模式中，多行字段逐行输入，以单独一行 `.` 结束；直接结束保留原值，先输入空行再结束则清空。完整参数的非交互命令保持不变，不额外发送测试请求。
+页脚始终显示 **Test**、**Save** 和 **Cancel**。**Test** 或 **Ctrl+T** 才会向第一个已选模型发送极小的连接测试请求，可能产生费用；结果在表单内显示，不会保存。**Save** 或 **Ctrl+S** 直接写入，不自动测试，也没有计费同意复选框；测试失败后也可直接保存。↑↓、Tab 和 Shift+Tab 在字段间移动，Enter 编辑字段或打开下拉列表。←→ 移动文本光标、在已打开的下拉列表中切换选项，或在同一行的按钮间移动，到行尾不循环。Esc 先关闭下拉列表，再取消表单；已有改动时仍会确认是否丢弃。首个字段处按 Shift+Tab 可到达页脚按钮。保存后 `/provider` 回到该 provider 的页面；**Use a model from it** 打开只显示该服务模型的选择器。对话框和非 TTY 命令行按相同顺序提问，最后显示遮蔽的摘要/预览并确认。依赖回调的表单在 RPC 中自动使用逐项问答，即使客户端请求原生静态表单。非 TTY 模式中，多行字段逐行输入，以单独一行 `.` 结束；直接结束保留原值，先输入空行再结束则清空。完整参数的非交互命令保持不变，不额外发送测试请求。
 
 用 `/model` 从列表中选择模型，或用 `/model <provider/model>` 直接指定。列表便于选择，也支持输入未列出的模型 ID。如果当前会话尚未选择模型，保存第一个 provider 后会选用其列表中的第一个模型；列表为空时不会自动选择。
 
@@ -117,7 +117,7 @@ amira
 amira provider login chatgpt
 ```
 
-也可以在 Amira 中打开 `/provider`，选择 **ChatGPT**，再选 **Continue with ChatGPT**（`/provider chatgpt` 直接进入该页面）。浏览器会打开 OpenAI 的登录页；如果没有自动打开，请访问 Amira 输出的地址。登录完成后，Amira 会添加 `chatgpt` provider 及你的套餐提供的模型，用 `/model` 选择其中一个（例如 `chatgpt/<model>`）。每个账号首次登录时，Amira 会提示一次：符合条件的请求将使用你的 ChatGPT 套餐。
+也可以在 Amira 中打开 `/provider`，打开 **ChatGPT** 卡片，再选 **Continue with ChatGPT**（或在卡片上按 `c`）（`/provider chatgpt` 直接进入该页面）。浏览器会打开 OpenAI 的登录页；如果没有自动打开，请访问 Amira 输出的地址。登录完成后，Amira 会添加 `chatgpt` provider 及你的套餐提供的模型，用 `/model` 选择其中一个（例如 `chatgpt/<model>`）。每个账号首次登录时，Amira 会提示一次：符合条件的请求将使用你的 ChatGPT 套餐。
 
 模型选择器（`/model`）会在 `chatgpt` 模型旁标注 **Using ChatGPT plan · Manage usage** 和用量链接。请求计入套餐的用量限制。达到限制后，Amira 会停止并提示 “Usage limit reached for your ChatGPT plan”，附上 [Manage usage](https://chatgpt.com/settings/usage) 链接；它不会自行切换到其他 provider。
 
@@ -136,7 +136,7 @@ amira provider logout chatgpt --all
 
 不带名称的 `login`：活动账号已退出时重新登录它，否则重新登录唯一一个已退出的账号，再否则重新登录之前唯一主动退出的账号；都没有时添加新账号。`--new` 总是添加新账号，指定名称（邮箱或 id）则重新登录该账号或之前退出的账号。同一账号可以为多个工作区分别添加，每个都单独列出并带有 id。`accounts` 列出账号并标记活动账号；`--use` 切换到另一个账号。`logout` 退出活动账号，`--all` 退出所有账号。
 
-`/provider` 的 ChatGPT 页面提供同样的操作。退出登录会在 OpenAI 撤销该登录、删除令牌，并把账号移出列表；Amira 只记住它的注册和邮箱，重新登录时（页面上也有 **Sign in again as …**）会复用它，而不会再添加一个重复账号。只有 OpenAI 不再接受某个账号的登录时，它才会以已退出状态留在列表中。
+`/provider` 的 ChatGPT 页面提供同样的操作：账号列表（标出当前账号）、**Switch**（`s`）、**Sign out**（`o`，需确认）、**Continue with ChatGPT**（`c`）和 **Manage usage**（`m`）。登录时页面内等待浏览器完成，并显示可手动打开的地址和 **Cancel**；新登录的账号成为当前账号，但不会切换模型，用 `u` 选择模型。退出登录会在 OpenAI 撤销该登录、删除令牌，并把账号移出列表；Amira 只记住它的注册和邮箱，重新登录时（页面上也有 **Sign in again as …**）会复用它，而不会再添加一个重复账号。只有 OpenAI 不再接受某个账号的登录时，它才会以已退出状态留在列表中。
 
 登录信息保存在 `~/.amira/auth.json` 的 `chatgpt` 键下，文件权限与保存的 API 密钥相同。请像对待密码一样保护该文件。Amira 从不输出令牌。访问令牌会在过期前刷新，多个 Amira 窗口共享同一次刷新。如果 OpenAI 拒绝了登录，请用 `/provider chatgpt` 重新登录。
 
