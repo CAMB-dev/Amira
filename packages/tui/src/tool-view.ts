@@ -229,7 +229,7 @@ function fallbackResult(call: ToolCallView, separator = "·"): string {
 }
 
 /** How a tool no presenter knows is shown: the arguments, the first line of the result and the rest. */
-export const fallbackPresenter: Required<Omit<ToolPresenter, "explore" | "verbs" | "outcome">> = {
+export const fallbackPresenter: Required<Pick<ToolPresenter, "summary" | "result" | "body" | "running">> = {
   summary: (args) => summarizeArgs(args),
   result: (call) => fallbackResult(call),
   body: (call, { detail }) => {

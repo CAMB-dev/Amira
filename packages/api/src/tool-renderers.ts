@@ -81,6 +81,11 @@ export interface ToolExploration {
  * presentation for what a presenter leaves out, and for calls a method throws on.
  */
 export interface ToolPresenter<A = Record<string, unknown>, D = unknown> {
+  /**
+   * Preview the first attached image below a successful result at summary and full detail.
+   * Hosts without image support ignore this flag; keep the path or description in the text.
+   */
+  previewImage?: boolean
   /** Plain-text head labels for finished and running calls; omitted labels keep the tool's name. */
   verbs?: { past: string; running: string }
   /** The call's head after its label: the arguments that matter, e.g. a path or a command. */

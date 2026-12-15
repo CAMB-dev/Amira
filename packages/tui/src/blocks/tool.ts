@@ -10,7 +10,8 @@ import {
 import { stripAnsi, truncateToWidth, visibleWidth } from "@amira/tui-kit"
 import { agentCountsMark, agentCountsText, timestampIn, treeArm } from "../format.ts"
 import { glyphs, viewEllipsis } from "../glyphs.ts"
-import { markerPrefix } from "../grid.ts"
+import { MARKER_WIDTH, markerPrefix } from "../grid.ts"
+import { imageBytes, imageLabel } from "../sent-pastes.ts"
 import { childrenOf, isActive, type SubagentNode, subagentCounts, subtree, treeRows } from "../subagents.ts"
 import { type CopyRow, chromeRows, sliceCells } from "../text-selection.ts"
 import {
@@ -22,7 +23,7 @@ import {
   runningToolLines,
   treeContinuation,
 } from "../tool-view.ts"
-import { Block, type BlockEnv } from "./base.ts"
+import { Block, type BlockEnv, type BlockImages, setImagesIn } from "./base.ts"
 import { cardCopyRows, cardSearchRows } from "./card.ts"
 
 /** How much a folded block shows next, from what it shows now: summary, then all, then least. */
@@ -198,11 +199,33 @@ export class ToolBlock extends Block {
       rows = treeRows(tree, now, treeWidth, theme, env.groups, true, env.spinner)
     }
     lines.splice(1, 0, ...nested(rows))
+    if (presenter?.previewImage && env.images && detail !== "collapsed" && width > MARKER_WIDTH) {
+      this.appendPreview(lines, env.images, width)
+    }
     rowContent.set(
       lines,
       new Map([...record.rows].map(([row, content]) => [row === 0 ? 0 : row + rows.length, content])),
     )
     return lines
+  }
+
+  private appendPreview(lines: string[], images: BlockImages, width: number): void {
+    const end = this.end!
+    if (end.result.isError || end.rejected || end.interrupted) return
+    const attachment = end.result.content.find((part) => part.type === "image")
+    if (!attachment) return
+    // Use the returned bytes, not a path or URL inferred from untrusted tool text.
+    const source = images.store.screen({ data: imageBytes(attachment), mimeType: attachment.mimeType })
+    const changed = () => {
+      this.touch()
+      images.changed()
+    }
+    source.onSettled(changed)
+    const image = source.image(width - MARKER_WIDTH, images.store.maxRows())
+    if (!image || image.broken) return
+    const line = lines.length
+    for (let i = 0; i < image.rows; i++) lines.push("")
+    setImagesIn(lines, [{ line, col: MARKER_WIDTH, image, alt: imageLabel(attachment), changed }])
   }
 
   finished(): FinishedCall {
