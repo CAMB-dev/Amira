@@ -8,7 +8,12 @@ import type {
   SettingsLayers,
   ShellMode,
 } from "@amira/api"
-import { DEFAULT_SHELL, DEFAULT_SUBAGENT_MAX_CONCURRENT, DEFAULT_WEB_NATIVE_SEARCH } from "@amira/api"
+import {
+  CHATGPT_PROVIDER,
+  DEFAULT_SHELL,
+  DEFAULT_SUBAGENT_MAX_CONCURRENT,
+  DEFAULT_WEB_NATIVE_SEARCH,
+} from "@amira/api"
 import {
   Agent,
   amiraHome,
@@ -36,6 +41,7 @@ import {
 } from "@amira/host"
 import { UsageError } from "./args.ts"
 import { type CatalogCacheOptions, readCatalogCache, refreshCatalog } from "./catalog.ts"
+import { chatgptAccountsOf, fileCapabilityMemory, refreshChatgptModels } from "./chatgpt.ts"
 import { installProviderModelCache } from "./provider-models.ts"
 import { userApprover, userAsker } from "./session/approvals.ts"
 import { createExtensionLoader, createReloadReplay } from "./session/extension-loading.ts"
@@ -184,6 +190,8 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
   const catalogOpts = noCatalog ? undefined : (opts.catalog ?? {})
   const cached = catalogOpts ? await readCatalogCache(catalogOpts) : undefined
   const retry = retryFromSettings(settings.retry)
+  // Refusals of request features are logged to the session trace once it exists.
+  let capabilityLog: (line: string) => void = () => {}
   const ai =
     opts.ai ??
     createAi({
@@ -196,6 +204,9 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
       // Hosted web search is per provider (compat.webSearch); this turns it off for all.
       ...((settings.web?.nativeSearch ?? DEFAULT_WEB_NATIVE_SEARCH) === false ? { webSearch: false } : {}),
       compactionMemory: fileCompactionMemory(amiraPath("cache", "native-compaction.json")),
+      capabilityMemory: fileCapabilityMemory(amiraPath("cache", "provider-capabilities.json"), (line) =>
+        capabilityLog(line),
+      ),
     })
   if (!opts.ai) installProviderModelCache(ai, opts.providerModelsFile)
   // A settings choice whose provider was removed falls back like a stored session's model.
@@ -384,6 +395,11 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     return store ? store.withClaim(acquired, options) : acquired()
   }
   const agent = await newAgent(model, opts.store, undefined, { signal: opts.signal })
+  capabilityLog = (line) => traceRecorder.diagnostic(agent.sessionId, line)
+  // The signed-in ChatGPT account's models, fetched again in the background for /model.
+  if (!opts.ai && !mock.providers && chatgptAccountsOf(ai) && ai.hasKey(CHATGPT_PROVIDER)) {
+    void refreshChatgptModels(ai, amiraHome()).catch(() => {})
+  }
   await loadExtensions()
   const noticeThemeSettings = (value: Settings) => {
     const warn = (text: string) =>

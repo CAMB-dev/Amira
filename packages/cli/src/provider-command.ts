@@ -14,11 +14,17 @@ export const PROVIDER_USAGE = `Usage:
   amira provider remove <id> [--yes] [--keep-key]
                                        Remove a provider from settings.json (and its key)
   amira provider key <id>              Store a new API key (masked; or piped on stdin)
+  amira provider login chatgpt         Continue with ChatGPT: sign in to use your ChatGPT plan
+  amira provider logout chatgpt [<email|id>] [--all]
+                                       Sign out of a ChatGPT account (default: the active one)
+  amira provider accounts chatgpt [--use <email|id>]
+                                       List ChatGPT accounts, or pick the one to use
 
 Vendors come from the models.dev catalog. Choose Custom for local servers.
 Protocols: openai-chat, openai-responses, anthropic-messages, google-gemini.
 Protocol names win if they clash with a vendor id. Unmapped vendors need a protocol and URL.
-Amira has no built-in providers; only the ones you add exist.`
+Amira has no built-in providers; only the ones you add exist, and chatgpt
+once you sign in with ChatGPT (Plus or Pro plan; models are chatgpt/<model>).`
 
 /** `amira provider help`, and the error for a subcommand provider-cli does not handle. */
 export function runProviderCommand(argv: string[], io: PrintIO): number {

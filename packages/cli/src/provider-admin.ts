@@ -2,6 +2,7 @@ import path from "node:path"
 import {
   type Ai,
   BUILTIN_DIALECTS,
+  CHATGPT_DIALECT,
   catalogProviderId,
   createAi,
   findCatalogModel,
@@ -37,6 +38,7 @@ import {
   validateSettings,
 } from "@amira/host"
 import { type CatalogCacheOptions, refreshCatalog } from "./catalog.ts"
+import { type ChatgptOptions, chatgptAccountsOf, chatgptAdmin } from "./chatgpt.ts"
 import { installProviderModelCache } from "./provider-models.ts"
 import { USER_AGENT } from "./user-agent.ts"
 
@@ -62,6 +64,8 @@ export interface ProviderAdminOptions {
   captureOnSaved?: () => ProviderAdminOptions["onSaved"]
   /** Makes auth.json private on Windows; injectable for tests. */
   restrict?: (file: string) => Promise<string | undefined>
+  /** Sign in with ChatGPT: auth server, fetch and browser; injectable for offline tests. */
+  chatgpt?: ChatgptOptions
 }
 
 const ID = /^[a-z0-9][a-z0-9._-]*$/
@@ -282,7 +286,19 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
     return display
   }
 
+  /** The built-in ChatGPT plan provider has no settings entry or key to change. */
+  const notSignIn = (id: string) => {
+    if (chatgptAccountsOf(ai) && id === "chatgpt") {
+      throw new Error(
+        'provider "chatgpt" signs in with ChatGPT; manage it with /provider chatgpt or amira provider accounts chatgpt',
+      )
+    }
+  }
+  const signedIn = (models: string[]) =>
+    (opts.captureOnSaved ? opts.captureOnSaved() : opts.onSaved)?.("chatgpt", models)
+
   return {
+    ...chatgptAdmin({ ai, home, chatgpt: { restrict, ...opts.chatgpt }, onSignedIn: signedIn }),
     dialects: () => dialectIds(ai),
     vendors,
     cachedVendors,
@@ -383,6 +399,7 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
     save: async (d, saveOptions = {}) => {
       const onSaved = opts.captureOnSaved ? opts.captureOnSaved() : opts.onSaved
       const apiKey = d.apiKey?.trim()
+      notSignIn(d.id)
       check(d)
       const { catalogId } = catalogFor(d, d.models)
       const { after } = updateProviderInSettings(settingsFile, d.id, (cur) =>
@@ -441,6 +458,7 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
       return lines.join("\n")
     },
     remove: async (id, { removeKey }) => {
+      notSignIn(id)
       if (opts.currentProvider?.() === id) {
         throw new Error(`provider "${id}" is in use; switch to another model with /model first`)
       }
@@ -465,6 +483,7 @@ export function createProviderAdmin(opts: ProviderAdminOptions): ProviderAdmin {
       return lines.join("\n")
     },
     setKey: async (id, apiKey) => {
+      notSignIn(id)
       const p = config(id)
       if (!p) throw new Error(`unknown provider "${id}"`)
       if (!apiKey.trim()) throw new Error("the key is empty")
@@ -542,8 +561,9 @@ function probeDiagnostic(
 function dialectIds(ai: Ai): string[] {
   // Dialects extensions registered are not listed by Ai; the built-in ones can be probed.
   const used = ai.providers().map((p) => p.dialect)
+  // The ChatGPT plan dialect belongs to its built-in provider, not to providers added by hand.
   return [...new Set([...LISTABLE_DIALECTS, ...BUILTIN_DIALECTS.map((d) => d.id), ...used])].filter(
-    (d) => d !== "mock",
+    (d) => d !== "mock" && d !== CHATGPT_DIALECT,
   )
 }
 
