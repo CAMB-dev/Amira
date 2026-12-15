@@ -66,7 +66,24 @@ export interface SummaryContext {
   tests: ProviderConnectionTests
   /** The host's separator glyph ("·", or an ASCII one). */
   sep: string
+  /** Summaries already made for this frame, so one frame reads accounts and settings once. */
+  memo?: Map<string, KeyProviderSummary | ChatgptSummary>
 }
+
+function remember<T extends KeyProviderSummary | ChatgptSummary>(
+  ctx: SummaryContext,
+  key: string,
+  make: () => T,
+): T {
+  const hit = ctx.memo?.get(key)
+  if (hit) return hit as T
+  const made = make()
+  ctx.memo?.set(key, made)
+  return made
+}
+
+/** Whether a recorded test ("test: passed (…)" or "passed (…)") passed. */
+export const testPassed = (test: string) => test.replace(/^test:\s*/, "").startsWith("passed")
 
 const LOOPBACK = /^https?:\/\/(?:127\.\d+\.\d+\.\d+|localhost|\[::1\])(?::\d+)?(?:[/?#]|$)/i
 
@@ -80,6 +97,10 @@ export function listedProviders(ctx: Pick<SummaryContext, "session" | "admin">):
 }
 
 export function keyProviderSummary(ctx: SummaryContext, p: ProviderInfo): KeyProviderSummary {
+  return remember(ctx, `key:${p.id}`, () => makeKeyProviderSummary(ctx, p))
+}
+
+function makeKeyProviderSummary(ctx: SummaryContext, p: ProviderInfo): KeyProviderSummary {
   const draft = ctx.admin.draft(p.id)
   const source = draft?.keySource ?? (p.apiKeyEnv ? "env" : "none")
   const variable = draft?.apiKeyEnv ?? p.apiKeyEnv
@@ -102,7 +123,10 @@ export function keyProviderSummary(ctx: SummaryContext, p: ProviderInfo): KeyPro
     ? { text: "key missing", tone: "warning" }
     : source === "none"
       ? { text: "no key needed", tone: "muted" }
-      : { text: "key ready", tone: "success" }
+      : source === "oauth"
+        ? // Listed by id only where this host cannot sign in.
+          { text: "sign-in not available here", tone: "warning" }
+        : { text: "key ready", tone: "success" }
   const test = ctx.tests.status(ctx.sessionId, ctx.admin, p.id)
   return {
     kind: "key",
@@ -128,6 +152,10 @@ export function chatgptModels(session: SessionControl): string[] {
 }
 
 export function chatgptSummary(ctx: SummaryContext): ChatgptSummary {
+  return remember(ctx, CHATGPT_KEY, () => makeChatgptSummary(ctx))
+}
+
+function makeChatgptSummary(ctx: SummaryContext): ChatgptSummary {
   let accounts: ProviderAccount[] = []
   let remembered: ProviderRememberedAccount[] = []
   let error: string | undefined
@@ -178,7 +206,7 @@ export function chatgptSummary(ctx: SummaryContext): ChatgptSummary {
 /** The recorded test, short: "test passed" or "test failed" with a host badge, else "not tested". */
 export function shortTest(test: string | undefined): ViewSegment[] {
   if (!test) return [{ kind: "dim", text: "not tested" }]
-  if (test.includes("passed")) return [{ kind: "badge", state: "done", label: "test passed" }]
+  if (testPassed(test)) return [{ kind: "badge", state: "done", label: "test passed" }]
   return [{ kind: "badge", state: "failed", label: "test failed" }]
 }
 
@@ -186,6 +214,5 @@ export function shortTest(test: string | undefined): ViewSegment[] {
 export function fullTest(test: string | undefined): ViewSegment[] {
   if (!test) return [{ kind: "muted", text: "not tested this session" }]
   const detail = test.replace(/^test:\s*/, "")
-  const passed = detail.startsWith("passed")
-  return [{ kind: "badge", state: passed ? "done" : "failed", label: detail }]
+  return [{ kind: "badge", state: testPassed(detail) ? "done" : "failed", label: detail }]
 }
