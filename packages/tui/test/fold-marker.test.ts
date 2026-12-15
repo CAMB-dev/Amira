@@ -1,18 +1,21 @@
 import { expect, test } from "bun:test"
 import { textResult, type UserMessage } from "@amira/api"
-import { createTheme, stripAnsi, visibleWidth } from "@amira/tui-kit"
+import { createTheme, FakeTerminal, type MouseInput, stripAnsi, visibleWidth } from "@amira/tui-kit"
 import { builtinPresenters } from "../../../extensions/builtin-tools/src/index.ts"
 import ascii from "../../cli/themes/ascii.json"
+import { UserBlock } from "../src/blocks/base.ts"
 import {
   type Block,
   type BlockEnv,
   ExploredBlock,
   ReasoningBlock,
+  ReplyBlock,
   SummaryBlock,
   ToolBlock,
   userBlock,
 } from "../src/blocks.ts"
 import { withCell } from "../src/fold-marker.ts"
+import { createMouse } from "../src/fullscreen/mouse.ts"
 import { glyphs, setGlyphs } from "../src/glyphs.ts"
 import { TranscriptPane } from "../src/transcript-pane.ts"
 
@@ -207,4 +210,150 @@ test("summaries and notices keep their own disclosure: no second marker", () => 
   expect(row).toStartWith("▸ Compacted")
   expect(row.match(/▸/g)?.length).toBe(1)
   expect(summary.foldHead()).toEqual({ row: 0, drawn: true })
+})
+
+// --- clicks
+
+const mouseEvent = (action: MouseInput["action"], y: number, x = 5): MouseInput => ({
+  type: "mouse",
+  action,
+  button: "left",
+  x,
+  y,
+  ctrl: false,
+  alt: false,
+  shift: false,
+})
+
+function clickable(blocks: Block[], env = makeEnv(), height = 30) {
+  const { pane, render } = show(blocks, env, height)
+  let rows = render()
+  const terminal = new FakeTerminal(80, height)
+  const mouse = createMouse({
+    pane,
+    paneRows: () => height,
+    requestRender: () => {
+      rows = render()
+    },
+    showNote: () => {},
+    terminal,
+    env: () => env,
+  })
+  const at = (block: Block, line = 0) =>
+    pane.padding + pane.layout.findIndex((r) => r.block === block && r.line === line)
+  const click = (y: number, x = 5) => {
+    mouse.mouse(mouseEvent("press", y, x))
+    mouse.mouse(mouseEvent("release", y, x))
+  }
+  return { pane, mouse, terminal, at, click, rows: () => rows, env }
+}
+
+test("a click on a head toggles that block, as Enter on a selected block does", () => {
+  const ran = tool("a", "bun test", lines(6))
+  const after = tool("b", "true", "")
+  const s = clickable([ran, after])
+  expect(ran.isFolded(s.env)).toBe(true)
+  s.click(s.at(ran))
+  expect(ran.folding).toBe("full")
+  expect(s.rows()[s.at(ran)]).toStartWith("├▾Ran bun test")
+  expect(s.rows().join("\n")).toContain("line1\n│   line2")
+  // The same cycle as the select.toggle key: full, then collapsed, then back to following the level.
+  s.click(s.at(ran))
+  expect(ran.folding).toBe("collapsed")
+  s.click(s.at(ran))
+  expect(ran.folding).toBeUndefined()
+  // No clipboard write for a click.
+  expect(s.terminal.output).not.toContain("\x1b]52;")
+})
+
+test("the per-block state from a click overrides Ctrl+O's level", () => {
+  const ran = tool("a", "bun test", lines(6))
+  const s = clickable([ran])
+  s.click(s.at(ran))
+  s.click(s.at(ran))
+  expect(ran.folding).toBe("collapsed")
+  expect(ran.isFolded({ ...s.env, detail: "full" })).toBe(true)
+  const full = s.pane.render({ ...s.env, detail: "full" }, 30).map((r) => stripAnsi(r))
+  expect(full.join("\n")).not.toContain("line6")
+})
+
+test("clicks on body rows, heads without a marker, and drags do not fold", () => {
+  const ran = tool("a", "bun test", lines(6))
+  const quiet = tool("b", "true", "")
+  const s = clickable([ran, quiet])
+  // An output row.
+  s.click(s.at(ran, 2))
+  expect(ran.folding).toBeUndefined()
+  // A head with nothing to fold.
+  s.click(s.at(quiet))
+  expect(quiet.folding).toBeUndefined()
+  // A drag along the head selects its text and copies it.
+  const y = s.at(ran)
+  s.mouse.mouse(mouseEvent("press", y, 2))
+  s.mouse.mouse(mouseEvent("drag", y, 8))
+  s.mouse.mouse(mouseEvent("release", y, 8))
+  expect(ran.folding).toBeUndefined()
+  expect(s.pane.selectedText()).toBe("Ran bun")
+  expect(s.terminal.output).toContain("\x1b]52;")
+  // Moved off and back to the same cell: still a drag, not a click.
+  s.mouse.mouse(mouseEvent("press", y, 2))
+  s.mouse.mouse(mouseEvent("drag", y, 6))
+  s.mouse.mouse(mouseEvent("drag", y, 2))
+  s.mouse.mouse(mouseEvent("release", y, 2))
+  expect(ran.folding).toBeUndefined()
+})
+
+test("clicks fold thinking and pasted messages too", () => {
+  const thought = new ReasoningBlock("deep thoughts", 3000)
+  const message = new UserBlock(pasted())
+  const s = clickable([message, thought])
+  s.click(s.at(thought))
+  expect(thought.expanded).toBe(true)
+  expect(s.rows().join("\n")).toContain("deep thoughts")
+  const head = message.foldHead(s.env, s.pane.lines(message, s.env))!.row
+  s.click(s.at(message, head))
+  expect(message.expanded).toBe(true)
+  expect(s.rows().join("\n")).toContain("line20")
+  // Its band's padding row is not its head.
+  if (head > 0) {
+    s.click(s.at(message, 0))
+    expect(message.expanded).toBe(true)
+  }
+})
+
+test("a following view goes on following, unless the unfolded head would leave it", () => {
+  const filler = () =>
+    new ReplyBlock(Array.from({ length: 30 }, (_, i) => `para ${i}`).join("\n\n"), false, false)
+  // Room for it all: the end is still followed.
+  const short = tool("a", "bun test", lines(6))
+  const s = clickable([filler(), short], makeEnv(), 20)
+  s.click(s.at(short))
+  expect(short.folding).toBe("full")
+  expect(s.pane.following).toBe(true)
+  expect(s.rows().some((r) => r.startsWith("├▾Ran bun test"))).toBe(true)
+  // Taller than the view: its start becomes the top row, its head in view.
+  const long = tool("b", "bun test", lines(30))
+  const t = clickable([filler(), long], makeEnv(), 12)
+  t.click(t.at(long))
+  expect(long.folding).toBe("full")
+  expect(t.pane.following).toBe(false)
+  expect(
+    t
+      .rows()
+      .slice(0, 2)
+      .some((r) => r.startsWith("├▾Ran bun test")),
+  ).toBe(true)
+})
+
+test("a scrolled view keeps its rows above the head where they are", () => {
+  const ran = tool("a", "bun test", lines(6))
+  const filler = new ReplyBlock(Array.from({ length: 30 }, (_, i) => `para ${i}`).join("\n\n"), false, false)
+  const s = clickable([ran, filler], makeEnv(), 12)
+  s.pane.scrollBy(-1000)
+  s.mouse.mouse({ ...mouseEvent("wheel", 0), button: "up" })
+  const rows = s.pane.render(s.env, 12).map((r) => stripAnsi(r).trimEnd())
+  const y = s.pane.padding + s.pane.layout.findIndex((r) => r.block === ran && r.line === 0)
+  expect(rows[y]).toStartWith("├▸Ran bun test")
+  s.click(y)
+  expect(s.rows()[y]).toStartWith("├▾Ran bun test")
 })

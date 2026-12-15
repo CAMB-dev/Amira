@@ -1,5 +1,6 @@
 import { type MouseInput, MULTI_CLICK_MS, modes, osc, type Terminal } from "@amira/tui-kit"
-import type { Block } from "../blocks/base.ts"
+import type { Block, BlockEnv } from "../blocks/base.ts"
+import { foldAt } from "../fold-marker.ts"
 import { mouseLabels, mousePasteHint } from "../mouse-labels.ts"
 import type { TranscriptPane } from "../transcript-pane.ts"
 
@@ -24,6 +25,8 @@ export interface MouseDeps {
   requestRender: () => void
   showNote: (text: string) => void
   terminal: Terminal
+  /** What blocks are drawn with now: a click on a block's head folds it with this. */
+  env?: () => BlockEnv
 }
 
 export function createMouse(deps: MouseDeps) {
@@ -38,6 +41,8 @@ export function createMouse(deps: MouseDeps) {
   let leftTop = false
   /** Whether the left button went down in the transcript: its release copies. */
   let armed = false
+  /** A single press in the transcript that has not moved off its cell: released, it is a click. */
+  let click: { x: number; y: number } | undefined
 
   /**
    * Scrolls every EDGE_SCROLL_MS while the drag is held at the edge of the transcript: on its
@@ -102,6 +107,7 @@ export function createMouse(deps: MouseDeps) {
       // A click clears the selection and does nothing else: the keyboard stays with the input.
       stopDrag()
       pane.clearText()
+      click = undefined
       // Margin presses do not select text or jump to the pinned message. Drags may leave
       // the column: the pane clamps them to the first/last content cell.
       if (e.x < 0 || e.x >= (deps.paneWidth?.() ?? terminal.columns)) {
@@ -131,6 +137,7 @@ export function createMouse(deps: MouseDeps) {
       const count = again ? (lastPress!.count % 3) + 1 : 1
       lastPress = { x: e.x, y: e.y, at: now, count }
       armed = e.y >= 0 && e.y < paneRows()
+      click = armed && count === 1 ? { x: e.x, y: e.y } : undefined
       if (!armed) return true
       pane.select(undefined)
       if (count === 2) pane.selectWord(e.y, e.x)
@@ -145,8 +152,9 @@ export function createMouse(deps: MouseDeps) {
     }
     if (e.action === "drag") {
       if (!pane.dragging) return true
-      // Moved off: the next press is no double click.
+      // Moved off: the next press is no double click, and this one no click.
       if (!near(lastPress)) lastPress = undefined
+      if (click && (click.x !== e.x || click.y !== e.y)) click = undefined
       // Keep screen coordinates: the selection view clamps against each frame's current overlay.
       pane.dragTo(e.y, e.x)
       edgeScroll(e.y)
@@ -154,6 +162,15 @@ export function createMouse(deps: MouseDeps) {
     }
     // Released: what this press selected goes to the clipboard.
     stopDrag()
+    const clicked = click && click.x === e.x && click.y === e.y && !pane.hasText ? click : undefined
+    click = undefined
+    if (clicked && armed && deps.env && foldAt(pane, clicked.y, deps.env())) {
+      // A click on a block's head folds or unfolds it; a quick second one does so again.
+      armed = false
+      lastPress = undefined
+      requestRender()
+      return true
+    }
     if (armed) copySelection()
     armed = false
     return true
