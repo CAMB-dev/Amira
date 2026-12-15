@@ -86,12 +86,19 @@ export async function* postStream<A extends Failable>(r: StreamRequest<A>): Asyn
     return
   }
 
-  const body = res.body
+  let body = res.body
   try {
     const type = res.headers.get("content-type") ?? ""
-    const events = type.includes("text/event-stream")
+    let sse = type.includes("text/event-stream")
+    // Some servers stream events without a content type; recognise them by their first bytes.
+    if (!sse && !type) {
+      const sniffed = await sniffEventStream(body)
+      body = sniffed.body
+      sse = sniffed.sse
+    }
+    const events = sse
       ? r.readSSE(body, acc, ctx.signal)
-      : r.readPlain(await res.text(), type || "no content-type", acc)
+      : r.readPlain(await new Response(body).text(), type || "no content-type", acc)
     // Exactly one terminal event, whatever the reader does.
     for await (const ev of events) {
       yield ev
@@ -105,6 +112,35 @@ export async function* postStream<A extends Failable>(r: StreamRequest<A>): Asyn
     // Covers consumers that stop before the body is read to the end.
     await body.cancel().catch(() => {})
   }
+}
+
+/**
+ * Reads the first chunk of a body without a content type and says whether it starts like an
+ * event stream (`event:`, `data:`, `id:`, `retry:` or a `:` comment line). The returned body
+ * replays that chunk, so nothing is lost either way.
+ */
+export async function sniffEventStream(
+  body: ReadableStream<Uint8Array>,
+): Promise<{ sse: boolean; body: ReadableStream<Uint8Array> }> {
+  const reader = body.getReader()
+  const first = await reader.read()
+  const head = first.done ? "" : new TextDecoder().decode(first.value.subarray(0, 64))
+  const sse = /^\uFEFF?\s*(event:|data:|id:|retry:|:)/.test(head)
+  const replay = new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (first.done) controller.close()
+      else controller.enqueue(first.value)
+    },
+    async pull(controller) {
+      const next = await reader.read()
+      if (next.done) controller.close()
+      else controller.enqueue(next.value)
+    },
+    cancel(reason) {
+      return reader.cancel(reason)
+    },
+  })
+  return { sse, body: replay }
 }
 
 /** Keeps the HTTP status, but uses only the provider error's message/code from structured bodies. */
