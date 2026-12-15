@@ -29,9 +29,27 @@ export interface ChatgptAccount {
   /** As the token endpoint returned it; not interpreted (its meaning is not documented). */
   earliestRefreshAt?: unknown
   scope?: string
-  /** The sign-in stopped working (a refresh or request was rejected) or the user signed out. */
+  /** When this registration last signed in, in ms since the epoch. */
+  signedInAt?: number
+  /**
+   * The sign-in stopped working (a refresh or request was rejected). Signing out on purpose
+   * removes the registration from `accounts` instead (see ChatgptRemembered).
+   */
   signedOut?: boolean
   /** The one-time "You're using your ChatGPT plan" notice was shown for this account. */
+  noticeShown?: boolean
+}
+
+/**
+ * A registration the user signed out of, kept only to sign in with its client id again rather
+ * than registering Amira anew. Never holds tokens or an ID token, and is not listed as an account.
+ */
+export interface ChatgptRemembered {
+  clientId: string
+  /** From the verified ID token of its last sign-in; the login hint when signing in again. */
+  email?: string
+  lastSignedInAt?: number
+  /** The one-time plan notice was shown for it. */
   noticeShown?: boolean
 }
 
@@ -44,8 +62,10 @@ export interface ChatgptAuth {
   active?: string
   /** A client id issued whose code exchange did not finish yet; reused rather than registering again. */
   pending?: string
-  /** Registrations by issued client id; kept after sign-out for the next sign-in. */
+  /** Registrations listed as accounts, by issued client id. */
   accounts: Record<string, ChatgptAccount>
+  /** Registrations signed out of, by issued client id; never also in `accounts`. */
+  remembered: Record<string, ChatgptRemembered>
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined)
@@ -61,12 +81,45 @@ function accountFrom(v: unknown, key: string): ChatgptAccount | undefined {
     const s = str(v[k])
     if (s) out[k] = s
   }
-  const expiresAt = num(v.expiresAt)
-  if (expiresAt !== undefined) out.expiresAt = expiresAt
+  for (const k of ["expiresAt", "signedInAt"] as const) {
+    const n = num(v[k])
+    if (n !== undefined) out[k] = n
+  }
   if (v.earliestRefreshAt !== undefined) out.earliestRefreshAt = v.earliestRefreshAt
   if (v.signedOut === true) out.signedOut = true
   if (v.noticeShown === true) out.noticeShown = true
   return out
+}
+
+function rememberedFrom(v: unknown, key: string): ChatgptRemembered | undefined {
+  if (!isPlainObject(v)) return undefined
+  const clientId = str(v.clientId)
+  if (!clientId || clientId !== key) return undefined
+  const email = str(v.email)
+  const lastSignedInAt = num(v.lastSignedInAt)
+  return {
+    clientId,
+    ...(email ? { email } : {}),
+    ...(lastSignedInAt !== undefined ? { lastSignedInAt } : {}),
+    ...(v.noticeShown === true ? { noticeShown: true } : {}),
+  }
+}
+
+/** Whether a registration holds tokens (a sign-in that may still work, or newer tokens to keep). */
+export const hasTokens = (a: ChatgptAccount): boolean => Boolean(a.accessToken || a.refreshToken)
+
+/** Emails compare without case. */
+export const sameEmail = (a: string | undefined, b: string | undefined): boolean =>
+  Boolean(a && b && a.toLowerCase() === b.toLowerCase())
+
+/** What a registration leaves behind when it is signed out of: no tokens. */
+export function rememberedOf(a: ChatgptAccount): ChatgptRemembered {
+  return {
+    clientId: a.clientId,
+    ...(a.email ? { email: a.email } : {}),
+    ...(a.signedInAt !== undefined ? { lastSignedInAt: a.signedInAt } : {}),
+    ...(a.noticeShown ? { noticeShown: true } : {}),
+  }
 }
 
 /**
@@ -88,6 +141,22 @@ export function parseChatgptAuth(raw: unknown, file: string): ChatgptAuth | unde
       if (account) accounts[key] = account
     }
   }
+  const remembered: Record<string, ChatgptRemembered> = {}
+  if (isPlainObject(raw.remembered)) {
+    for (const [key, r] of Object.entries(raw.remembered)) {
+      const rec = rememberedFrom(r, key)
+      if (rec && !accounts[key]) remembered[key] = rec
+    }
+  }
+  // A tokenless signed-out registration of an email another registration is signed in with is
+  // a leftover of signing in again (OpenAI's subject differs per registration): it is no
+  // longer listed, only remembered.
+  const live = Object.values(accounts).filter((a) => hasTokens(a) && !a.signedOut)
+  for (const [key, a] of Object.entries(accounts)) {
+    if (!a.signedOut || hasTokens(a) || !live.some((b) => b !== a && sameEmail(b.email, a.email))) continue
+    delete accounts[key]
+    remembered[key] = rememberedOf(a)
+  }
   const active = str(raw.active)
   const pending = str(raw.pending)
   return {
@@ -96,6 +165,7 @@ export function parseChatgptAuth(raw: unknown, file: string): ChatgptAuth | unde
     ...(active && accounts[active] ? { active } : {}),
     ...(pending ? { pending } : {}),
     accounts,
+    remembered,
   }
 }
 
@@ -160,7 +230,7 @@ function readable(file: string): boolean {
 }
 
 function emptyAuth(): ChatgptAuth {
-  return { type: CHATGPT_AUTH_TYPE, hostId: newHostId(), accounts: {} }
+  return { type: CHATGPT_AUTH_TYPE, hostId: newHostId(), accounts: {}, remembered: {} }
 }
 
 /** An opaque host id: a UUIDv4 URN, made once per installation. */

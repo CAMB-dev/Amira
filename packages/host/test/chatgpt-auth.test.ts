@@ -159,20 +159,13 @@ test("an ID token signed with another key is refused", async () => {
   await expect(login()).rejects.toThrow("bad signature")
 })
 
-test("without plan usage scope the sign-in fails, revokes its token, keeps the registration and saves no tokens", async () => {
+test("without plan usage scope the sign-in fails, revokes its token, remembers the registration and saves no tokens", async () => {
   fake.set.scope = "openid profile email offline_access"
   await expect(login()).rejects.toThrow("Plus or Pro")
   const stored = readChatgptAuth(file)!
   expect(stored.active).toBeUndefined()
-  expect(stored.accounts).toEqual({
-    oaiapp_1: {
-      clientId: "oaiapp_1",
-      sub: "user-1",
-      email: "a@example.com",
-      name: "A User",
-      signedOut: true,
-    },
-  })
+  expect(stored.accounts).toEqual({})
+  expect(stored.remembered).toEqual({ oaiapp_1: { clientId: "oaiapp_1", email: "a@example.com" } })
   const revoke = fake.requests.find((r) => r.path === "/api/accounts/oauth/revoke")!
   expect(revoke.form.get("token")).toStartWith("rt-")
 })
@@ -315,9 +308,14 @@ test("several accounts: switching and signing out one keeps the other", async ()
   expect(revoke.form.get("client_id")).toBe("oaiapp_2")
   const stored = readChatgptAuth(file)!
   expect(stored.active).toBe("oaiapp_1")
-  expect(stored.accounts.oaiapp_2!.refreshToken).toBeUndefined()
-  expect(stored.accounts.oaiapp_2!.idToken).toBeUndefined()
-  expect(stored.accounts.oaiapp_2!.clientId).toBe("oaiapp_2")
+  // Signed out on purpose: off the list, remembered without tokens.
+  expect(stored.accounts.oaiapp_2).toBeUndefined()
+  expect(stored.remembered.oaiapp_2).toEqual({
+    clientId: "oaiapp_2",
+    email: "b@example.com",
+    lastSignedInAt: expect.any(Number),
+  })
+  expect(a.list().map((x) => x.id)).toEqual(["oaiapp_1"])
 })
 
 test("signing out the active account leaves none active, and a failed revocation still clears tokens", async () => {
@@ -330,7 +328,8 @@ test("signing out the active account leaves none active, and a failed revocation
   const stored = readChatgptAuth(file)!
   expect(stored.active).toBeUndefined()
   expect(stored.hostId).toBe(hostId)
-  expect(stored.accounts.oaiapp_1!.accessToken).toBeUndefined()
+  expect(stored.accounts).toEqual({})
+  expect(Object.keys(stored.remembered)).toEqual(["oaiapp_1"])
   await expect(a.token()).rejects.toThrow("Not signed in")
 })
 
@@ -557,10 +556,9 @@ test("a refresh writes nothing back for an account signed out meanwhile", async 
   now += 58 * 60_000
   const [token, out] = await Promise.allSettled([a.token(), a.logout()])
   expect(out.status).toBe("fulfilled")
-  const stored = readChatgptAuth(file)!.accounts.oaiapp_1!
-  expect(stored.signedOut).toBe(true)
-  expect(stored.accessToken).toBeUndefined()
-  expect(stored.refreshToken).toBeUndefined()
+  const stored = readChatgptAuth(file)!
+  expect(stored.accounts.oaiapp_1).toBeUndefined()
+  expect(JSON.stringify(stored.remembered)).not.toContain("Token")
   if (token.status === "fulfilled") await expect(a.token()).rejects.toThrow()
 })
 
@@ -630,11 +628,13 @@ test("which account a plain sign-in is for", async () => {
   expect(again.result.account.signedOut).toBe(false)
   // Otherwise the only signed-out one; with several, a name (or new) is needed.
   fake.set.sub = "user-2"
+  fake.set.email = "b@example.com"
   fake.set.issuedClientId = "oaiapp_2"
   await login(a, undefined, true)
   await a.rejected("oaiapp_1")
   expect(a.loginTarget()?.id).toBe("oaiapp_1")
   fake.set.sub = "user-3"
+  fake.set.email = "c@example.com"
   fake.set.issuedClientId = "oaiapp_3"
   await login(a, undefined, true)
   await a.rejected("oaiapp_2")
@@ -761,4 +761,168 @@ test("a sign-in whose tokens cannot be saved gives them back", async () => {
   await expect(login(a)).rejects.toThrow("disk full")
   expect(revoked()).toEqual([expect.stringMatching(/^rt-/)])
   expect(readChatgptAuth(file)?.accounts ?? {}).toEqual({})
+})
+
+// --- Signing out on purpose, remembered registrations and leftovers ---
+
+const authorizeRequests = () => fake.requests.filter((r) => r.path === "/api/accounts/authorize")
+
+test("signing out and in again lists the account once and reuses its client id", async () => {
+  const a = accounts()
+  await login(a)
+  await a.noticeShown("oaiapp_1")
+  await a.logout()
+  expect(a.list()).toEqual([])
+  expect(a.remembered()).toEqual([
+    { id: "oaiapp_1", email: "a@example.com", lastSignedInAt: expect.any(Number) },
+  ])
+  // A new registration would get another client id.
+  fake.set.issuedClientId = "oaiapp_new"
+  const { result } = await login(a)
+  const q = authorizeRequests().at(-1)!.query
+  expect(q.get("client_id")).toBe("oaiapp_1")
+  expect(q.get("login_hint")).toBe("a@example.com")
+  expect(q.get("id_token_hint")).toBeNull()
+  expect(authorizeRequests().filter((r) => r.query.get("client_id") === "dynamic_agent_client")).toHaveLength(
+    1,
+  )
+  expect(result.account).toMatchObject({ id: "oaiapp_1", active: true, signedOut: false })
+  expect(result.firstUse).toBe(false)
+  expect(a.list().map((x) => [x.id, x.signedOut])).toEqual([["oaiapp_1", false]])
+  expect(a.remembered()).toEqual([])
+  expect(readChatgptAuth(file)!.accounts.oaiapp_1!.signedInAt).toBeNumber()
+})
+
+test("a new registration of the same email drops tokenless leftovers, never live ones", async () => {
+  const a = accounts()
+  await login(a)
+  await a.logout()
+  fake.set.issuedClientId = "oaiapp_2"
+  fake.set.sub = "pairwise-2"
+  // A registration signed out of on purpose, with the same email: dropped.
+  await login(a, undefined, true)
+  expect(a.list().map((x) => x.id)).toEqual(["oaiapp_2"])
+  expect(a.remembered()).toEqual([])
+  // One whose sign-in was refused, with the same email (any case): dropped too.
+  await a.rejected("oaiapp_2")
+  expect(a.list().map((x) => [x.id, x.signedOut])).toEqual([["oaiapp_2", true]])
+  fake.set.issuedClientId = "oaiapp_3"
+  fake.set.sub = "pairwise-3"
+  fake.set.email = "A@Example.com"
+  await login(a, undefined, true)
+  expect(a.list().map((x) => [x.id, x.active, x.signedOut])).toEqual([["oaiapp_3", true, false]])
+  expect(a.remembered()).toEqual([])
+  // Another workspace of the same email, signed in: both stay.
+  fake.set.issuedClientId = "oaiapp_4"
+  fake.set.sub = "pairwise-4"
+  await login(a, undefined, true)
+  expect(a.list().map((x) => [x.id, x.signedOut])).toEqual([
+    ["oaiapp_3", false],
+    ["oaiapp_4", false],
+  ])
+})
+
+test("a refused sign-in stays listed as signed out and signs in again with its client", async () => {
+  const a = accounts()
+  await login(a)
+  await a.rejected()
+  expect(a.list()).toEqual([
+    { id: "oaiapp_1", email: "a@example.com", name: "A User", active: true, signedOut: true },
+  ])
+  expect(a.remembered()).toEqual([])
+  fake.set.issuedClientId = "oaiapp_new"
+  const { result } = await login(a)
+  expect(authorizeRequests().at(-1)!.query.get("client_id")).toBe("oaiapp_1")
+  expect(result.account).toMatchObject({ id: "oaiapp_1", signedOut: false })
+})
+
+test("auth.json written by an earlier sign-out and sign-in is cleaned up when read", async () => {
+  // The shape seen in practice: one person, two registrations with different subjects.
+  writeFileSync(
+    file,
+    JSON.stringify({
+      chatgpt: {
+        type: "chatgpt_oauth",
+        hostId: "urn:uuid:00000000-0000-4000-8000-000000000000",
+        active: "oaiapp_new",
+        accounts: {
+          oaiapp_old: {
+            clientId: "oaiapp_old",
+            sub: "sub-old",
+            email: "Person@example.com",
+            name: "P",
+            signedOut: true,
+            noticeShown: true,
+          },
+          oaiapp_new: {
+            clientId: "oaiapp_new",
+            sub: "sub-new",
+            email: "person@example.com",
+            accessToken: "at",
+            refreshToken: "rt",
+            expiresAt: Date.now() + 3_600_000,
+          },
+          oaiapp_other: { clientId: "oaiapp_other", sub: "sub-x", email: "x@example.com", signedOut: true },
+        },
+      },
+    }),
+  )
+  const a = accounts()
+  expect(a.list().map((x) => [x.id, x.active, x.signedOut])).toEqual([
+    ["oaiapp_new", true, false],
+    ["oaiapp_other", false, true],
+  ])
+  expect(a.remembered()).toEqual([{ id: "oaiapp_old", email: "Person@example.com" }])
+  // The next write keeps it that way.
+  await a.noticeShown("oaiapp_new")
+  const raw = JSON.parse(readFileSync(file, "utf8")).chatgpt
+  expect(Object.keys(raw.accounts)).toEqual(["oaiapp_new", "oaiapp_other"])
+  expect(raw.remembered).toEqual({
+    oaiapp_old: { clientId: "oaiapp_old", email: "Person@example.com", noticeShown: true },
+  })
+})
+
+test("a sign-in names remembered registrations by email or id; a plain one reuses the only one", async () => {
+  const a = accounts()
+  await login(a)
+  fake.set.sub = "user-2"
+  fake.set.email = "b@example.com"
+  fake.set.issuedClientId = "oaiapp_2"
+  await login(a, undefined, true)
+  await a.logout("a@example.com")
+  expect(a.loginTarget({ account: "A@EXAMPLE.COM" })).toEqual({
+    id: "oaiapp_1",
+    email: "a@example.com",
+    remembered: true,
+  })
+  expect(a.loginTarget({ account: "oaiapp_1" })?.remembered).toBe(true)
+  expect(a.loginTarget({ account: "b@example.com" })).toEqual({
+    id: "oaiapp_2",
+    email: "b@example.com",
+    remembered: false,
+  })
+  expect(() => a.loginTarget({ account: "c@example.com" })).toThrow(
+    "signed out earlier: a@example.com (oaiapp_1)",
+  )
+  // Nothing signed out and one remembered: that one; with new, none.
+  expect(a.loginTarget()?.id).toBe("oaiapp_1")
+  expect(a.loginTarget({ new: true })).toBeUndefined()
+  // With two remembered a plain sign-in registers anew.
+  await a.logout("b@example.com")
+  expect(a.loginTarget()).toBeUndefined()
+  fake.set.sub = "user-1"
+  fake.set.email = "a@example.com"
+  const { browser } = await login(a, "a@example.com")
+  expect(new URL(browser.opened[0]!).searchParams.get("client_id")).toBe("oaiapp_1")
+  expect(a.list().map((x) => x.id)).toEqual(["oaiapp_1"])
+  expect(a.remembered().map((r) => r.id)).toEqual(["oaiapp_2"])
+})
+
+test("a remembered registration the server refuses is forgotten", async () => {
+  const a = accounts()
+  await login(a)
+  await a.logout()
+  fake.set.callback = { error: "invalid_client" }
+  await expect(login(a)).rejects.toThrow()
+  expect(a.remembered()).toEqual([])
 })
