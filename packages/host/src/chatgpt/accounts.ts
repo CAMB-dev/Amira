@@ -1,16 +1,24 @@
+import { statSync } from "node:fs"
 import { type ProviderAuth, ProviderAuthError } from "@amira/ai"
-import { waitFileLock } from "@amira/core"
-import { ChatgptAuthError, ChatgptOAuth, hasPlanScope, type OAuthOptions } from "./oauth.ts"
+import { type FileLock, waitFileLock } from "@amira/core"
+import { ChatgptAuthError, ChatgptOAuth, hasPlanScope, type OAuthOptions, type TokenSet } from "./oauth.ts"
 import { type ChatgptAccount, type ChatgptAuth, readChatgptAuth, updateChatgptAuth } from "./store.ts"
 
 /** Refresh this long before the access token expires. */
 export const REFRESH_MARGIN_MS = 5 * 60_000
+/** The machine-wide refresh lock: taken over when its holder stops renewing it for this long. */
+const LOCK_STALE_MS = 60_000
+const LOCK_HEARTBEAT_MS = 10_000
+const LOCK_WAIT_MS = 45_000
+/** How long a rotated token set keeps being written before it is only held in memory. */
+const TOKEN_WRITE_MS = 10_000
 
-const SIGN_IN_AGAIN = "sign in again with /provider chatgpt or amira provider login chatgpt"
+const signInAgain = (label?: string) =>
+  `sign in again with /provider chatgpt or amira provider login chatgpt${label ? ` ${label}` : ""}`
 
-/** An account as lists show it; never with tokens. */
+/** A registration as lists show it; never with tokens. */
 export interface ChatgptAccountInfo {
-  /** The account's verified subject; stable. */
+  /** The registration's issued client id; stable, and distinct per account and workspace. */
   id: string
   email?: string
   name?: string
@@ -24,11 +32,15 @@ export interface ChatgptAccountsOptions extends OAuthOptions {
   file: string
   /** Makes auth.json private on Windows after a write (restrictToCurrentUser); warnings come back. */
   restrict?: (file: string) => Promise<string | undefined>
+  /** Writes the entry (default updateChatgptAuth); tests make it fail. */
+  update?: typeof updateChatgptAuth
 }
 
 export interface ChatgptLoginOptions {
-  /** Signs in again this saved account (by email or id); otherwise adds whichever the user picks. */
+  /** Signs in again this saved registration (by email, name or id). */
   account?: string
+  /** Registers a new account even when one is signed out. */
+  new?: boolean
   openUrl: (url: string) => void | Promise<void>
   onUrl?: (url: string) => void
   timeoutMs?: number
@@ -42,16 +54,30 @@ export interface ChatgptLoginResult {
   warnings: string[]
 }
 
+/** Tokens newer than auth.json holds (its write failed), and the refresh token they replaced. */
+interface Unsaved {
+  from: string
+  account: ChatgptAccount
+}
+
+/** Callback errors after which a pending registration is not tried again. */
+const BAD_CLIENT = new Set(["client_mismatch", "invalid_client", "unauthorized_client"])
+
 /**
- * The ChatGPT sign-ins in auth.json: signing in and out, picking the account requests use,
- * and access tokens refreshed under a lock shared by every Amira process on the machine.
+ * The ChatGPT sign-ins in auth.json: signing in and out, picking the registration requests
+ * use, and access tokens refreshed under a lock shared by every Amira process on the machine.
  */
 export class ChatgptAccounts {
   readonly oauth: ChatgptOAuth
   readonly file: string
   readonly #now: () => number
   readonly #restrict: ChatgptAccountsOptions["restrict"]
+  readonly #write: typeof updateChatgptAuth
   readonly #refreshing = new Map<string, Promise<string>>()
+  readonly #unsaved = new Map<string, Unsaved>()
+  /** The access token last handed out per registration, to tell which one a rejection is about. */
+  readonly #handed = new Map<string, string>()
+  #cache: { stamp: string; auth: ChatgptAuth | undefined } | undefined
   /** The last write's permission fix (Windows), for its warning. */
   #restricted: Promise<string | undefined> = Promise.resolve(undefined)
 
@@ -60,23 +86,36 @@ export class ChatgptAccounts {
     this.oauth = new ChatgptOAuth(opts)
     this.#now = opts.now ?? Date.now
     this.#restrict = opts.restrict
+    this.#write = opts.update ?? updateChatgptAuth
   }
 
+  /** auth.json's entry; parsed again only when the file changed. */
   read(): ChatgptAuth | undefined {
-    return readChatgptAuth(this.file)
+    let stamp: string
+    try {
+      const st = statSync(this.file)
+      stamp = `${st.mtimeMs}:${st.size}:${st.ino}`
+    } catch {
+      this.#cache = undefined
+      return undefined
+    }
+    if (this.#cache?.stamp === stamp) return this.#cache.auth
+    const auth = readChatgptAuth(this.file)
+    this.#cache = { stamp, auth }
+    return auth
   }
 
   list(): ChatgptAccountInfo[] {
     const auth = this.#tryRead()
     if (!auth) return []
-    return Object.entries(auth.accounts).map(([id, a]) => info(id, a, auth.active))
+    return Object.entries(auth.accounts).map(([id, a]) => info(id, this.#effective(id, a)!, auth.active))
   }
 
   active(): ChatgptAccountInfo | undefined {
     return this.list().find((a) => a.active)
   }
 
-  /** The saved account a selector (email, name or id) names; throws when none or several do. */
+  /** The saved registration a selector (email, name or id) names; throws when none or several do. */
   find(selector: string): ChatgptAccountInfo {
     const all = this.list()
     const exact = all.filter((a) => a.id === selector)
@@ -86,19 +125,37 @@ export class ChatgptAccounts {
     throw new Error(`"${selector}" names several ChatGPT accounts; use its id: ${labels(matches)}`)
   }
 
-  /** Makes a saved account the one requests use. */
+  /** Makes a saved registration the one requests use. */
   async use(selector: string): Promise<ChatgptAccountInfo> {
     const target = this.find(selector)
     await this.#update((auth) => ({ ...auth, active: target.id }))
     return { ...target, active: true }
   }
 
+  /**
+   * Which registration a sign-in without `account` is for: the active one when it is signed
+   * out, else the only signed-out one; none (a new account) when no account is signed out.
+   * Several signed-out accounts need a name, or `new`.
+   */
+  loginTarget(opts: { account?: string; new?: boolean } = {}): ChatgptAccountInfo | undefined {
+    if (opts.account) return this.find(opts.account)
+    if (opts.new) return undefined
+    const all = this.list()
+    const active = all.find((a) => a.active)
+    if (active?.signedOut) return active
+    const out = all.filter((a) => a.signedOut)
+    if (out.length <= 1) return out[0]
+    throw new Error(
+      `several ChatGPT accounts are signed out (${labels(out)}): name the one to sign in again, or add a new account with --new`,
+    )
+  }
+
   async login(opts: ChatgptLoginOptions): Promise<ChatgptLoginResult> {
     const before = await this.#update((auth) => auth)
-    const known = opts.account ? this.find(opts.account) : undefined
-    const saved = known ? before.accounts[known.id] : undefined
-    const pending = known ? undefined : before.pending
-    const clientId = saved?.clientId ?? (known ? before.clients[known.id] : undefined) ?? pending
+    const target = this.loginTarget(opts)
+    const saved = target ? before.accounts[target.id] : undefined
+    const pending = target ? undefined : before.pending
+    const clientId = saved?.clientId ?? pending
     let signIn: Awaited<ReturnType<ChatgptOAuth["signIn"]>>
     try {
       signIn = await this.oauth.signIn({
@@ -116,51 +173,72 @@ export class ChatgptAccounts {
         ...(opts.signal ? { signal: opts.signal } : {}),
       })
     } catch (err) {
-      // A pending registration the browser did not accept is not tried again.
-      if (pending && err instanceof ChatgptAuthError && err.code !== "cancelled" && err.code !== "timeout") {
+      // Only a registration the server says is wrong is dropped; network errors, timeouts and
+      // refused codes keep it for the next try.
+      if (pending && err instanceof ChatgptAuthError && BAD_CLIENT.has(err.code)) {
         await this.#update(({ pending: _, ...auth }) => auth).catch(() => {})
       }
       throw err
     }
     const { clientId: issued, claims, tokens } = signIn
-    if (known && claims.sub !== known.id) {
-      throw new Error("the browser signed in a different ChatGPT account; nothing was replaced")
+    // A sign-in that is not kept gives its fresh refresh token back.
+    const abandon = async (message: string): Promise<never> => {
+      if (tokens.refreshToken) await this.oauth.revoke(issued, tokens.refreshToken).catch(() => false)
+      throw new Error(message)
+    }
+    if (saved && claims.sub !== saved.sub) {
+      await abandon("the browser signed in a different ChatGPT account; nothing was replaced")
+    }
+    const existing = before.accounts[issued]
+    if (!saved && existing && existing.sub !== claims.sub) {
+      await abandon(
+        "the browser signed in a different ChatGPT account than this registration's; nothing was replaced",
+      )
     }
     const planned = hasPlanScope(tokens.scope)
+    if (!planned && tokens.refreshToken)
+      await this.oauth.revoke(issued, tokens.refreshToken).catch(() => false)
     const after = await this.#update((auth) => {
       const { pending: _, ...rest } = auth
-      const next: ChatgptAuth = { ...rest, clients: { ...auth.clients, [claims.sub]: issued } }
-      if (!planned) return next
-      const old = auth.accounts[claims.sub]
-      const account: ChatgptAccount = {
+      const old = auth.accounts[issued]
+      const base: ChatgptAccount = {
         clientId: issued,
+        sub: claims.sub,
         ...(claims.email ? { email: claims.email } : {}),
         ...(claims.name ? { name: claims.name } : {}),
+        ...(old?.noticeShown ? { noticeShown: true } : {}),
+      }
+      // Without plan usage only the registration is kept, signed out, for the next try.
+      if (!planned) {
+        return { ...rest, accounts: { ...auth.accounts, [issued]: { ...base, signedOut: true } } }
+      }
+      const account: ChatgptAccount = {
+        ...base,
         accessToken: tokens.accessToken,
         ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
         ...(tokens.idToken ? { idToken: tokens.idToken } : {}),
         expiresAt: tokens.expiresAt,
         ...(tokens.earliestRefreshAt !== undefined ? { earliestRefreshAt: tokens.earliestRefreshAt } : {}),
         ...(tokens.scope !== undefined ? { scope: tokens.scope } : {}),
-        ...(old?.noticeShown ? { noticeShown: true } : {}),
       }
-      return { ...next, active: claims.sub, accounts: { ...auth.accounts, [claims.sub]: account } }
+      return { ...rest, active: issued, accounts: { ...auth.accounts, [issued]: account } }
     })
+    this.#unsaved.delete(issued)
     if (!planned) {
       throw new Error(
         "This ChatGPT account has no plan usage available here (it needs ChatGPT Plus or Pro, with plan use allowed); nothing was saved",
       )
     }
     const warning = await this.#restricted
-    const account = after.accounts[claims.sub]!
+    const account = after.accounts[issued]!
     return {
-      account: info(claims.sub, account, after.active),
+      account: info(issued, account, after.active),
       firstUse: !account.noticeShown,
       warnings: warning ? [warning] : [],
     }
   }
 
-  /** Records that the one-time plan notice was shown for an account. */
+  /** Records that the one-time plan notice was shown for a registration. */
   async noticeShown(id: string): Promise<void> {
     await this.#update((auth) => {
       const a = auth.accounts[id]
@@ -169,9 +247,10 @@ export class ChatgptAccounts {
   }
 
   /**
-   * Signs accounts out: revokes their refresh tokens and deletes their tokens, keeping the
+   * Signs registrations out: revokes their refresh tokens and deletes their tokens, keeping the
    * registrations (client ids) and host id. Local tokens go even when the revocation could
-   * not be confirmed; `unconfirmed` lists those accounts.
+   * not be confirmed; `unconfirmed` lists those accounts. Holds the refresh lock, so no
+   * refresh writes tokens back meanwhile.
    */
   async logout(
     selector?: string,
@@ -180,7 +259,6 @@ export class ChatgptAccounts {
     signedOut: ChatgptAccountInfo[]
     unconfirmed: ChatgptAccountInfo[]
   }> {
-    const auth = this.read()
     const targets = opts.all
       ? this.list()
       : selector
@@ -189,51 +267,69 @@ export class ChatgptAccounts {
           ? [this.active()!]
           : []
     if (!targets.length) throw new Error("no ChatGPT account is signed in")
-    const unconfirmed: ChatgptAccountInfo[] = []
-    for (const t of targets) {
-      const a = auth?.accounts[t.id]
-      if (a?.refreshToken) {
-        const ok = await this.oauth.revoke(a.clientId, a.refreshToken).catch(() => false)
-        if (!ok) unconfirmed.push(t)
+    const lock = await this.#lock()
+    try {
+      const auth = this.read()
+      const unconfirmed: ChatgptAccountInfo[] = []
+      for (const t of targets) {
+        const a = this.#effective(t.id, auth?.accounts[t.id])
+        if (a?.refreshToken) {
+          const ok = await this.oauth.revoke(a.clientId, a.refreshToken).catch(() => false)
+          if (!ok) unconfirmed.push(t)
+        }
       }
+      const ids = new Set(targets.map((t) => t.id))
+      await this.#update((cur) => {
+        const accounts = { ...cur.accounts }
+        for (const id of ids) {
+          const a = accounts[id]
+          if (a) accounts[id] = signedOutAccount(a)
+        }
+        const { active, ...rest } = cur
+        return { ...rest, ...(active && !ids.has(active) ? { active } : {}), accounts }
+      })
+      for (const id of ids) this.#unsaved.delete(id)
+      return { signedOut: targets.map((t) => ({ ...t, active: false, signedOut: true })), unconfirmed }
+    } finally {
+      lock.release()
     }
-    const ids = new Set(targets.map((t) => t.id))
-    await this.#update((cur) => {
-      const accounts = { ...cur.accounts }
-      for (const id of ids) {
-        const a = accounts[id]
-        if (a) accounts[id] = signedOutAccount(a)
-      }
-      const { active, ...rest } = cur
-      return { ...rest, ...(active && !ids.has(active) ? { active } : {}), accounts }
-    })
-    return { signedOut: targets.map((t) => ({ ...t, active: false, signedOut: true })), unconfirmed }
   }
 
-  /** The active account's access token, refreshed first when it nears expiry or with `force`. */
-  async token(opts: { force?: boolean } = {}): Promise<string> {
+  /**
+   * A registration's access token (default: the active one), refreshed first when it nears
+   * expiry or with `force`.
+   */
+  async token(opts: { force?: boolean; signal?: AbortSignal; account?: string } = {}): Promise<string> {
+    opts.signal?.throwIfAborted()
     const auth = this.#tryRead()
-    const id = auth?.active
-    const a = id ? auth.accounts[id] : undefined
+    const id = opts.account ?? auth?.active
+    const a = id ? this.#effective(id, auth?.accounts[id]) : undefined
     if (!id || !a)
-      throw new ProviderAuthError(`Not signed in to ChatGPT; ${SIGN_IN_AGAIN}`, "chatgpt_not_signed_in")
-    if (a.signedOut || !a.accessToken) throw signedOutError()
-    if (!opts.force && this.#fresh(a)) return a.accessToken
+      throw new ProviderAuthError(`Not signed in to ChatGPT; ${signInAgain()}`, "chatgpt_not_signed_in")
+    if (a.signedOut || !a.accessToken) throw signedOutError(a)
+    if (this.#unsaved.has(id)) void this.#saveUnsaved(id)
+    if (!opts.force && this.#fresh(a)) return this.#hand(id, a.accessToken)
     const key = `${id}\n${opts.force ? a.accessToken : ""}`
     let flight = this.#refreshing.get(key)
     if (!flight) {
-      flight = this.#refresh(id, opts.force ? a.accessToken : undefined).finally(() =>
+      flight = this.#refresh(id, opts.force ? a.accessToken : undefined, opts.signal).finally(() =>
         this.#refreshing.delete(key),
       )
       this.#refreshing.set(key, flight)
     }
-    return flight
+    const token = await abortable(flight, opts.signal)
+    return this.#hand(id, token)
   }
 
-  /** The server refused a freshly refreshed token: the active account is marked signed out. */
-  async rejected(): Promise<void> {
-    const id = this.#tryRead()?.active
-    if (id) await this.#markSignedOut(id)
+  /**
+   * The server refused a freshly refreshed token of a registration (default: the active one):
+   * it is marked signed out, unless its tokens changed since that token was handed out.
+   */
+  async rejected(account?: string): Promise<void> {
+    const id = account ?? this.#tryRead()?.active
+    if (!id) return
+    const sent = this.#handed.get(id)
+    await this.#markSignedOut(id, sent ? { accessToken: sent } : {})
   }
 
   /** The provider's credential callback (ai ProviderAuth). */
@@ -241,13 +337,25 @@ export class ChatgptAccounts {
     return {
       ready: () => {
         const auth = this.#tryRead()
-        const a = auth?.active ? auth.accounts[auth.active] : undefined
+        const id = auth?.active
+        const a = id ? this.#effective(id, auth.accounts[id]) : undefined
         return Boolean(a?.accessToken && !a.signedOut)
       },
-      token: (o) => this.token(o?.force ? { force: true } : {}),
-      rejected: () => this.rejected(),
+      token: (o) => this.token(o ?? {}),
+      rejected: (account) => this.rejected(account),
       account: () => this.#tryRead()?.active,
+      label: (account) => {
+        const auth = this.#tryRead()
+        const id = account ?? auth?.active
+        const a = id ? auth?.accounts[id] : undefined
+        return a ? accountLabel({ id: id!, ...a }) : undefined
+      },
     }
+  }
+
+  #hand(id: string, token: string): string {
+    this.#handed.set(id, token)
+    return token
   }
 
   #fresh(a: ChatgptAccount): boolean {
@@ -255,31 +363,53 @@ export class ChatgptAccounts {
   }
 
   /**
-   * Refreshes under a machine-wide lock: re-reads auth.json first and uses a token another
-   * process refreshed meanwhile, since every refresh replaces the refresh token.
+   * A registration with tokens this process got but could not write yet, when auth.json still
+   * holds the ones they replaced. Once auth.json has them (or something else), the file wins.
    */
-  async #refresh(id: string, rejected: string | undefined): Promise<string> {
-    const lock = await waitFileLock(`${this.file}.chatgpt-refresh.lock`, {
-      staleMs: 60_000,
-      waitMs: 45_000,
-    }).catch(() => {
+  #effective(id: string, disk: ChatgptAccount | undefined): ChatgptAccount | undefined {
+    const mine = this.#unsaved.get(id)
+    if (!mine || !disk) return disk
+    if (disk.signedOut || disk.refreshToken !== mine.from) {
+      this.#unsaved.delete(id)
+      return disk
+    }
+    return { ...disk, ...tokensOf(mine.account) }
+  }
+
+  #lock(signal?: AbortSignal): Promise<FileLock> {
+    return waitFileLock(`${this.file}.chatgpt-refresh.lock`, {
+      staleMs: LOCK_STALE_MS,
+      heartbeatMs: LOCK_HEARTBEAT_MS,
+      waitMs: LOCK_WAIT_MS,
+      ...(signal ? { signal } : {}),
+    }).catch((err) => {
+      signal?.throwIfAborted()
       throw new ProviderAuthError(
-        "another Amira process is refreshing the ChatGPT sign-in; try again",
+        `another Amira process is refreshing the ChatGPT sign-in; try again (${err instanceof Error ? err.message : err})`,
         "chatgpt_busy",
         true,
       )
     })
+  }
+
+  /**
+   * Refreshes under a machine-wide lock: re-reads auth.json first and uses a token another
+   * process refreshed meanwhile, since every refresh replaces the refresh token.
+   */
+  async #refresh(id: string, rejected: string | undefined, signal?: AbortSignal): Promise<string> {
+    const lock = await this.#lock(signal)
     try {
-      const cur = this.read()?.accounts[id]
-      if (!cur || cur.signedOut || !cur.refreshToken) throw signedOutError()
+      const cur = this.#effective(id, this.read()?.accounts[id])
+      if (!cur || cur.signedOut || !cur.refreshToken) throw signedOutError(cur)
       if (cur.accessToken && cur.accessToken !== rejected && this.#fresh(cur)) return cur.accessToken
-      let tokens: Awaited<ReturnType<ChatgptOAuth["refresh"]>>
+      let tokens: TokenSet
       try {
-        tokens = await this.oauth.refresh(cur.clientId, cur.refreshToken)
+        tokens = await this.oauth.refresh(cur.clientId, cur.refreshToken, signal)
       } catch (err) {
+        signal?.throwIfAborted()
         if (err instanceof ChatgptAuthError && err.terminal) {
-          await this.#markSignedOut(id)
-          throw signedOutError()
+          await this.#markSignedOut(id, { refreshToken: cur.refreshToken })
+          throw signedOutError(cur)
         }
         const why = err instanceof Error ? err.message : String(err)
         throw new ProviderAuthError(
@@ -288,39 +418,80 @@ export class ChatgptAccounts {
           true,
         )
       }
-      await this.#update((auth) => {
-        const a = auth.accounts[id]
-        if (!a) return auth
-        const next: ChatgptAccount = {
-          ...a,
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken ?? a.refreshToken!,
-          expiresAt: tokens.expiresAt,
-          ...(tokens.idToken ? { idToken: tokens.idToken } : {}),
-          ...(tokens.scope !== undefined ? { scope: tokens.scope } : {}),
-          ...(tokens.earliestRefreshAt !== undefined ? { earliestRefreshAt: tokens.earliestRefreshAt } : {}),
-        }
-        return { ...auth, accounts: { ...auth.accounts, [id]: next } }
-      })
+      const next: ChatgptAccount = {
+        ...cur,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken ?? cur.refreshToken,
+        expiresAt: tokens.expiresAt,
+        ...(tokens.idToken ? { idToken: tokens.idToken } : {}),
+        ...(tokens.scope !== undefined ? { scope: tokens.scope } : {}),
+        ...(tokens.earliestRefreshAt !== undefined ? { earliestRefreshAt: tokens.earliestRefreshAt } : {}),
+      }
+      // Held in memory first: the old refresh token no longer works, so these must not be lost.
+      // `from` stays what auth.json holds, however many refreshes were not written since.
+      const from = this.#unsaved.get(id)?.from ?? cur.refreshToken
+      this.#unsaved.set(id, { from, account: next })
+      const signedOut = await this.#saveUnsaved(id)
+      if (signedOut) throw signedOutError(cur)
       return tokens.accessToken
     } finally {
       lock.release()
     }
   }
 
-  async #markSignedOut(id: string): Promise<void> {
+  /**
+   * Writes tokens held in memory, trying again for a while; they stay in memory (and are used)
+   * when the write keeps failing. Resolves true when the registration was signed out meanwhile.
+   */
+  async #saveUnsaved(id: string): Promise<boolean> {
+    const mine = this.#unsaved.get(id)
+    if (!mine) return false
+    let signedOut = false
+    try {
+      await this.#update(
+        (auth) => {
+          const a = auth.accounts[id]
+          // Signed out meanwhile, or newer tokens already there: nothing to write.
+          if (!a || a.signedOut) {
+            signedOut = true
+            return auth
+          }
+          if (a.refreshToken !== mine.from) return auth
+          return { ...auth, accounts: { ...auth.accounts, [id]: { ...a, ...tokensOf(mine.account) } } }
+        },
+        { retryAll: true, waitMs: TOKEN_WRITE_MS },
+      )
+      if (this.#unsaved.get(id) === mine) this.#unsaved.delete(id)
+    } catch {
+      // Kept in memory; the next token() tries again.
+    }
+    return signedOut
+  }
+
+  /**
+   * Marks a registration signed out, after reading auth.json again: not when its tokens are no
+   * longer the refused ones (another process refreshed, or the user signed in again).
+   */
+  async #markSignedOut(id: string, refused: { accessToken?: string; refreshToken?: string }): Promise<void> {
     await this.#update((auth) => {
-      const a = auth.accounts[id]
-      // The ID token stays: it may identify the account at the next sign-in.
+      const a = this.#effective(id, auth.accounts[id])
       if (!a) return auth
-      const { accessToken: _a, refreshToken: _r, ...rest } = a
+      if (refused.refreshToken && a.refreshToken !== refused.refreshToken) return auth
+      if (refused.accessToken && a.accessToken !== refused.accessToken) return auth
+      this.#unsaved.delete(id)
+      // The ID token stays: it may identify the account at the next sign-in.
+      const { accessToken: _a, refreshToken: _r, ...rest } = auth.accounts[id]!
       return { ...auth, accounts: { ...auth.accounts, [id]: { ...rest, signedOut: true } } }
     })
   }
 
   /** Every write replaces auth.json, so its permissions are fixed again each time. */
-  async #update(change: (auth: ChatgptAuth) => ChatgptAuth): Promise<ChatgptAuth> {
-    const out = await updateChatgptAuth(this.file, change)
+  async #update(
+    change: (auth: ChatgptAuth) => ChatgptAuth,
+    opts: { retryAll?: boolean; waitMs?: number } = {},
+  ): Promise<ChatgptAuth> {
+    const out = await this.#write(this.file, change, opts)
+    this.#cache = undefined
     if (this.#restrict) this.#restricted = this.#restrict(this.file).catch((e) => String(e))
     return out
   }
@@ -334,13 +505,45 @@ export class ChatgptAccounts {
   }
 }
 
+function tokensOf(a: ChatgptAccount): Partial<ChatgptAccount> {
+  const out: Partial<ChatgptAccount> = {}
+  for (const k of [
+    "accessToken",
+    "refreshToken",
+    "idToken",
+    "expiresAt",
+    "earliestRefreshAt",
+    "scope",
+  ] as const) {
+    if (a[k] !== undefined) (out as Record<string, unknown>)[k] = a[k]
+  }
+  return out
+}
+
+/** Waits for a shared refresh, or stops waiting (only this caller) when `signal` aborts. */
+function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p
+  signal.throwIfAborted()
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener("abort", onAbort, { once: true })
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+  })
+}
+
 function signedOutAccount(a: ChatgptAccount): ChatgptAccount {
   const { accessToken: _a, refreshToken: _r, idToken: _i, ...rest } = a
   return { ...rest, signedOut: true }
 }
 
-function signedOutError(): ProviderAuthError {
-  return new ProviderAuthError(`The ChatGPT sign-in no longer works; ${SIGN_IN_AGAIN}`, "chatgpt_signed_out")
+function signedOutError(a?: ChatgptAccount): ProviderAuthError {
+  const label = a ? accountLabel({ id: a.clientId, ...a }) : undefined
+  return new ProviderAuthError(
+    `The ChatGPT sign-in${label ? ` of ${label}` : ""} no longer works; ${signInAgain(label)}`,
+    "chatgpt_signed_out",
+    false,
+    label,
+  )
 }
 
 function info(id: string, a: ChatgptAccount, active: string | undefined): ChatgptAccountInfo {

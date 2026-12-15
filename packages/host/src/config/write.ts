@@ -102,6 +102,11 @@ export function setAuthKey(file: string, id: string, apiKey: string | undefined)
     const next: Record<string, unknown> = { ...raw }
     if (apiKey === undefined) {
       if (current === undefined) return false
+      // Only a stored key (or unreadable junk) goes: a credential of another type under that name,
+      // such as the ChatGPT sign-ins, is not this to remove.
+      if (isPlainObject(current) && current.type !== undefined && current.type !== "api_key") {
+        throw new SettingsError(file, [`the auth entry "${id}" is not an API key; it was left as it is`])
+      }
       delete next[id]
     } else {
       if (exists && (!isPlainObject(current) || (current.type !== undefined && current.type !== "api_key"))) {

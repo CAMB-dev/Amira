@@ -20,6 +20,21 @@ export const DYNAMIC_CLIENT = "dynamic_agent_client"
 export const AGENT_NAME = "Amira"
 export const CALLBACK_PATH = "/auth/callback"
 export const LOGIN_TIMEOUT_MS = 5 * 60_000
+/** How long one request to the auth server may take. */
+export const AUTH_REQUEST_TIMEOUT_MS = 20_000
+
+/**
+ * Refresh errors that mean the refresh token is gone for good (sign in again). Anything else,
+ * including other 4xx answers, HTML pages and proxies, keeps the tokens.
+ */
+export function terminalRefreshError(code: string): boolean {
+  return (
+    code === "invalid_grant" ||
+    code === "invalid_refresh_token" ||
+    code === "token_expired" ||
+    code.startsWith("refresh_token_")
+  )
+}
 
 /** A failed sign-in step; `terminal` when the grant itself was refused (sign in again). */
 export class ChatgptAuthError extends Error {
@@ -38,6 +53,10 @@ export interface OAuthOptions {
   fetch?: typeof fetch
   /** Clock for token checks, in ms. */
   now?: () => number
+  /** Accepts http:// endpoints on 127.0.0.1 (local test servers only); https:// otherwise. */
+  allowLoopbackHttp?: boolean
+  /** Per-request limit for the auth server (default AUTH_REQUEST_TIMEOUT_MS). */
+  requestTimeoutMs?: number
 }
 
 /** A published RSA signing key (JWK). */
@@ -98,11 +117,20 @@ export function redactAuthUrl(url: string): string {
   return url.replace(/([?&]id_token_hint=)[^&#]*/g, "$1[redacted]")
 }
 
+/** The same authorization URL without its id_token_hint: still usable, safe to print. */
+export function printableAuthUrl(url: string): string {
+  const u = new URL(url)
+  u.searchParams.delete("id_token_hint")
+  return u.toString()
+}
+
 /** The discovery document, fetched once per issuer and process. */
 export class ChatgptOAuth {
   readonly issuer: string
   readonly #fetch: typeof fetch
   readonly #now: () => number
+  readonly #loopbackHttp: boolean
+  readonly #timeoutMs: number
   #discovery: Promise<Discovery> | undefined
   #jwks: Promise<Jwk[]> | undefined
 
@@ -110,16 +138,48 @@ export class ChatgptOAuth {
     this.issuer = (opts.issuer ?? CHATGPT_ISSUER).replace(/\/+$/, "")
     this.#fetch = opts.fetch ?? fetch
     this.#now = opts.now ?? Date.now
+    this.#loopbackHttp = opts.allowLoopbackHttp ?? false
+    this.#timeoutMs = opts.requestTimeoutMs ?? AUTH_REQUEST_TIMEOUT_MS
+  }
+
+  /** Whether an endpoint is on the issuer's own host over https (or a test's loopback http). */
+  #trusted(url: string): boolean {
+    let u: URL
+    let issuer: URL
+    try {
+      u = new URL(url)
+      issuer = new URL(this.issuer)
+    } catch {
+      return false
+    }
+    const secure =
+      u.protocol === "https:" || (this.#loopbackHttp && u.protocol === "http:" && u.hostname === "127.0.0.1")
+    return secure && u.host === issuer.host
   }
 
   discovery(): Promise<Discovery> {
     this.#discovery ??= (async () => {
+      if (!this.#trusted(this.issuer))
+        throw new ChatgptAuthError("the issuer must be an https:// URL", "discovery")
       const d = await this.#json(`${this.issuer}/.well-known/openid-configuration`, { method: "GET" })
       for (const k of ["issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"] as const) {
         if (typeof d?.[k] !== "string" || !d[k])
           throw new ChatgptAuthError(`discovery document lacks ${k}`, "discovery")
       }
       if (d.issuer !== this.issuer) throw new ChatgptAuthError("discovery names another issuer", "discovery")
+      for (const k of [
+        "authorization_endpoint",
+        "token_endpoint",
+        "jwks_uri",
+        "revocation_endpoint",
+      ] as const) {
+        if (d[k] !== undefined && (typeof d[k] !== "string" || !this.#trusted(d[k]))) {
+          throw new ChatgptAuthError(
+            `discovery gives ${k} outside ${new URL(this.issuer).host} or without https`,
+            "discovery",
+          )
+        }
+      }
       return d as Discovery
     })()
     this.#discovery.catch(() => {
@@ -153,7 +213,7 @@ export class ChatgptOAuth {
     const state = random()
     const nonce = random()
     const registering = !opts.clientId
-    const callback = await listen(opts.port ?? 0)
+    const callback = await listen(opts.port ?? 0, state)
     try {
       const redirectUri = `http://127.0.0.1:${callback.port}${CALLBACK_PATH}`
       const q = new URLSearchParams({
@@ -172,7 +232,7 @@ export class ChatgptOAuth {
         ...(!registering && opts.idTokenHint ? { id_token_hint: opts.idTokenHint } : {}),
       })
       const url = `${d.authorization_endpoint}?${q}`
-      opts.onUrl?.(redactAuthUrl(url))
+      opts.onUrl?.(printableAuthUrl(url))
       await Promise.resolve(opts.openUrl(url)).catch(() => {})
       const params = await callback.wait(opts.timeoutMs ?? LOGIN_TIMEOUT_MS, opts.signal)
       if (params.get("state") !== state) {
@@ -219,13 +279,16 @@ export class ChatgptOAuth {
   }
 
   /** New tokens for a refresh token; the scope is left out to keep the grant as it was. */
-  refresh(clientId: string, refreshToken: string): Promise<TokenSet> {
-    return this.#token({
-      grant_type: "refresh_token",
-      client_id: clientId,
-      refresh_token: refreshToken,
-      resource: CHATGPT_RESOURCE,
-    })
+  refresh(clientId: string, refreshToken: string, signal?: AbortSignal): Promise<TokenSet> {
+    return this.#token(
+      {
+        grant_type: "refresh_token",
+        client_id: clientId,
+        refresh_token: refreshToken,
+        resource: CHATGPT_RESOURCE,
+      },
+      signal,
+    )
   }
 
   /**
@@ -243,6 +306,7 @@ export class ChatgptOAuth {
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await this.#fetch(d.revocation_endpoint, {
+          signal: AbortSignal.timeout(this.#timeoutMs),
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
           body: new URLSearchParams({
@@ -328,16 +392,18 @@ export class ChatgptOAuth {
     return undefined
   }
 
-  async #token(form: Record<string, string>): Promise<TokenSet> {
+  async #token(form: Record<string, string>, signal?: AbortSignal): Promise<TokenSet> {
     const d = await this.discovery()
     let res: Response
     try {
       res = await this.#fetch(d.token_endpoint, {
+        signal: this.#signal(signal),
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
         body: new URLSearchParams(form),
       })
     } catch (err) {
+      signal?.throwIfAborted()
       throw new ChatgptAuthError(
         `cannot reach ${new URL(d.token_endpoint).host}: ${err instanceof Error ? err.message : String(err)}`,
         "network",
@@ -355,11 +421,12 @@ export class ChatgptOAuth {
           : typeof body?.error?.code === "string"
             ? body.error.code
             : ""
-      // A refused grant (4xx) means signing in again; server errors may pass.
+      // Only an OAuth error saying the token is gone means signing in again; any other answer
+      // (another 4xx, an HTML page, a proxy) may pass, and the tokens are kept.
       throw new ChatgptAuthError(
         `the token endpoint refused (HTTP ${res.status}${code ? `, ${code}` : ""})`,
         code || `http_${res.status}`,
-        res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429,
+        Boolean(code) && terminalRefreshError(code),
       )
     }
     if (typeof body?.access_token !== "string" || !body.access_token)
@@ -377,10 +444,20 @@ export class ChatgptOAuth {
     }
   }
 
+  /** The request's own limit, with the caller's signal when there is one. */
+  #signal(signal?: AbortSignal): AbortSignal {
+    const timeout = AbortSignal.timeout(this.#timeoutMs)
+    return signal ? AbortSignal.any([signal, timeout]) : timeout
+  }
+
   async #json(url: string, init: RequestInit): Promise<any> {
     let res: Response
     try {
-      res = await this.#fetch(url, { ...init, headers: { accept: "application/json" } })
+      res = await this.#fetch(url, {
+        ...init,
+        signal: this.#signal(),
+        headers: { accept: "application/json" },
+      })
     } catch (err) {
       throw new ChatgptAuthError(
         `cannot reach ${new URL(url).host}: ${err instanceof Error ? err.message : String(err)}`,
@@ -406,8 +483,19 @@ const PAGE = (title: string, text: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head>` +
   `<body style="font-family:sans-serif;margin:3em"><h1>${title}</h1><p>${text}</p></body></html>`
 
-/** A one-shot loopback listener on 127.0.0.1 for the browser's redirect. */
-async function listen(port: number) {
+/** Every loopback answer: never cached, nothing from the request echoed back. */
+const page = (status: number, title: string, text: string) =>
+  new Response(PAGE(title, text), {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  })
+
+/**
+ * A loopback listener on 127.0.0.1 for the browser's redirect. Only a GET of the callback path
+ * with this sign-in's `state` counts; anything else is refused and the listener keeps waiting
+ * (until it times out), so a stray or stale request cannot end the sign-in.
+ */
+async function listen(port: number, state: string) {
   const got = Promise.withResolvers<URLSearchParams>()
   let done = false
   const server = Bun.serve({
@@ -415,21 +503,27 @@ async function listen(port: number) {
     port,
     fetch(req) {
       const url = new URL(req.url)
-      if (url.pathname !== CALLBACK_PATH || done) return new Response("Not found", { status: 404 })
+      if (url.pathname !== CALLBACK_PATH) return page(404, "Not found", "This page does not exist.")
+      if (req.method !== "GET")
+        return page(405, "Not allowed", "Only the browser's sign-in redirect is accepted.")
+      if (done) return page(400, "Already finished", "This sign-in has already finished; return to Amira.")
+      if (url.searchParams.get("state") !== state) {
+        return page(400, "Not this sign-in", "This link is not for the sign-in Amira is waiting for.")
+      }
       done = true
       got.resolve(url.searchParams)
-      // Nothing from the request is echoed back.
       const ok = url.searchParams.has("code") && !url.searchParams.has("error")
-      return new Response(
-        ok
-          ? PAGE("Signed in", "You can close this page and return to Amira.")
-          : PAGE("Sign-in did not finish", "You can close this page; Amira shows what happened."),
-        { headers: { "content-type": "text/html; charset=utf-8" } },
-      )
+      return ok
+        ? page(200, "Signed in", "You can close this page and return to Amira.")
+        : page(200, "Sign-in did not finish", "You can close this page; Amira shows what happened.")
     },
   })
+  let closed = false
   return {
     port: server.port as number,
+    get closed() {
+      return closed
+    },
     async wait(timeoutMs: number, signal?: AbortSignal): Promise<URLSearchParams> {
       const timer = setTimeout(
         () => got.reject(new ChatgptAuthError("the sign-in timed out; nothing was saved", "timeout")),
@@ -447,6 +541,7 @@ async function listen(port: number) {
       }
     },
     close() {
+      closed = true
       // Let the browser receive its page before the listener goes away.
       setTimeout(() => server.stop(true), 200)
     },

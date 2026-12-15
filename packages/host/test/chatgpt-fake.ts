@@ -20,6 +20,10 @@ export interface FakeAuth {
     issuedClientId: string
     /** Mutate the ID token's claims before signing. */
     claims: (c: Record<string, unknown>) => Record<string, unknown>
+    /** Mutate the ID token's header before signing. */
+    header: (h: Record<string, unknown>) => Record<string, unknown>
+    /** The key id the n-th key set request (from 0) lists the signing key under. */
+    jwksKid: (n: number) => string
     /** Callback parameters instead of a code (e.g. { error: "access_denied" }). */
     callback?: Record<string, string>
     /** The token endpoint answers this status and error code to refresh grants. */
@@ -36,6 +40,7 @@ export interface FakeAuth {
     callbackClientId?: string
   }
   refreshes: number
+  jwksRequests: number
   close(): void
 }
 
@@ -74,15 +79,18 @@ export async function fakeAuthServer(opts: FakeAuthOptions = {}): Promise<FakeAu
       scope: opts.scope ?? "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
       issuedClientId: "oaiapp_1",
       claims: (c) => c,
+      header: (h) => h,
+      jwksKid: () => "k1",
       revokeStatus: 200,
       wrongKey: false,
       omitClientId: false,
     },
     refreshes: 0,
+    jwksRequests: 0,
     close: () => server.stop(true),
   }
   const sign = async (claims: Record<string, unknown>) => {
-    const h = b64({ alg: "RS256", kid: "k1", typ: "JWT" })
+    const h = b64(fake.set.header({ alg: "RS256", kid: "k1", typ: "JWT" }))
     const p = b64(fake.set.claims(claims))
     const sig = await crypto.subtle.sign(
       "RSASSA-PKCS1-v1_5",
@@ -111,7 +119,9 @@ export async function fakeAuthServer(opts: FakeAuthOptions = {}): Promise<FakeAu
             jwks_uri: `${issuer}/.well-known/jwks.json`,
           })
         case "/.well-known/jwks.json":
-          return json({ keys: [{ ...jwk, kid: "k1", alg: "RS256", use: "sig" }] })
+          return json({
+            keys: [{ ...jwk, kid: fake.set.jwksKid(fake.jwksRequests++), alg: "RS256", use: "sig" }],
+          })
         case "/api/accounts/authorize": {
           const q = url.searchParams
           const redirect = q.get("redirect_uri")!
@@ -172,8 +182,16 @@ export async function fakeAuthServer(opts: FakeAuthOptions = {}): Promise<FakeAu
           }
           if (grant === "refresh_token") {
             fake.refreshes++
-            if (fake.set.refreshError)
-              return json({ error: fake.set.refreshError.error }, fake.set.refreshError.status)
+            if (fake.set.refreshError) {
+              const { status, error } = fake.set.refreshError
+              // An error with no OAuth code is an HTML page, as a proxy would send.
+              return error
+                ? json({ error }, status)
+                : new Response("<html>bad gateway</html>", {
+                    status,
+                    headers: { "content-type": "text/html" },
+                  })
+            }
             return json({
               access_token: `at-r${++counter}`,
               refresh_token: `rt-r${counter}`,
