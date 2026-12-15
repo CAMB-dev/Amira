@@ -3,6 +3,7 @@ import type {
   ProviderAdmin,
   ProviderDraft,
   ProviderInfo,
+  ProviderRememberedAccount,
   SessionControl,
   ViewDefinition,
 } from "@amira/api"
@@ -59,6 +60,7 @@ export function hubFixture(
     providers?: ProviderInfo[]
     drafts?: Record<string, ProviderDraft>
     accounts?: ProviderAccount[]
+    remembered?: ProviderRememberedAccount[]
     current?: { provider: string; model: string }
     signIn?: boolean
     extra?: number
@@ -164,6 +166,7 @@ export function hubFixture(
     ...(signIn
       ? {
           accounts: () => f.accounts.map((a) => ({ ...a })),
+          rememberedAccounts: () => opts.remembered ?? [],
           login: (
             _provider: string,
             o?: { account?: string; new?: boolean; signal?: AbortSignal; onUrl?: (url: string) => void },

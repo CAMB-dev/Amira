@@ -187,13 +187,10 @@ test("the ChatGPT page lists accounts and switches, signs out with a confirmatio
   await f.settle()
   expect(f.calls).toEqual(["use a2", "logout a2"])
 
-  // Enter on a signed-out row signs it in again, in the page; Cancel stops it.
-  f.viewer.handleInput({ type: "key", name: "tab", shift: false, ctrl: false, alt: false } as never)
-  page = f.plain().join("\n")
-  f.data.account = "a3"
+  // c signs the only signed-out account in again, waiting for the browser in the page.
   f.press("c")
-  expect(f.calls.at(-1)).toBe("login new")
-  expect(f.plain().join("\n")).toContain("Waiting for you to sign in in your browser")
+  expect(f.calls.at(-1)).toBe("login a3")
+  expect(f.plain().join("\n")).toContain("Signing in again as kai@example.org")
   expect(f.plain().join("\n")).toContain("https://auth.example/authorize?state=1")
   f.finishLogin!({ id: "a4", email: "new@example.com", active: true, signedOut: false }, true)
   await f.settle()
@@ -221,4 +218,18 @@ test("a signed-out active account: c signs it in again, and a failed sign-in say
   await f.settle()
   expect(f.plain().join("\n")).toContain("The browser sign-in timed out.")
   expect(f.data.login).toBeUndefined()
+})
+
+test("registrations signed out of earlier are rows that sign in again", async () => {
+  const f = hubFixture({ accounts: [], remembered: [{ id: "r1", email: "old@example.com" }] })
+  f.press("home")
+  expect(f.plain(160, 40).join("\n")).toContain("signed out · old@example.com")
+  f.press("enter")
+  const page = f.plain(120, 40).join("\n")
+  expect(page).toMatch(/Sign in again as old@example\.com\s+signed out/)
+  expect(page).toContain("Continue with ChatGPT: signs in again as old@example.com")
+  // The focused Continue with ChatGPT reuses the remembered registration.
+  f.press("enter")
+  expect(f.calls).toEqual(["login r1"])
+  expect(f.plain().join("\n")).toContain("Signing in again as old@example.com")
 })

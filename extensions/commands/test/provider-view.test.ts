@@ -466,3 +466,16 @@ test("closing the hub cancels a sign-in and records a pending notice as shown", 
   await settle()
   expect(chat.calls).toContain("notice u9")
 })
+
+test("remembered registrations are Sign in again rows; Enter on one signs it in again", () => {
+  const hub = makeHub(PLAN)
+  const chat = withChatgpt(hub, [{ id: "u1", email: "a@example.com", active: true, signedOut: false }])
+  Object.assign(hub.data.admin, { rememberedAccounts: () => [{ id: "r1", email: "old@example.com" }] })
+  hub.event({ type: "activate", id: "providers.cards", key: CHATGPT_KEY })
+  const json = hub.json()
+  expect(json).toContain("Sign in again as old@example.com")
+  expect(json).toContain('"key":"remembered:r1"')
+  hub.event({ type: "activate", id: "chatgpt.accounts", key: "remembered:r1" })
+  expect(chat.calls).toEqual(["login r1"])
+  expect(hub.json()).toContain("Signing in again as old@example.com")
+})
