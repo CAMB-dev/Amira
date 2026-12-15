@@ -1,8 +1,6 @@
 import path from "node:path"
 import {
   AGENT_STATUS_BADGES,
-  CHATGPT_PROVIDER,
-  CHATGPT_USAGE_URL,
   defineExtension,
   formatTokens,
   hasUnpricedSearch,
@@ -145,18 +143,6 @@ export default defineExtension((api) => {
       const thinking = api.session()?.info().thinking
       return model && thinking ? `${model} (${thinking})` : model
     },
-  })
-  // Plan usage is said near the input while a ChatGPT plan model is in use, with where to manage it.
-  api.registerStatusItem({
-    id: "chatgpt-plan",
-    align: "left",
-    order: -39,
-    priority: 35,
-    tone: "muted",
-    text: () =>
-      api.session()?.info().model.provider === CHATGPT_PROVIDER
-        ? `Using ChatGPT plan · Manage usage: ${CHATGPT_USAGE_URL.replace(/^https:\/\//, "")}`
-        : "",
   })
   api.registerStatusItem({
     id: "context",

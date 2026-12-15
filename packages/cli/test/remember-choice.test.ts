@@ -251,7 +251,7 @@ test.each(["openai-chat", "openai-responses"])(
     expect(status.ok).toBe(true)
     expect(status.output.join("\n")).toContain("Last response: priority")
     expect(status.output.join("\n")).toContain("Premium pricing unknown; costs use a standard-rate estimate.")
-    const cost = await commands.run("/cost", { frontend: "tui" })
+    const cost = await commands.run("/usage", { frontend: "tui" })
     expect(cost.ok).toBe(true)
     expect(cost.output.join("\n")).toContain("standard-rate estimate")
 

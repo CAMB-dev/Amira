@@ -255,7 +255,7 @@ function sideMaxTokens(model: ModelInfo, asked?: number): { maxTokens?: number }
   return { maxTokens: Math.max(asked, Math.min(SIDE_THINKING_TOKENS, model.maxOutput || Infinity)) }
 }
 
-/** What /cost calls a side request: one short line, independent of conversational history. */
+/** What /usage calls a side request: one short line, independent of conversational history. */
 function sideLabel(label: string | undefined): string | undefined {
   const clean = label
     ?.replace(/\p{Cc}/gu, " ")

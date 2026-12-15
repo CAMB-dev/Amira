@@ -773,7 +773,7 @@ export function renderCommandCard(
 /**
  * A slash command in the transcript: stays as a quiet muted echo (`› /dashboard`) when it has
  * no output, becomes one quiet `/cmd · text` line for a short result, and a titled hairline
- * card (`╭─ /cost · … ─╮`) for a longer or structured one.
+ * card (`╭─ /usage · … ─╮`) for a longer or structured one.
  */
 export class CommandBlock extends Block {
   readonly kind = "command" as const

@@ -40,6 +40,10 @@ export interface ChatgptOptions {
   allowLoopbackHttp?: boolean
 }
 
+/** Plan usage is not billed per token: its models carry no price, whatever the catalog says. */
+const PLAN_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+const planModel = (id: string) => ({ id, cost: PLAN_COST })
+
 const runtimes = new WeakMap<ProviderConfig, ChatgptAccounts>()
 
 /** The sign-ins in `home`'s auth.json. */
@@ -84,7 +88,7 @@ export function chatgptProvider(
     auth: accounts.providerAuth(),
     catalogId: "openai",
     compat: { webSearch: false, compaction: "off" },
-    models: models.map((m) => ({ id: m.id })),
+    models: models.map((m) => planModel(m.id)),
   }
   runtimes.set(p, accounts)
   return p
@@ -155,7 +159,7 @@ export async function refreshChatgptModels(
   writeChatgptModels(home, id, listed)
   // Only if the account did not change meanwhile.
   if (accounts.active()?.id === id) {
-    const next = { ...p, models: listed.map((m) => ({ id: m.id })) }
+    const next = { ...p, models: listed.map((m) => planModel(m.id)) }
     runtimes.set(next, accounts)
     ai.registerProvider(next)
   }
@@ -303,7 +307,7 @@ export function chatgptAdmin(opts: {
       // The cached list of the account now active, until the fresh one arrives.
       const p = ai.providers().find((x) => x.id === CHATGPT_PROVIDER)!
       const id = a.active()?.id
-      const next = { ...p, models: (id ? readChatgptModels(home, id) : []).map((m) => ({ id: m.id })) }
+      const next = { ...p, models: (id ? readChatgptModels(home, id) : []).map((m) => planModel(m.id)) }
       runtimes.set(next, a)
       ai.registerProvider(next)
     }

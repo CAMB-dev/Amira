@@ -131,7 +131,7 @@ export function noticeDetailLines(theme: Theme, _level: NoticeLevel, detail: str
 /**
  * Output of a command, hanging under its echo like a tool's result. An error replaces the
  * result marker with "✗", so the cue remains explicit without a second gutter. A row of columns (cells two
- * spaces or more apart, as /help and /cost print them) wraps under its last column, so the
+ * spaces or more apart, as /help and /usage print them) wraps under its last column, so the
  * columns stay lined up.
  */
 export function commandOutputLines(

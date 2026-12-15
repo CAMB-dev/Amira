@@ -105,7 +105,9 @@ function chatgptError(e: ModelError, http: string, retried: string): ModelErrorI
       return {
         kind: "other",
         summary: `Usage limit reached for your ChatGPT plan${http}`,
-        hint: `Manage usage: ${CHATGPT_USAGE}`,
+        // An app can reach its own weekly limit while plan usage remains, and on personal plans
+        // it uses credits past plan limits only when the user allowed that.
+        hint: `Manage usage: ${CHATGPT_USAGE}. Check this app's limit and credit use in ChatGPT Settings → Usage → App limits.`,
         detail,
       }
     case "subscription_sharing_usage_unavailable":

@@ -6,6 +6,13 @@ import {
   modelLabel,
   plural,
 } from "@amira/api"
+import {
+  activeAccountName,
+  isPlanModel,
+  isPlanProvider,
+  planProviders,
+  USAGE_LINK,
+} from "./chatgpt-command.ts"
 import { cacheHitRate, costByModel, formatCost, formatTokens, table, windowLabel } from "./format.ts"
 import { liveSpeed } from "./live-speed.ts"
 import { safeProviderUrl } from "./provider-url.ts"
@@ -15,6 +22,11 @@ import { trackSpeed } from "./status-speed.ts"
  * Creates /status and installs the event tracking it needs. Tracking is installed when this
  * factory is called so the extension's registration order stays the same as the original.
  */
+/** /status's line for a ChatGPT plan model: the plan, the account (never a token) and usage. */
+function planLine(account: string | undefined): string {
+  return `Using ChatGPT plan${account ? ` as ${account}` : ""} · Manage usage: ${USAGE_LINK}`
+}
+
 export function statusCommand(api: ExtensionAPI): CommandDefinition {
   // Git facts per session, for /status; hosts without a workspace provider emit no facts.
   const workspace = new Map<string, EventMap["workspace.changed"]>()
@@ -51,7 +63,13 @@ export function statusCommand(api: ExtensionAPI): CommandDefinition {
       const info = ctx.session.info()
       const ws = await workspaceOf(info.id, ctx.signal)
       const messages = ctx.session.replies()
-      const rows = costByModel(messages)
+      const plan = planProviders(ctx.session.providers())
+      // ChatGPT plan replies are not billed per token: they add nothing to the cost.
+      const rows = costByModel(messages).map((r) =>
+        isPlanModel(plan, r.model)
+          ? { ...r, cost: 0, usage: { ...r.usage, cost: 0, pricingUnknown: undefined } }
+          : r,
+      )
       const provider = ctx.session.providers().find((p) => p.id === info.model.provider)
       const git = !ws
         ? "unknown"
@@ -141,6 +159,9 @@ export function statusCommand(api: ExtensionAPI): CommandDefinition {
               ? `${provider.id} (${provider.dialect}, ${safeProviderUrl(provider.baseUrl)})`
               : info.model.provider || "(none; add one with /provider add, pick a model with /model)",
           ],
+          ...(provider && isPlanProvider(provider)
+            ? [["Plan", planLine(activeAccountName(ctx.session.providerAdmin))]]
+            : []),
           ["Session", `${info.id}${info.busy ? " (turn running)" : ""}`],
           ...(info.title ? [["Title", info.title]] : []),
           ...(info.file ? [["Session file", info.file]] : []),
@@ -156,7 +177,12 @@ export function statusCommand(api: ExtensionAPI): CommandDefinition {
               : `${Math.round(cacheRate * 100)}% of this session's prompt tokens read from the cache`,
           ],
           ...speed(info.id),
-          ["Cost", cost],
+          [
+            "Cost",
+            rows.some((r) => isPlanModel(plan, r.model))
+              ? `${cost}; ChatGPT plan usage is included in your plan`
+              : cost,
+          ],
           ["Shell", info.shell],
           ...(info.permissions
             ? [

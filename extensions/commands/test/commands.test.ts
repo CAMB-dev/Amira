@@ -209,7 +209,6 @@ test("every built-in command is registered with a description", async () => {
     "clear",
     "compact",
     "context",
-    "cost",
     "ext",
     "fast",
     "fork",
@@ -228,6 +227,7 @@ test("every built-in command is registered with a description", async () => {
     "status",
     "thinking",
     "tools",
+    "usage",
   ])
   expect(host.list().every((c) => c.description.length > 0)).toBe(true)
 })
@@ -328,7 +328,6 @@ test("the built-in aliases run their commands", async () => {
   expect(host.list().flatMap((c) => c.aliases.map((a) => `${a}→${c.name}`))).toEqual([
     "new→clear",
     "reset→clear",
-    "usage→cost",
     "extensions→ext",
     "?→help",
     "h→help",
@@ -336,7 +335,7 @@ test("the built-in aliases run their commands", async () => {
     "q→quit",
     "continue→resume",
   ])
-  expect(await run("/usage")).toMatchObject({ ok: true, command: "cost" })
+  expect(await run("/cost")).toMatchObject({ ok: false })
   expect(await run("/?")).toMatchObject({ ok: true, command: "help" })
   expect((await run("/h")).text).toContain("Commands:")
   let quit = false
@@ -1320,7 +1319,7 @@ test("/provider lists the configured providers in print mode", async () => {
   expect((await run("/provider add")).error).toBe("this host cannot change providers")
 })
 
-test("/cost breaks the session cost down by model", async () => {
+test("/usage breaks the session cost down by model", async () => {
   const { run } = await setup({
     replies: () => [
       reply("deepseek/deepseek-flash", 1000, 100, 0.001),
@@ -1328,14 +1327,14 @@ test("/cost breaks the session cost down by model", async () => {
       reply("openai/gpt-5", 500, 50),
     ],
   })
-  const { text } = await run("/cost")
+  const { text } = await run("/usage")
   expect(text).toMatch(/deepseek\/deepseek-flash\s+2 replies\s+in 3\.0k\s+out 300\s+\$0\.0030/)
   expect(text).toMatch(/openai\/gpt-5\s+1 reply\s+in 500\s+out 50\s+price unknown/)
   expect(text).toMatch(/total\s+in 3\.5k\s+out 350\s+\$0\.0030/)
   expect(costReport([])).toContain("No model replies")
 })
 
-test("/cost splits a model's reported fast and standard usage without inferring fast from the request", async () => {
+test("/usage splits a model's reported fast and standard usage without inferring fast from the request", async () => {
   const fast = reply("anthropic/claude", 200, 40, 0.02)
   fast.usage!.speed = "fast"
   const standard = reply("anthropic/claude", 300, 60, 0.03)
@@ -1348,17 +1347,17 @@ test("/cost splits a model's reported fast and standard usage without inferring 
     { model: "anthropic/claude", speed: "fast", replies: 1, cost: 0.02 },
   ])
   const { run } = await setup({ replies: () => replies })
-  const cost = (await run("/cost")).text
+  const cost = (await run("/usage")).text
   expect(cost).toMatch(/anthropic\/claude \(standard\)\s+2 replies\s+in 400\s+out 80\s+\$0\.040/)
   expect(cost).toMatch(/anthropic\/claude \(fast\)\s+1 reply\s+in 200\s+out 40\s+\$0\.020/)
   expect(cost).toMatch(/total\s+in 600\s+out 120\s+\$0\.060/)
 })
 
-test("/cost labels unknown premium prices and totals as standard-rate estimates", async () => {
+test("/usage labels unknown premium prices and totals as standard-rate estimates", async () => {
   const priority = reply("openai/gpt", 200, 40, 0.02)
   priority.usage = { ...priority.usage!, speed: "fast", serviceTier: "priority", pricingUnknown: true }
   const { run } = await setup({ replies: () => [priority, reply("openai/gpt", 100, 20, 0.01)] })
-  const report = (await run("/cost")).text
+  const report = (await run("/usage")).text
   expect(report).toMatch(/openai\/gpt \(fast\).*\$0\.020 \(standard-rate estimate\)/)
   expect(report).toMatch(/openai\/gpt \(standard\).*\$0\.010\n/)
   expect(report).toMatch(/total.*\$0\.030 \(standard-rate estimate\)/)
@@ -1367,7 +1366,7 @@ test("/cost labels unknown premium prices and totals as standard-rate estimates"
   )
 })
 
-test("/cost keeps unknown premium pricing after combining replies in either order", () => {
+test("/usage keeps unknown premium pricing after combining replies in either order", () => {
   const unknown = reply("deepinfra/model", 200, 40, 0.02)
   unknown.usage = { ...unknown.usage!, speed: "fast", pricingUnknown: true }
   const known = reply("deepinfra/model", 100, 20, 0.01)
@@ -1385,7 +1384,7 @@ test("/cost keeps unknown premium pricing after combining replies in either orde
   expect(costReport([known])).not.toContain("estimate")
 })
 
-test("/cost retains premium warnings for compaction and side requests even with unpriced searches", () => {
+test("/usage retains premium warnings for compaction and side requests even with unpriced searches", () => {
   const fast = reply("google/gemini", 200, 40)
   fast.usage = { ...fast.usage!, speed: "fast", pricingUnknown: true, webSearchRequests: 1 }
   const report = costReport(
@@ -1400,7 +1399,7 @@ test("/cost retains premium warnings for compaction and side requests even with 
   expect(report).toContain("Premium pricing unknown")
 })
 
-test("/cost keeps unpriced fast usage separate from standard usage, including side requests", () => {
+test("/usage keeps unpriced fast usage separate from standard usage, including side requests", () => {
   const fast = reply("anthropic/claude", 200, 40)
   fast.usage!.speed = "fast"
   fast.usage!.webSearchRequests = 1
@@ -1428,7 +1427,7 @@ test("/cost keeps unpriced fast usage separate from standard usage, including si
   expect(report).toMatch(/total\s+in 700\s+out 140\s+price unknown/)
 })
 
-test("/cost and /status keep unpriced searches unknown after priced replies", async () => {
+test("/usage and /status keep unpriced searches unknown after priced replies", async () => {
   for (const counted of [true, false]) {
     const search = reply("anthropic/claude", 100, 20)
     search.content = [{ type: "serverTool", id: "s", name: "web_search", input: {}, status: "done" }]
@@ -1438,7 +1437,7 @@ test("/cost and /status keep unpriced searches unknown after priced replies", as
     expect(rows[0]!.cost).toBeUndefined()
     expect(rows[0]!.usage.webSearchRequests).toBe(counted ? 1 : undefined)
     const { run } = await setup({ replies: () => replies })
-    expect((await run("/cost")).text).toMatch(/total\s+in 300\s+out 60\s+price unknown/)
+    expect((await run("/usage")).text).toMatch(/total\s+in 300\s+out 60\s+price unknown/)
     expect((await run("/status")).text).toMatch(/Cost\s+unknown/)
   }
 })
@@ -1463,7 +1462,7 @@ test("/context estimates opaque cited text and unsigned search sources", () => {
   expect(estimateTokens(message)).toBeGreaterThan(450)
 })
 
-test("/status and /cost count compactions and name their share", async () => {
+test("/status and /usage count compactions and name their share", async () => {
   const usage = (input: number, output: number, cost: number) => ({
     input,
     output,
@@ -1480,7 +1479,7 @@ test("/status and /cost count compactions and name their share", async () => {
   })
   const status = (await run("/status")).text
   expect(status).toMatch(/Cost\s+\$0\.016 \(this session; no sub-agents\); of which compaction \$0\.0060/)
-  const cost = (await run("/cost")).text
+  const cost = (await run("/usage")).text
   expect(cost).toMatch(/openai\/gpt-5 \(compaction\)\s+2 compactions\s+in 6\.0k\s+out 400\s+\$0\.0060/)
   expect(cost).toMatch(/total\s+in 7\.0k\s+out 500\s+\$0\.016/)
 })
@@ -1515,7 +1514,7 @@ test("/reload reloads extensions and /quit asks the frontend to leave", async ()
   expect(busyQuit).toBe(true)
 })
 
-test("/cost includes sub-agent usage and /rewind-prune requires confirmation", async () => {
+test("/usage includes sub-agent usage and /rewind-prune requires confirmation", async () => {
   const { run } = await setup({
     replies: () => [reply("openai/gpt-5", 1000, 100, 0.01)],
     subagents: () => [
@@ -1531,7 +1530,7 @@ test("/cost includes sub-agent usage and /rewind-prune requires confirmation", a
       },
     ],
   })
-  const cost = (await run("/cost")).text
+  const cost = (await run("/usage")).text
   expect(cost).toContain("sub-agents")
   expect(cost).toContain("1 sub-agent")
   expect(cost).toContain("$0.030")

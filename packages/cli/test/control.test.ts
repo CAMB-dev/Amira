@@ -285,7 +285,7 @@ test("/clear and /resume keep the model chosen on the active agent", async () =>
   expect(session.agent.model.id).toBe("m")
 })
 
-test("/cost counts replies a compaction replaced; /context previews the next request", async () => {
+test("/usage counts replies a compaction replaced; /context previews the next request", async () => {
   const { host, run } = await setup([{ text: "one" }, { text: "two" }, { text: "summary" }])
   await host.agent.prompt("a")
   await host.agent.prompt("b")
@@ -295,7 +295,7 @@ test("/cost counts replies a compaction replaced; /context previews the next req
   expect(await host.control.compact("keep it short")).toBe(true)
   // The first reply is gone from the conversation, but it was paid for.
   expect(JSON.stringify(host.control.messages())).not.toContain('"text":"one"')
-  expect(await run("/cost")).toMatch(/mock\/m\s+2 replies/)
+  expect(await run("/usage")).toMatch(/mock\/m\s+2 replies/)
 })
 
 test("readSession reads a stored session without switching to it, compacted messages included", async () => {

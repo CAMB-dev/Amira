@@ -123,22 +123,39 @@ export async function updateChatgptAuth(
   let pause = 50
   for (;;) {
     let result: ChatgptAuth | undefined
+    // Where it failed says whether trying again can help: not for a damaged file or entry, nor
+    // for an error of `change` itself; yes for the lock, the write and the rename.
+    let stage = "lock" as "lock" | "parse" | "change" | "write"
     try {
       updateAuthEntry(file, CHATGPT_AUTH_ID, (raw) => {
+        stage = "parse"
         const current = parseChatgptAuth(raw, file) ?? emptyAuth()
         if (!current.hostId) current.hostId = newHostId()
+        stage = "change"
         result = change(current)
+        stage = "write"
         return result
       })
       return result!
     } catch (err) {
+      if (stage === "parse" || stage === "change") throw err
+      // Before the entry was reached: the lock, or reading the file itself.
+      if (stage === "lock" && !readable(file)) throw err
       const busy = err instanceof SettingsError && err.message.includes("another amira process")
-      // A damaged entry is not a write failure: trying again cannot help.
-      const damaged = err instanceof SettingsError && !busy
-      if ((!busy && !(opts.retryAll && !damaged)) || Date.now() > deadline) throw err
+      if ((!busy && !opts.retryAll) || Date.now() > deadline) throw err
       await Bun.sleep(busy ? 50 : pause)
       pause = Math.min(pause * 2, 1000)
     }
+  }
+}
+
+/** Whether auth.json reads as a JSON object (or is missing): a damaged one is not retried. */
+function readable(file: string): boolean {
+  try {
+    const raw = readJsonFile(file)
+    return raw === undefined || isPlainObject(raw)
+  } catch {
+    return false
   }
 }
 

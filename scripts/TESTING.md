@@ -457,7 +457,7 @@ final serial verification run. Individual-test durations below are from baseline
 | 4.08 | `extensions/builtin-tools/test/powershell.test.ts` | Windows PowerShell 5.1 > a returning try records the status after its finally blocks |
 | 4.04 | `packages/extensions/test/packages.test.ts` | update leaves a package in a repository's subdirectory alone when only other parts changed |
 | 4.01 | `extensions/commands/test/commands.test.ts` | /permissions lists the mode and the rules with their sources; /status counts them |
-| 4.01 | `extensions/commands/test/commands.test.ts` | /cost and /status keep unpriced searches unknown after priced replies |
+| 4.01 | `extensions/commands/test/commands.test.ts` | /usage and /status keep unpriced searches unknown after priced replies |
 | 3.91 | `packages/extensions/test/git-cache.test.ts` | offline: pinned commits come from the cache; an update fails and keeps the old version |
 | 3.88 | `packages/extensions/test/git-cache.test.ts` | cache clean and prune: unused caches go, used and busy ones stay |
 | 3.60 | `extensions/builtin-tools/test/powershell.test.ts` | PowerShell 7 (pwsh) > a top-level return exits on $? as pwsh -Command does, not on errors handled before it |

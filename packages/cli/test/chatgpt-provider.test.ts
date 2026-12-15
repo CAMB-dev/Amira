@@ -110,7 +110,7 @@ test("login: Continue with ChatGPT, the plan notice once, the provider and its l
   // The provider now exists, with the account's listed models only.
   const p = ai.providers().find((x) => x.id === "chatgpt")!
   expect(p.dialect).toBe(CHATGPT_DIALECT)
-  expect(p.models).toEqual([{ id: "gpt-plan-1" }])
+  expect(p.models).toEqual([{ id: "gpt-plan-1", cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }])
   expect(ai.knownModels()).toEqual(["chatgpt/gpt-plan-1"])
   expect(modelCalls[0]).toStartWith("Bearer ")
   expect(chatgptAccountsOf(ai)).toBeDefined()
@@ -213,7 +213,7 @@ test("startup adds chatgpt only after a sign-in, and a settings provider of that
     keySource: "oauth",
   })
   expect(p.compat).toEqual({ webSearch: false, compaction: "off" })
-  expect(p.models).toEqual([{ id: "gpt-plan-1" }])
+  expect(p.models).toEqual([{ id: "gpt-plan-1", cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }])
   expect(config.apiKeys).toEqual({})
   expect(resolveConfig(args, home, process.platform, { credentials: "omit" }).providers).toEqual([])
 
@@ -318,4 +318,10 @@ test("the model list refreshes a refused token once, and says sign-in rather tha
   await runProviderAccountCommand("login", ["chatgpt", "a@example.com"], admin, refused.io)
   expect(refused.out.stdout).toContain("Could not list models: the ChatGPT sign-in was refused")
   expect(refused.out.stdout).not.toContain("API key")
+})
+
+test("plan models carry no price, so plan usage costs nothing in Amira", async () => {
+  const { ai, admin } = setup()
+  await admin.login!("chatgpt")
+  expect(ai.model("chatgpt/gpt-plan-1").cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 })

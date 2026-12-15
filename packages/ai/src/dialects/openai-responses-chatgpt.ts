@@ -170,7 +170,9 @@ export const openaiResponsesChatgpt: Dialect = {
     const admitted = () => {
       for (const p of pending.splice(0)) ctx.capabilities?.disable(p.capability, p.reason)
     }
+    // Force a refresh for the next send only; once one forced token came, never again.
     let force = false
+    let refreshed = false
     let started = false
     // At most one forced refresh and one retry per feature left out, all before any output.
     for (let round = 0; round < 4; round++) {
@@ -196,6 +198,10 @@ export const openaiResponsesChatgpt: Dialect = {
         yield acc.fail({ message: "not signed in to ChatGPT", code: CHATGPT_SIGNED_OUT, status: 401 }, false)
         return
       }
+      // This send's token is the forced refresh; later sends (feature retries) use it as it is.
+      const fresh = force
+      if (force) refreshed = true
+      force = false
       const body = chatgptBody(req, disabled, account)
       const reasoning = body.reasoning as { summary?: string } | undefined
       const sent = { reasoning: Boolean(body.reasoning), namespace: Boolean(body.tools) }
@@ -226,7 +232,7 @@ export const openaiResponsesChatgpt: Dialect = {
           continue
         }
         const failure = settle(ev)
-        if (!output && failure.error.status === 401 && ctx.auth && !force) {
+        if (!output && failure.error.status === 401 && ctx.auth && !refreshed) {
           again = "auth"
           break
         }
@@ -241,8 +247,8 @@ export const openaiResponsesChatgpt: Dialect = {
         }
         // Only a token refreshed for this very request and refused before any output means the
         // sign-in is gone; a 401 later in a stream is reported and the tokens kept.
-        if (!output && force && failure.error.status === 401 && ctx.auth) {
-          await Promise.resolve(ctx.auth.rejected?.(account)).catch(() => {})
+        if (!output && fresh && failure.error.status === 401 && ctx.auth) {
+          await Promise.resolve(ctx.auth.rejected?.(account, token)).catch(() => {})
           const label = ctx.auth.label?.(account)
           yield {
             ...failure,

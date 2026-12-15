@@ -18,6 +18,29 @@ export const accountName = (a: Pick<ProviderAccount, "id" | "email" | "name">) =
 export const isPlanProvider = (p: { id: string; dialect: string }) =>
   p.id === CHATGPT_PROVIDER && p.dialect === "openai-responses-chatgpt"
 
+/** Where plan usage is managed, as rows show it (no scheme). */
+export const USAGE_LINK = CHATGPT_USAGE_URL.replace(/^https:\/\//, "")
+/** What model pickers say next to a ChatGPT plan model. */
+export const PLAN_NOTE = `Using ChatGPT plan · Manage usage: ${USAGE_LINK}`
+
+/** The ids of the built-in plan providers among `providers` (at most "chatgpt"). */
+export const planProviders = (providers: readonly { id: string; dialect: string }[]) =>
+  new Set(providers.filter(isPlanProvider).map((p) => p.id))
+
+/** Whether "provider/model" is a ChatGPT plan model. */
+export const isPlanModel = (plan: ReadonlySet<string>, model: string) =>
+  plan.has(model.slice(0, model.indexOf("/")))
+
+/** The active ChatGPT account as the user knows it (email or name), when it can be told. */
+export function activeAccountName(admin: ProviderAdmin | undefined): string | undefined {
+  try {
+    const a = admin?.accounts?.(CHATGPT_PROVIDER).find((x) => x.active)
+    return a ? accountName(a) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Whether this host can sign in to ChatGPT. */
 export function canSignIn(
   admin: ProviderAdmin | undefined,

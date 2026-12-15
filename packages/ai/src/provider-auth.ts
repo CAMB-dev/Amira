@@ -12,8 +12,11 @@ export interface ProviderAuth {
    * Rejects with a ProviderAuthError whose message is fit to show and never holds a token.
    */
   token(opts?: { force?: boolean; signal?: AbortSignal; account?: string }): Promise<string>
-  /** The server rejected a freshly refreshed token of `account`: that sign-in no longer works. */
-  rejected?(account?: string): void | Promise<void>
+  /**
+   * The server rejected `token`, freshly refreshed, of `account`: that sign-in no longer works
+   * (unless its tokens changed since).
+   */
+  rejected?(account?: string, token?: string): void | Promise<void>
   /**
    * A stable, non-secret key of the account in use, for what is remembered per account; a
    * request asks once and keeps using that account.
