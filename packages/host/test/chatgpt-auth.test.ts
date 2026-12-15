@@ -708,3 +708,20 @@ test("one caller giving up does not cancel a refresh others share, and its token
   expect(fake.refreshes).toBe(1)
   expect(readChatgptAuth(file)!.accounts.oaiapp_1!.accessToken).toBe(token)
 })
+
+test("a write or rename that fails for a moment is tried again; a damaged file is not", async () => {
+  await login()
+  // Windows refuses to replace a read-only file (the rename step); elsewhere a read-only
+  // folder refuses the temporary file.
+  const blocked = process.platform === "win32" ? file : dir
+  const { chmodSync } = await import("node:fs")
+  chmodSync(blocked, process.platform === "win32" ? 0o444 : 0o555)
+  setTimeout(() => chmodSync(blocked, process.platform === "win32" ? 0o644 : 0o755), 300)
+  const out = await updateChatgptAuth(file, (x) => ({ ...x, active: undefined }), { retryAll: true })
+  expect(out.active).toBeUndefined()
+  expect(readChatgptAuth(file)!.active).toBeUndefined()
+  writeFileSync(file, "{ not json")
+  const started = Date.now()
+  await expect(updateChatgptAuth(file, (x) => x, { retryAll: true })).rejects.toThrow()
+  expect(Date.now() - started).toBeLessThan(500)
+})

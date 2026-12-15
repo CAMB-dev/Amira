@@ -372,6 +372,11 @@ export class ChatgptAccounts {
   /**
    * A registration with tokens this process got but could not write yet, when auth.json still
    * holds the ones they replaced. Once auth.json has them (or something else), the file wins.
+   *
+   * Known gap: another Amira process only sees auth.json, so while these are unsaved it may
+   * refresh with the spent token on disk, get a terminal error and mark the account signed out
+   * (which this process then follows). Saves retrying with backoff keep that window short; a
+   * cross-process marker for unsaved tokens was judged not worth its complexity.
    */
   #effective(id: string, disk: ChatgptAccount | undefined): ChatgptAccount | undefined {
     const mine = this.#unsaved.get(id)
