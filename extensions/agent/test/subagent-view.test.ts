@@ -1176,7 +1176,9 @@ test("/agents view shows a running sub-agent live; main-session output returns a
   await waitForMain(s)
   // Fullscreen keeps the delegate block at its original position as it completes in the background.
   const orderedOutput = ["› go", "└─delegate", "✓ child final answer", "› /agents view", "all done"]
-  const expectOutput = (text: string) => {
+  const expectOutput = (shown: string) => {
+    // Full-screen frames draw a fold marker in its own slot after the arm; the printout has none.
+    const text = shown.replace(/([├└]─)[▸▾] /g, "$1")
     const order = orderedOutput.map((t) => text.indexOf(t))
     expect(order.every((i) => i >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
