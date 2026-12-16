@@ -119,7 +119,7 @@ amira provider login chatgpt
 
 也可以在 Amira 中打开 `/provider`，打开 **ChatGPT** 卡片，再选 **Continue with ChatGPT**（或在卡片上按 `c`）（`/provider chatgpt` 直接进入该页面）。浏览器会打开 OpenAI 的登录页；如果没有自动打开，请访问 Amira 输出的地址。登录完成后，Amira 会添加 `chatgpt` provider 及你的套餐提供的模型，用 `/model` 选择其中一个（例如 `chatgpt/<model>`）。每个账号首次登录时，Amira 会提示一次：符合条件的请求将使用你的 ChatGPT 套餐。
 
-模型选择器（`/model`）会在 `chatgpt` 模型旁标注 **Using ChatGPT plan · Manage usage** 和用量链接。请求计入套餐的用量限制。达到限制后，Amira 会停止并提示 “Usage limit reached for your ChatGPT plan”，附上 [Manage usage](https://chatgpt.com/settings/usage) 链接；它不会自行切换到其他 provider。
+模型选择器（`/model`）会在 `chatgpt` 模型旁标注 **Using ChatGPT plan · Manage usage** 和用量链接。请求计入套餐的用量限制。Amira 会在 `session-id` 请求头中发送每个会话的 session id，让 ChatGPT 能复用已缓存的提示词前缀；该 id 和令牌都不会写入日志。达到限制后，Amira 会停止并提示 “Usage limit reached for your ChatGPT plan”，附上 [Manage usage](https://chatgpt.com/settings/usage) 链接；它不会自行切换到其他 provider。
 
 如果套餐仍有剩余用量却提示达到限制，请检查 ChatGPT 的 **Settings → Usage → App limits**。每个应用可以设置每周限制，按套餐每周总用量的比例计算，因此应用可能先用完自己的限额。个人套餐中，只有你在那里允许应用使用 credits，应用才会在套餐限制用完后使用 credits。详见 OpenAI 的 [Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)。
 
