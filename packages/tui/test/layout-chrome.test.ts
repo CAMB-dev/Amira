@@ -123,8 +123,8 @@ test("shimmer moves across the label with exact theme stops at either end", () =
   expect(theme.shimmer("R")).toBe("\x1b[38;2;188;220;246mR\x1b[39m")
   expect(theme.shimmerEnd!("…")).toBe("\x1b[38;2;198;241;244m…\x1b[39m")
   const light = createTheme({ theme: "light", colorDepth: "truecolor", env: {} })
-  expect(light.shimmer("R")).toBe("\x1b[38;2;18;63;106mR\x1b[39m")
-  expect(light.shimmerEnd!("…")).toBe("\x1b[38;2;11;79;85m…\x1b[39m")
+  expect(light.shimmer("R")).toBe("\x1b[38;2;10;127;208mR\x1b[39m")
+  expect(light.shimmerEnd!("…")).toBe("\x1b[38;2;10;160;168m…\x1b[39m")
 })
 
 test("depth 256 quantizes shimmer; 16, terminal and NO_COLOR do not animate", () => {
