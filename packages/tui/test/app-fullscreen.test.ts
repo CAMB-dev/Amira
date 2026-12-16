@@ -92,7 +92,7 @@ test("a big paste shows as one placeholder, in the input box and the transcript,
   await idle()
   expect(userTexts(agent)).toEqual([`see ${log} please`])
   // The transcript previews the paste: its first lines, then how many more.
-  expect(all()).toContain("›▸see log line 0")
+  expect(all()).toContain("› ▸ see log line 0")
   expect(all()).toContain("  log line 3\n  … 26 more lines · ctrl+o to expand\n  please")
   expect(all()).not.toContain("log line 4")
   terminal.send("\x03")

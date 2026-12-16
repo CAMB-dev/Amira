@@ -191,8 +191,8 @@ export abstract class Block {
 
   /**
    * The row of `lines` (its lines as drawn) that a click folds or unfolds, when folding shows
-   * or hides something; the transcript draws ▸/▾ in its second cell unless the block draws
-   * its own disclosure there (`drawn`).
+   * or hides something; the transcript draws ▸/▾ in a slot after its marker column unless the
+   * block draws its own disclosure (`drawn`).
    */
   foldHead(_env: BlockEnv, _lines: readonly string[]): FoldHead | undefined {
     return undefined

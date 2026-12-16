@@ -77,7 +77,7 @@ test("clicking a sticky band inside the margin reveals its real user message", (
         view.handleInput({ ...press, x: 5, y: stickyY })
         view.render()
         expect(screen.lines.findIndex((line) => line.includes("Fix add"))).toBe(4)
-        expect(screen.text).toContain("∴▾Thought")
+        expect(screen.text).toContain("∴ ▾ Thought")
         expect(screen.lines.slice(5).join("\n")).toContain("Thought for")
         expect(screen.lines.at(-1)).toBe("")
       },

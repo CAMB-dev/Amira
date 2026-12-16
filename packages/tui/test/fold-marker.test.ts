@@ -14,7 +14,7 @@ import {
   ToolBlock,
   userBlock,
 } from "../src/blocks.ts"
-import { withCell } from "../src/fold-marker.ts"
+import { withSlot } from "../src/fold-marker.ts"
 import { createMouse } from "../src/fullscreen/mouse.ts"
 import { glyphs, setGlyphs } from "../src/glyphs.ts"
 import { TranscriptPane } from "../src/transcript-pane.ts"
@@ -66,7 +66,7 @@ function rowOf(pane: TranscriptPane, rows: string[], block: Block, line = 0): st
   return rows[pane.padding + i]!
 }
 
-test("foldable heads get ▸ in the marker column's second cell; others stay as they were", () => {
+test("foldable heads get ▸ in a slot after the marker column; others stay as they were", () => {
   const env = makeEnv()
   const ran = tool("a", "bun test", lines(6))
   const quiet = tool("b", "true", "")
@@ -74,10 +74,10 @@ test("foldable heads get ▸ in the marker column's second cell; others stay as 
   const empty = new ReasoningBlock("", 1000)
   const { pane, render } = show([thought, empty, ran, quiet], env)
   const rows = render()
-  expect(rowOf(pane, rows, ran)).toStartWith("├▸Ran bun test")
-  // Nothing more to show: no marker, the arm as before, the label in the same column.
+  expect(rowOf(pane, rows, ran)).toStartWith("├─▸ Ran bun test")
+  // Nothing more to show: no marker or slot, the head as before.
   expect(rowOf(pane, rows, quiet)).toStartWith("├─Ran true")
-  expect(rowOf(pane, rows, thought)).toStartWith("∴▸Thought for 3s")
+  expect(rowOf(pane, rows, thought)).toStartWith("∴ ▸ Thought for 3s")
   expect(rowOf(pane, rows, empty)).toStartWith("∴ Thought")
   // Only the head row carries it.
   expect(rows.filter((r) => r.includes("▸")).length).toBe(2)
@@ -91,13 +91,13 @@ test("▾ once a block shows everything, by hand or at full detail", () => {
   ran.toggleFold(env)
   thought.toggleFold(env)
   let rows = render()
-  expect(rowOf(pane, rows, ran)).toStartWith("├▾Ran bun test")
-  expect(rowOf(pane, rows, thought)).toStartWith("∴▾Thought")
+  expect(rowOf(pane, rows, ran)).toStartWith("├─▾ Ran bun test")
+  expect(rowOf(pane, rows, thought)).toStartWith("∴ ▾ Thought")
   // Ctrl+O to full: blocks not folded by hand follow it.
   const fresh = tool("c", "ls", lines(6))
   pane.add(fresh)
   rows = render(makeEnv({ detail: "full" }))
-  expect(rowOf(pane, rows, fresh)).toStartWith("├▾Ran ls")
+  expect(rowOf(pane, rows, fresh)).toStartWith("├─▾ Ran ls")
 })
 
 test("a running call keeps its spinner head; the marker comes once it finished", () => {
@@ -112,7 +112,7 @@ test("a running call keeps its spinner head; the marker comes once it finished",
   running.end = { result: textResult(lines(6)) }
   running.touch()
   rows = render()
-  expect(rowOf(pane, rows, running)).toStartWith("├▸Ran sleep 5")
+  expect(rowOf(pane, rows, running)).toStartWith("├─▸ Ran sleep 5")
 })
 
 test("a message with a folded paste marks its first text row, inside its band", () => {
@@ -122,14 +122,14 @@ test("a message with a folded paste marks its first text row, inside its band", 
   const { pane, render } = show([message, plainMessage], env)
   const rows = render()
   const head = message.foldHead(env, pane.lines(message, env))!
-  expect(rowOf(pane, rows, message, head.row)).toStartWith("›▸see line1")
+  expect(rowOf(pane, rows, message, head.row)).toStartWith("› ▸ see line1")
   expect(plainMessage.foldHead(env, pane.lines(plainMessage, env))).toBeUndefined()
   // The band's background goes on after the marker.
   const drawn = pane.render(env, 40)[pane.padding + pane.layout.findIndex((r) => r.line === head.row)]!
   const bg = "\x1b[48;2;"
   expect(drawn.slice(drawn.indexOf("▸"))).toContain(bg)
   message.toggleFold(env)
-  expect(rowOf(pane, render(), message, head.row)).toStartWith("›▾see line1")
+  expect(rowOf(pane, render(), message, head.row)).toStartWith("› ▾ see line1")
 })
 
 test("an Explored row marks its head in front, without its trailing ▸", () => {
@@ -143,11 +143,11 @@ test("an Explored row marks its head in front, without its trailing ▸", () => 
   const group = new ExploredBlock([read("1", "a.ts"), read("2", "b.ts")])
   const { pane, render } = show([group], env)
   const row = rowOf(pane, render(), group)
-  expect(row).toStartWith("├▸Read 2 files")
+  expect(row).toStartWith("├─▸ Read 2 files")
   expect(row.match(/▸/g)?.length).toBe(1)
 })
 
-test("ASCII themes use > and v", () => {
+test("ASCII themes use + and -", () => {
   const before = { ...glyphs }
   try {
     setGlyphs(ascii.glyphs)
@@ -156,18 +156,18 @@ test("ASCII themes use > and v", () => {
     const thought = new ReasoningBlock("I think", 3000)
     const { pane, render } = show([thought, ran], env)
     let rows = render()
-    expect(rowOf(pane, rows, ran)).toStartWith("|>Ran bun test")
-    expect(rowOf(pane, rows, thought)).toStartWith(":>Thought")
+    expect(rowOf(pane, rows, ran)).toStartWith("|-+ Ran bun test")
+    expect(rowOf(pane, rows, thought)).toStartWith(": + Thought")
     ran.toggleFold(env)
     rows = render()
-    expect(rowOf(pane, rows, ran)).toStartWith("|vRan bun test")
+    expect(rowOf(pane, rows, ran)).toStartWith("|-- Ran bun test")
     expect(rows.join("\n")).not.toMatch(/[▸▾]/)
   } finally {
     setGlyphs(before)
   }
 })
 
-test("the marker replaces one cell: rows keep their width, with CJK text too", () => {
+test("a marked head fits the width: the slot's two cells come out of the row, CJK too", () => {
   const env = makeEnv({ width: 40 })
   const ran = tool("a", "echo 你好世界你好世界你好世界你好世界你好世界", "中文输出\n".repeat(6))
   const message = userBlock({
@@ -181,13 +181,31 @@ test("the marker replaces one cell: rows keep their width, with CJK text too", (
   const drawn = pane.render(env, 40)
   for (const [i, r] of pane.layout.entries()) {
     const kept = pane.lines(r.block, env)[r.line] ?? ""
-    expect(visibleWidth(drawn[pane.padding + i]!)).toBe(visibleWidth(kept))
+    const row = drawn[pane.padding + i]!
+    expect(visibleWidth(row)).toBeLessThanOrEqual(40)
+    // Rows other than heads are drawn as they are.
+    if (!stripAnsi(row).match(/^..[▸▾] /)) expect(row).toBe(kept)
   }
   const text = drawn.map((r) => stripAnsi(r))
-  expect(text.some((r) => r.startsWith("├▸Ran echo 你好"))).toBe(true)
-  expect(text.some((r) => r.startsWith("›▸看"))).toBe(true)
-  // A wide character where the marker would go is left alone.
-  expect(withCell("你好", 1, "▸")).toBe("你好")
+  expect(text.some((r) => r.startsWith("├─▸ Ran echo 你好"))).toBe(true)
+  expect(text.some((r) => r.startsWith("› ▸ 看"))).toBe(true)
+})
+
+test("the slot takes a row's trailing blanks first, then the gap before its clock, then text", () => {
+  // A band's fill.
+  expect(withSlot("› hi      ", "▸ ", 10)).toBe("› ▸ hi    ")
+  // A right-hand clock (the text ends at cell 4) keeps its column: the gap before it gives the
+  // cells, down to two blanks, whatever the blanks after it.
+  expect(withSlot("› hi    12:00  ", "▸ ", 15, 4)).toBe("› ▸ hi  12:00  ")
+  expect(withSlot("› hi    12:00", "▸ ", 20, 4)).toBe("› ▸ hi  12:00")
+  // Then the text before the clock, which ends with an ellipsis.
+  expect(withSlot("› hello  12:00 ", "▸ ", 15, 7)).toBe("› ▸ he…  12:00 ")
+  // Without a clock, inner blanks are no gap to shrink: the row is cut at its end.
+  expect(withSlot("├─a    b", "▸ ", 8)).toBe("├─▸ a  …")
+  // Wide characters go whole; a blank makes up for the cell too many.
+  expect(withSlot("├─Ran 中文中文", "▸ ", 14)).toBe("├─▸ Ran 中文… ")
+  // Room to spare: nothing goes.
+  expect(withSlot("├─Ran", "▸ ", 20)).toBe("├─▸ Ran")
 })
 
 test("the exit printout and copied text have no markers", () => {
@@ -338,7 +356,7 @@ test("a click on a head toggles that block, as Enter on a selected block does", 
   expect(ran.isFolded(s.env)).toBe(true)
   s.click(s.at(ran))
   expect(ran.folding).toBe("full")
-  expect(s.rows()[s.at(ran)]).toStartWith("├▾Ran bun test")
+  expect(s.rows()[s.at(ran)]).toStartWith("├─▾ Ran bun test")
   expect(s.rows().join("\n")).toContain("line1\n│   line2")
   // The same cycle as the select.toggle key: full, then collapsed, then back to following the level.
   s.click(s.at(ran))
@@ -380,7 +398,8 @@ test("clicks on body rows, heads without a marker, drags and modified clicks do 
   s.mouse.mouse(mouseEvent("drag", y, 8))
   s.mouse.mouse(mouseEvent("release", y, 8))
   expect(ran.folding).toBeUndefined()
-  expect(s.pane.selectedText()).toBe("Ran bun")
+  // Cells as drawn: the slot moved the head two cells right.
+  expect(s.pane.selectedText()).toBe("Ran b")
   expect(s.terminal.output).toContain("\x1b]52;")
   // Moved off and back to the same cell: still a drag, not a click.
   clock += 1000
@@ -470,7 +489,7 @@ test("a click keeps the head on its screen row, following again once the rest fi
   expect(s.pane.following).toBe(true)
   s.click(y)
   expect(ran.folding).toBe("full")
-  expect(s.rows()[y]).toStartWith("├▾Ran bun test")
+  expect(s.rows()[y]).toStartWith("├─▾ Ran bun test")
   // To keep it there, the view stopped following the end.
   expect(s.pane.following).toBe(false)
   // Folded again to the least: the rest fits, so it follows again.
@@ -486,9 +505,9 @@ test("a scrolled view keeps its rows above the head where they are", () => {
   s.pane.scrollBy(-1000)
   const rows = s.render()
   const y = s.at(ran)
-  expect(rows[y]).toStartWith("├▸Ran bun test")
+  expect(rows[y]).toStartWith("├─▸ Ran bun test")
   s.click(y)
-  expect(s.rows()[y]).toStartWith("├▾Ran bun test")
+  expect(s.rows()[y]).toStartWith("├─▾ Ran bun test")
 })
 
 test("under the pinned prompt band a click still folds the head it is on", () => {
@@ -512,7 +531,7 @@ test("under the pinned prompt band a click still folds the head it is on", () =>
     y = pane.padding + pane.layout.findIndex((r) => r.block === ran && r.line === 0)
   }
   expect(rows[0]).toBe("› question")
-  expect(rows[y]).toStartWith("├▸Ran bun test")
+  expect(rows[y]).toStartWith("├─▸ Ran bun test")
   // The overlay's row is no head.
   expect(pane.rowAt(0)).toBeUndefined()
   const mouse = createMouse({
@@ -528,7 +547,7 @@ test("under the pinned prompt band a click still folds the head it is on", () =>
   mouse.mouse(mouseEvent("press", y, 5))
   mouse.mouse(mouseEvent("release", y, 5))
   expect(ran.folding).toBe("full")
-  expect(rows[y]).toStartWith("├▾Ran bun test")
+  expect(rows[y]).toStartWith("├─▾ Ran bun test")
   expect(rows[0]).toBe("› question")
 })
 
@@ -542,7 +561,7 @@ test("the find bar's highlight lands on the text of a marked head", () => {
   const drawn = pane.render(env, 20)
   const y = pane.padding + pane.layout.findIndex((r) => r.block === ran && r.line === 0)
   const row = drawn[y]!
-  expect(stripAnsi(row)).toStartWith("├▸Ran bun test")
+  expect(stripAnsi(row)).toStartWith("├─▸ Ran bun test")
   // The highlight starts right before "bun", not a cell off.
   const marks = theme.findCurrent ?? theme.findMatch
   const on = marks?.("\0").split("\0")[0]

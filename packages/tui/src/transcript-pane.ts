@@ -10,7 +10,7 @@ import {
   ReplyBlock,
   ToolBlock,
 } from "./blocks.ts"
-import { foldMarked } from "./fold-marker.ts"
+import { foldCol, foldMarked } from "./fold-marker.ts"
 import { userBandPaddingIn } from "./format.ts"
 import { asciiGlyphs, glyphs } from "./glyphs.ts"
 import { PaneFind } from "./pane/find.ts"
@@ -127,6 +127,7 @@ export class TranscriptPane {
     layout: () => this.layout.slice(Math.max(0, this.overlayRows - this.padding)),
     padding: () => Math.max(this.padding, this.overlayRows),
     lines: (block, env) => this.lines(block, env),
+    colIn: (r, col, env) => foldCol(r.block, this.lines(r.block, env), r.line, env, col),
     plain: (block, env) => this.plain(block, env),
     gapBefore: (index, env) => this.gapBefore(index, env),
     imageRowsOf,
@@ -784,9 +785,10 @@ export class TranscriptPane {
       r.line < lines.length - padding &&
       (!code ||
         (r.line >= code.top && r.line <= (code.bottom ?? code.rows[code.rows.length - 1] ?? code.top)))
-    let line = alt ?? foldMarked(r.block, lines, r.line, env)
+    let line = alt ?? lines[r.line] ?? ""
     if (text.mark) line = text.mark(line)
     else if (!selected) line = this.finder.highlightRow(r.block, r.line, line)
+    if (alt === undefined) line = foldMarked(r.block, lines, r.line, env, line)
     return selected ? markGutter(line, env.theme) : line
   }
 

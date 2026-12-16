@@ -13,21 +13,21 @@ for (const margin of [0, 3]) {
     terminal.send("go\r")
     await shows("Read it.")
     await idle()
-    const head = () => screen.lines.findIndex((l) => /[├└][▸▾]read a\.ts/.test(l))
+    const head = () => screen.lines.findIndex((l) => /[├└]─[▸▾] read a\.ts/.test(l))
     const y = head()
     expect(y).toBeGreaterThan(0)
     // The marker sits in the margin's next cells: the pane's left edge and top are offsets.
     const x = screen.lines[y]!.search(/[├└]/)
     expect(x).toBe(margin)
-    expect(screen.lines[y]).toContain("▸read a.ts")
+    expect(screen.lines[y]).toContain("▸ read a.ts")
     // In the margin itself, nothing happens.
     if (margin) {
       terminal.send(click(0, y))
       await idle()
-      expect(screen.lines[head()]).toContain("▸read a.ts")
+      expect(screen.lines[head()]).toContain("▸ read a.ts")
     }
     terminal.send(click(x + 4, y))
-    await shows("▾read a.ts")
+    await shows("▾ read a.ts")
     await idle()
     expect(screen.text).toContain("line 2")
     terminal.send("\x03\x03")

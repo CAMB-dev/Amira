@@ -231,7 +231,7 @@ test("reads in a row become one Explored row, which unfolds to the calls", async
   terminal.send("go\r")
   await shows("Both read.")
   await idle()
-  expect(withoutClocks(view())).toContain("└▸Read 2 files\n\n  Both read.")
+  expect(withoutClocks(view())).toContain("└─▸ Read 2 files\n\n  Both read.")
   expect(view()).not.toContain("Read a.ts")
   // Selected, Enter replaces the folded row with each original call.
   terminal.send(CTRL_UP)
@@ -239,12 +239,12 @@ test("reads in a row become one Explored row, which unfolds to the calls", async
   await waitFor(() => /tool call \d+ of|Explored \d+ of/.test(view()), "the row selected")
   terminal.clearWrites()
   terminal.send("\r")
-  await waitFor(() => view().includes("├▾Read a.ts"), "unfolded")
+  await waitFor(() => view().includes("├─▾ Read a.ts"), "unfolded")
   // A: occupied root-marker cells are selected in inverse video; blank gutters get ▌.
   for (const marker of ["├", "│", "└"]) expect(terminal.output).toContain(`\x1b[7m${marker}`)
   expect(view()).toMatch(
     new RegExp(
-      `├▾Read a\\.ts +${blockClock("tool")}\\n│ ✓ contents of a\\.ts …\\n└─Read b\\.ts\\n▌ ✓ contents of b\\.ts …`,
+      `├─▾ Read a\\.ts +${blockClock("tool")}\\n│ ✓ contents of a\\.ts …\\n└─Read b\\.ts\\n▌ ✓ contents of b\\.ts …`,
     ),
   )
   terminal.send(ESC)
@@ -261,7 +261,7 @@ test("thinking shows folded as how long it took, and unfolds to the text", async
   await idle()
   // A: the Thought marker occupies column 0, and its text hangs at column 2.
   const thought = view().match(
-    /∴▸Thought for (\d+(?:\.\d+)?)s {2}ctrl\+o to expand +(?:\d+(?:\.\d)?s · )?\d{1,2}:\d{2}:\d{2}(?: [AP]M)?\n\n {2}It is 42\./,
+    /∴ ▸ Thought for (\d+(?:\.\d+)?)s {2}ctrl\+o to expand +(?:\d+(?:\.\d)?s · )?\d{1,2}:\d{2}:\d{2}(?: [AP]M)?\n\n {2}It is 42\./,
   )
   expect(thought).not.toBeNull()
   const duration = Number(thought![1])
@@ -301,7 +301,7 @@ test("the conversation is drawn on the alternate screen and printed to the norma
     "› what is in a.ts?",
     "",
     "",
-    "└▸read a.ts",
+    "└─▸ read a.ts",
     "  ✓ contents of a.ts (+2 lines)",
     "",
     "  The file has three lines.",
@@ -328,7 +328,7 @@ test("the conversation is drawn on the alternate screen and printed to the norma
   expect(clockRows[0]).toBe(
     `${userHead}${" ".repeat(58 - visibleWidth(userHead) - visibleWidth(userClock))}${userClock}`,
   )
-  const toolHead = "└▸read a.ts"
+  const toolHead = "└─▸ read a.ts"
   expect(clockRows[1]).toBe(`${toolHead}${" ".repeat(58 - visibleWidth(toolHead) - clockCells)}${clock}`)
   expect(screen.lines[0]).toMatch(/^ {2}\/work\/proj +0 \/ 128K$/)
   expect(screen.lines[1]).toBe("")
@@ -341,7 +341,7 @@ test("the conversation is drawn on the alternate screen and printed to the norma
   // The normal screen holds the conversation without an input box,
   // a blank line before it (under the command that started Amira) and after it (above the prompt).
   // The printout is static text: no fold markers.
-  expect(withoutClocks(screen.mainText)).toBe(`\n${conversation.replace("└▸", "└─")}`)
+  expect(withoutClocks(screen.mainText)).toBe(`\n${conversation.replace("└─▸ ", "└─")}`)
   expect(screen.lines[screen.y]).toBe("")
   expect(screen.lines[screen.y - 1]).toBe("")
   expect(withoutClocks(screen.lines[screen.y - 2]!)).toBe("  The file has three lines.")
@@ -540,7 +540,7 @@ test("sub-agents stay under their call, also running in the background after the
   await waitFor(
     () =>
       new RegExp(
-        `└▸launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \\d+s · 0 tok\\n {4}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs/app\\.log`,
+        `└─▸ launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working Scan the logs · explorer · \\d+s · 0 tok\\n {4}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] scan logs/app\\.log`,
       ).test(view()),
     "rows under the call",
   )
@@ -554,7 +554,7 @@ test("sub-agents stay under their call, also running in the background after the
   await waitFor(
     () =>
       new RegExp(
-        `└▸launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─✓ done    Scan the logs · explorer · \\d+\\.\\ds · 0 tok`,
+        `└─▸ launch {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─✓ done    Scan the logs · explorer · \\d+\\.\\ds · 0 tok`,
       ).test(view()),
     "end line under the call",
   )
@@ -614,7 +614,7 @@ test("a compact spawn group is one line under its call, with its owner's status,
   await waitFor(
     () =>
       new RegExp(
-        `└▸flow {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \\S+ tok · Explore · 0/3 agents`,
+        `└─▸ flow {2}✓ Started in the background +${blockClock("tool")}\\n {2}└─[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] working workflow demo · 3 working · \\S+ tok · Explore · 0/3 agents`,
       ).test(view()),
     "one line for the group under its call",
   )

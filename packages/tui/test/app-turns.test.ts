@@ -51,7 +51,7 @@ test("a conversation: user message, tool call and reply end up in the transcript
   // Clocks share one right edge, two cells in: the user band's and the tool row's.
   expect(text).toMatch(new RegExp(`^› what is in a\\.ts\\? {32}${TIMESTAMP}$`, "m"))
   expect(text).toMatch(
-    new RegExp(`^└▸read a\\.ts +${TURN_STAMP}\\n {2}✓ contents of a\\.ts \\(\\+2 lines\\)$`, "m"),
+    new RegExp(`^└─▸ read a\\.ts +${TURN_STAMP}\\n {2}✓ contents of a\\.ts \\(\\+2 lines\\)$`, "m"),
   )
   expect(text.indexOf("└─read")).toBeLessThan(text.indexOf("The file has three lines."))
   // One blank line between blocks, and the reply indented so it reads apart from the rest. The
@@ -67,7 +67,7 @@ test("a conversation: user message, tool call and reply end up in the transcript
         `› what is in a\\.ts\\? {32}${TIMESTAMP}`,
         "",
         "",
-        `└▸read a\\.ts +${TURN_STAMP}`,
+        `└─▸ read a\\.ts +${TURN_STAMP}`,
         "  ✓ contents of a\\.ts \\(\\+2 lines\\)",
         "",
         "  The file has three lines\\.",
@@ -282,7 +282,7 @@ test("Esc interrupting a running tool marks it interrupted, muted, not failed", 
   // What it printed before it was stopped stays under it.
   expect(all()).toMatch(
     new RegExp(
-      `^└▸hang sleep 100 {2}⊘ interrupted +${TIMESTAMP}\\n {4}Command was aborted\\.\\n\\n⊘ Interrupted$`,
+      `^└─▸ hang sleep 100 {2}⊘ interrupted +${TIMESTAMP}\\n {4}Command was aborted\\.\\n\\n⊘ Interrupted$`,
       "m",
     ),
   )
@@ -335,7 +335,7 @@ test("the built-in presenters: an edit shows its diff with line numbers", async 
   await idle()
   expect(all()).toMatch(
     new RegExp(
-      `^└▸Edited src/a\\.ts {2}\\+1 / -1 +${TURN_STAMP}\\n {2}11 {3}keep\\n {2}12 - old\\n {2}12 \\+ new\\n\\n {2}ok$`,
+      `^└─▸ Edited src/a\\.ts {2}\\+1 / -1 +${TURN_STAMP}\\n {2}11 {3}keep\\n {2}12 - old\\n {2}12 \\+ new\\n\\n {2}ok$`,
       "m",
     ),
   )
@@ -360,7 +360,7 @@ test("successful reads in a row, over steps too, go to the scrollback as one Exp
   terminal.send("go\r")
   await shows("done")
   await idle()
-  expect(all()).toMatch(new RegExp(`^└▸Read 3 files +${TURN_STAMP}\\n\\n {2}done$`, "m"))
+  expect(all()).toMatch(new RegExp(`^└─▸ Read 3 files +${TURN_STAMP}\\n\\n {2}done$`, "m"))
   expect(all()).not.toContain("└─Read a.ts")
   terminal.send("\x03")
   await exited
@@ -382,7 +382,7 @@ test("a resumed session shows its thinking folded and marks a reply that was int
     ],
   })
   await waitFor(() => all().includes("⊘ Interrupted"), "history")
-  expect(all()).toContain("› go\n\n\n∴▸Thought  ctrl+o to expand\n\n  Half an ans\n\n⊘ Interrupted")
+  expect(all()).toContain("› go\n\n\n∴ ▸ Thought  ctrl+o to expand\n\n  Half an ans\n\n⊘ Interrupted")
   terminal.send("\x03")
   await exited
 })
@@ -413,7 +413,7 @@ test("a resumed session shows a boundary with its id, then its history like the 
   })
   await waitFor(() => all().includes("── resumed"), "history")
   expect(all()).toContain(`── resumed ${agent.sessionId} ${"─".repeat(38)}\n\n\n› count`)
-  expect(all()).toContain(["› count", "", "", "└▸Found *.ts  ✓ 2 files", "", "  Two."].join("\n"))
+  expect(all()).toContain(["› count", "", "", "└─▸ Found *.ts  ✓ 2 files", "", "  Two."].join("\n"))
   terminal.send("\x03")
   await exited
 })
@@ -816,7 +816,7 @@ test("a reply with only thinking shows that it thought, not that there was no re
   terminal.send("go\r")
   await waitFor(
     () =>
-      new RegExp(`^∴▸Thought for \\d+(?:\\.\\d+)?s {2}ctrl\\+o to expand +${TURN_STAMP}$`, "m").test(all()),
+      new RegExp(`^∴ ▸ Thought for \\d+(?:\\.\\d+)?s {2}ctrl\\+o to expand +${TURN_STAMP}$`, "m").test(all()),
     "thinking summary with a timestamp",
   )
   await idle()
@@ -834,7 +834,7 @@ test("a reply's thinking goes before its text", async () => {
   await idle()
   expect(all()).toMatch(
     new RegExp(
-      `^∴▸Thought for \\d+(?:\\.\\d+)?s {2}ctrl\\+o to expand +${TURN_STAMP}\\n\\n {2}Answer\\.$`,
+      `^∴ ▸ Thought for \\d+(?:\\.\\d+)?s {2}ctrl\\+o to expand +${TURN_STAMP}\\n\\n {2}Answer\\.$`,
       "m",
     ),
   )
