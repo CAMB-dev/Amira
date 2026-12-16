@@ -13,6 +13,35 @@ export interface SwapFiles {
   symlink: typeof symlink
 }
 
+/** Windows codes a rename gets while a scanner or indexer briefly holds a just-written file. */
+const TRANSIENT_RENAME = new Set(["EPERM", "EACCES", "EBUSY"])
+
+/**
+ * Renames, retrying for a few seconds on Windows when the source or target is briefly held:
+ * antivirus scanners open freshly extracted executables right after they are written or run.
+ */
+export async function renameRetrying(
+  from: string,
+  to: string,
+  options: { platform?: NodeJS.Platform; rename?: typeof rename; delaysMs?: readonly number[] } = {},
+): Promise<void> {
+  const move = options.rename ?? rename
+  const delays =
+    (options.platform ?? process.platform) === "win32"
+      ? (options.delaysMs ?? [50, 100, 200, 400, 800, 1000, 1500, 2000, 2500])
+      : []
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await move(from, to)
+    } catch (error) {
+      const delay = delays[attempt]
+      if (delay === undefined || !TRANSIENT_RENAME.has((error as NodeJS.ErrnoException).code ?? ""))
+        throw error
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
 let lastSwapTimestamp = 0
 
 /** A live Windows image may be renamed, but cannot be overwritten or deleted. */
@@ -65,7 +94,7 @@ export async function writeInstall(root: string, record: InstallRecord): Promise
   const temporary = path.join(root, `install.json.new.${process.pid}.${randomUUID()}`)
   try {
     await writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx", mode: 0o600 })
-    await rename(temporary, path.join(root, "install.json"))
+    await renameRetrying(temporary, path.join(root, "install.json"))
   } finally {
     await rm(temporary, { force: true }).catch(() => {})
   }

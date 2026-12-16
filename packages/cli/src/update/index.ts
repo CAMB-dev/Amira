@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { tryFileLock } from "@amira/core"
 import { installSource } from "../install-source.ts"
@@ -10,6 +10,7 @@ import {
   extractExecutable,
   keptVersions,
   probeExecutable,
+  renameRetrying,
   swapExecutable,
   writeInstall,
 } from "./files.ts"
@@ -315,7 +316,7 @@ export function createUpdater(options: UpdaterOptions = {}) {
           await assertExecutable(saved)
           if (!(await readFile(saved)).equals(await readFile(executable)))
             throw new Error(`Version ${release.version} differs; refusing to overwrite it`)
-        } else await rename(extracted, destination)
+        } else await renameRetrying(extracted, destination)
         try {
           await activate(record, {
             ...record,
