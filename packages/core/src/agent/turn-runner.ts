@@ -437,6 +437,7 @@ export class TurnRunner {
       maxTokens: this.#deps.maxTokens,
       thinking: this.#deps.thinking.for(this.#deps.model()),
       fastMode: this.#deps.fastMode(),
+      cacheKey: this.#deps.sessionId,
       recordAttempt: this.#deps.recordAttempt,
       signal: turn.signal,
       emit: <K extends keyof EventMap>(type: K, data: EventMap[K]) => this.#deps.emit(turn, type, data),

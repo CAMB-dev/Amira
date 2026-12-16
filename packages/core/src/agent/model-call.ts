@@ -36,6 +36,8 @@ export interface ModelCallOptions {
   maxTokens?: number
   thinking?: ReasoningEffort
   fastMode?: boolean
+  /** A stable per-conversation prompt-cache key (the session id); see ModelRequest.cacheKey. */
+  cacheKey?: string
   signal: AbortSignal
   emit: ModelCallEmit
   /** Book retried attempts separately from the final response's usage and reported speed. */
@@ -132,6 +134,7 @@ export async function modelCall(options: ModelCallOptions): Promise<ModelCallRes
         ...(options.model.caps.thinking && options.thinking
           ? { reasoning: { effort: options.thinking } }
           : {}),
+        ...(options.cacheKey ? { cacheKey: options.cacheKey } : {}),
       },
       options.signal,
     )
