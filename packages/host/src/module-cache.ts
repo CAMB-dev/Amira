@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs"
 import path from "node:path"
+import { clearResolveCache } from "./package-resolve.ts"
 
 /**
  * Forgets cached modules of extension packages before their entries are imported again. A
@@ -31,6 +32,8 @@ function caseKey(file: string): string {
  * are compared resolved.
  */
 export function forgetModulesUnder(root: string): void {
+  // Compiled-mode package lookups too, so an updated package's dependencies are found anew.
+  clearResolveCache()
   const prefixes = [path.resolve(root), real(root)].map((dir) => caseKey(dir) + path.sep)
   for (const key of Object.keys(require.cache)) {
     const file = caseKey(path.resolve(key))
@@ -48,6 +51,7 @@ function real(file: string): string {
 
 /** Drops one cached module under both its given and its real path (macOS /var -> /private/var). */
 export function forgetModule(file: string): void {
+  clearResolveCache()
   delete require.cache[file]
   delete require.cache[real(file)]
 }

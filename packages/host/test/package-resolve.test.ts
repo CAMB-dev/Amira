@@ -2,7 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { isBareSpecifier, resolveExports, resolvePackage, splitSpecifier } from "../src/package-resolve.ts"
+import {
+  clearResolveCache,
+  isBareSpecifier,
+  resolveExports,
+  resolvePackage,
+  splitSpecifier,
+} from "../src/package-resolve.ts"
 import { writePackageFixture } from "./package-fixture.ts"
 
 let root = ""
@@ -164,5 +170,53 @@ describe("resolvePackage", () => {
     writeFileSync(path.join(dir, "package.json"), "{ nope")
     writeFileSync(path.join(dir, "index.js"), "exports.x = 1\n")
     expect(resolvePackage("broken", from(), "require")).toBe(at("broken", "index.js"))
+  })
+})
+
+describe("resolvePackage, Node's package rules", () => {
+  const write = (rel: string, text: string) => {
+    const file = path.join(nm, rel)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+  }
+
+  test("a package imports itself by name through its own exports", () => {
+    expect(resolvePackage("fixture-ext/self", from(), "import")).toBe(
+      realpathSync.native(path.join(src, "self.ts")),
+    )
+    expect(resolvePackage("fixture-ext/hidden", from(), "import")).toBeUndefined()
+  })
+
+  test("exports targets that leave the package are refused", () => {
+    write(
+      "escape/package.json",
+      JSON.stringify({
+        name: "escape",
+        exports: { ".": "./../dep-cjs/main.js", "./nm": "./node_modules/x.js", "./*": "./lib/*.js" },
+      }),
+    )
+    write("escape/lib/ok.js", "exports.ok = 1\n")
+    expect(resolveExports({ ".": "./../x.js" }, ".", "import")).toBeUndefined()
+    expect(resolvePackage("escape", from(), "import")).toBeUndefined()
+    expect(resolvePackage("escape/nm", from(), "import")).toBeUndefined()
+    expect(resolvePackage("escape/ok", from(), "import")).toBe(at("escape", "lib", "ok.js"))
+    expect(resolvePackage("escape/../../dep-cjs/main", from(), "import")).toBeUndefined()
+  })
+
+  test("index files include .jsx, .mts and .cts", () => {
+    for (const ext of ["jsx", "mts", "cts"]) {
+      write(`idx-${ext}/package.json`, JSON.stringify({ name: `idx-${ext}` }))
+      write(`idx-${ext}/index.${ext}`, "export {}\n")
+      expect(resolvePackage(`idx-${ext}`, from(), "import")).toBe(at(`idx-${ext}`, `index.${ext}`))
+    }
+  })
+
+  test("results are cached until clearResolveCache()", () => {
+    expect(resolvePackage("late", from(), "import")).toBeUndefined()
+    write("late/package.json", JSON.stringify({ name: "late", main: "l.js" }))
+    write("late/l.js", "exports.l = 1\n")
+    expect(resolvePackage("late", from(), "import")).toBeUndefined()
+    clearResolveCache()
+    expect(resolvePackage("late", from(), "import")).toBe(at("late", "l.js"))
   })
 })

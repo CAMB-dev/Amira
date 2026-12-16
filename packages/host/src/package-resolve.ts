@@ -8,6 +8,9 @@ import path from "node:path"
  * A compiled Amira executable resolves imports from files on disk without reading package.json
  * (Bun 1.4: `main`, `module` and `exports` are all ignored), so extension dependencies fail to
  * load. The compiled-mode loader hooks use this resolver instead.
+ *
+ * File system lookups and results are cached for the process; clearResolveCache() (called
+ * whenever extension modules are forgotten for a reload) drops them, so an update is seen.
  */
 
 export type ResolveMode = "import" | "require"
@@ -21,8 +24,19 @@ const CONDITIONS: Record<ResolveMode, ReadonlySet<string>> = {
   require: new Set(["bun", "node", "require", "default"]),
 }
 
+// Native addons (.node) are only reached by an explicit path or `main`; there is no index.node.
 const EXTENSIONS = [".js", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".jsx", ".json", ".node"]
-const INDEX_FILES = ["index.js", "index.mjs", "index.cjs", "index.ts", "index.tsx", "index.json"]
+const INDEX_FILES = [
+  "index.js",
+  "index.mjs",
+  "index.cjs",
+  "index.ts",
+  "index.tsx",
+  "index.mts",
+  "index.cts",
+  "index.jsx",
+  "index.json",
+]
 
 interface PackageJson {
   name?: unknown
@@ -30,6 +44,19 @@ interface PackageJson {
   exports?: unknown
   imports?: unknown
   type?: unknown
+}
+
+const packageJsons = new Map<string, PackageJson | null>()
+const kinds = new Map<string, "file" | "dir" | null>()
+const realPaths = new Map<string, string>()
+const resolved = new Map<string, string | null>()
+
+/** Forgets every cached lookup and result. */
+export function clearResolveCache(): void {
+  packageJsons.clear()
+  kinds.clear()
+  realPaths.clear()
+  resolved.clear()
 }
 
 /** Whether `specifier` names a package (or a `#` import) rather than a builtin, file or URL. */
@@ -50,19 +77,39 @@ export function isBareSpecifier(specifier: string): boolean {
  */
 export function resolvePackage(specifier: string, importer: string, mode: ResolveMode): string | undefined {
   if (!isBareSpecifier(specifier)) return undefined
-  const conditions = CONDITIONS[mode]
+  const dir = path.dirname(path.resolve(importer))
+  const key = `${mode}\0${dir}\0${specifier}`
+  const cached = resolved.get(key)
+  if (cached !== undefined) return cached ?? undefined
+  let found: string | undefined
   try {
-    if (specifier.startsWith("#")) return real(resolveImportsField(specifier, importer, conditions))
-    const { name, subpath } = splitSpecifier(specifier)
-    if (!name) return undefined
-    for (const dir of nodeModulesDirs(path.dirname(importer))) {
-      const pkgDir = path.join(dir, name)
-      if (!isDir(pkgDir)) continue
-      const found = resolveInPackage(pkgDir, subpath, conditions)
-      if (found) return real(found)
-    }
+    found = real(resolveUncached(specifier, dir, CONDITIONS[mode]))
   } catch {
     // A malformed package.json or an unreadable directory: leave the error to Bun.
+  }
+  resolved.set(key, found ?? null)
+  return found
+}
+
+function resolveUncached(
+  specifier: string,
+  dir: string,
+  conditions: ReadonlySet<string>,
+): string | undefined {
+  if (specifier.startsWith("#")) return resolveImportsField(specifier, dir, conditions)
+  const { name, subpath } = splitSpecifier(specifier)
+  if (!name) return undefined
+  // A package may import itself by name through its own exports (as in Node and Bun).
+  const own = nearestPackage(dir)
+  if (own && own.pkg.name === name && own.pkg.exports !== undefined && own.pkg.exports !== null) {
+    const self = resolveInPackage(own.dir, subpath, conditions)
+    if (self) return self
+  }
+  for (const modules of nodeModulesDirs(dir)) {
+    const pkgDir = path.join(modules, name)
+    if (kindOf(pkgDir) !== "dir") continue
+    const found = resolveInPackage(pkgDir, subpath, conditions)
+    if (found) return found
   }
   return undefined
 }
@@ -137,7 +184,9 @@ function matchSubpathMap(
   allowPackages = false,
 ): string | undefined {
   const target = (value: unknown) => resolveTarget(value, conditions, allowPackages)
-  if (Object.hasOwn(map, subpath) && !subpath.includes("*")) return target(map[subpath])
+  const checked = (value: string | undefined) =>
+    value === undefined || isBareSpecifier(value) || isPackageRelative(value) ? value : undefined
+  if (Object.hasOwn(map, subpath) && !subpath.includes("*")) return checked(target(map[subpath]))
   // Pattern keys ("./*", "./features/*.js"): the longest matching prefix wins.
   let best: { key: string; match: string } | undefined
   for (const key of Object.keys(map)) {
@@ -150,14 +199,26 @@ function matchSubpathMap(
     if (best && best.key.indexOf("*") >= prefix.length) continue
     best = { key, match: subpath.slice(prefix.length, subpath.length - suffix.length) }
   }
-  if (best) return target(map[best.key])?.replaceAll("*", best.match)
+  if (best) return checked(target(map[best.key])?.replaceAll("*", best.match))
   // Legacy folder mappings ("./dir/": "./lib/dir/").
   for (const key of Object.keys(map)) {
     if (!key.endsWith("/") || !subpath.startsWith(key)) continue
     const folder = target(map[key])
-    if (folder) return folder + subpath.slice(key.length)
+    if (folder) return checked(folder + subpath.slice(key.length))
   }
   return undefined
+}
+
+/**
+ * Whether a target stays inside its package, as Node requires: "./" first, then no ".", ".."
+ * or node_modules segment (checked after a pattern's substitution too).
+ */
+function isPackageRelative(target: string): boolean {
+  if (!target.startsWith("./")) return false
+  return !target
+    .slice(2)
+    .split(/[\\/]/)
+    .some((segment) => segment === "." || segment === ".." || segment.toLowerCase() === "node_modules")
 }
 
 /** A target: a "./path" string, an array of fallbacks, or a (nested) condition object. */
@@ -167,7 +228,7 @@ function resolveTarget(
   allowPackages: boolean,
 ): string | undefined {
   if (typeof target === "string") {
-    if (target.startsWith("./")) return target
+    if (target.startsWith("./")) return isPackageRelative(target.replaceAll("*", "x")) ? target : undefined
     return allowPackages && isBareSpecifier(target) ? target : undefined
   }
   if (Array.isArray(target)) {
@@ -186,31 +247,19 @@ function resolveTarget(
   return undefined
 }
 
-/** `#name` through the `imports` field of the importer's nearest package.json. */
+/** `#name` through the `imports` field of the nearest package.json above `dir`. */
 function resolveImportsField(
   specifier: string,
-  importer: string,
+  dir: string,
   conditions: ReadonlySet<string>,
 ): string | undefined {
-  let dir = path.dirname(path.resolve(importer))
-  for (;;) {
-    const pkg = readPackageJson(dir)
-    if (pkg) {
-      if (!pkg.imports || typeof pkg.imports !== "object") return undefined
-      const target = matchSubpathMap(pkg.imports as Record<string, unknown>, specifier, conditions, true)
-      if (!target) return undefined
-      if (target.startsWith("./")) return existingFile(path.join(dir, target))
-      // An import mapped to another package ("#dep": "some-pkg").
-      return resolvePackage(
-        target,
-        path.join(dir, "package.json"),
-        conditions.has("import") ? "import" : "require",
-      )
-    }
-    const parent = path.dirname(dir)
-    if (parent === dir) return undefined
-    dir = parent
-  }
+  const own = nearestPackage(dir)
+  if (!own?.pkg.imports || typeof own.pkg.imports !== "object") return undefined
+  const target = matchSubpathMap(own.pkg.imports as Record<string, unknown>, specifier, conditions, true)
+  if (!target) return undefined
+  if (target.startsWith("./")) return existingFile(path.join(own.dir, target))
+  // An import mapped to another package ("#dep": "some-pkg").
+  return resolveUncached(target, own.dir, conditions)
 }
 
 function resolveFileOrDir(file: string): string | undefined {
@@ -220,10 +269,10 @@ function resolveFileOrDir(file: string): string | undefined {
     const candidate = existingFile(file + ext)
     if (candidate) return candidate
   }
-  if (!isDir(file)) return undefined
+  if (kindOf(file) !== "dir") return undefined
   const pkg = readPackageJson(file)
   if (typeof pkg?.main === "string" && pkg.main) {
-    const main = existingFile(path.join(file, pkg.main)) ?? resolveFileOrDir(path.join(file, pkg.main))
+    const main = resolveFileOrDir(path.join(file, pkg.main))
     if (main) return main
   }
   return resolveIndex(file)
@@ -237,55 +286,66 @@ function resolveIndex(dir: string): string | undefined {
   return undefined
 }
 
-/** The nearest package.json at or above `file`'s directory (for ESM/CJS detection). */
-export function packageTypeOf(file: string): "module" | "commonjs" | undefined {
-  let dir = path.dirname(path.resolve(file))
+/** The nearest directory at or above `dir` with a (readable) package.json. */
+function nearestPackage(dir: string): { dir: string; pkg: PackageJson } | undefined {
+  let current = path.resolve(dir)
   for (;;) {
-    const pkg = readPackageJson(dir)
-    if (pkg) return pkg.type === "module" ? "module" : pkg.type === "commonjs" ? "commonjs" : undefined
-    const parent = path.dirname(dir)
-    if (parent === dir) return undefined
-    dir = parent
+    const pkg = readPackageJson(current)
+    if (pkg) return { dir: current, pkg }
+    const parent = path.dirname(current)
+    if (parent === current) return undefined
+    current = parent
   }
+}
+
+/** The nearest package.json's `type` at or above `file`'s directory (for ESM/CJS detection). */
+export function packageTypeOf(file: string): "module" | "commonjs" | undefined {
+  const type = nearestPackage(path.dirname(path.resolve(file)))?.pkg.type
+  return type === "module" ? "module" : type === "commonjs" ? "commonjs" : undefined
 }
 
 function readPackageJson(dir: string): PackageJson | undefined {
-  let text: string
+  const cached = packageJsons.get(dir)
+  if (cached !== undefined) return cached ?? undefined
+  let pkg: PackageJson | null = null
   try {
-    text = readFileSync(path.join(dir, "package.json"), "utf8")
+    const parsed: unknown = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"))
+    if (parsed && typeof parsed === "object") pkg = parsed as PackageJson
   } catch {
-    return undefined
+    // Missing or malformed: no package.json here.
   }
-  let parsed: unknown
+  packageJsons.set(dir, pkg)
+  return pkg ?? undefined
+}
+
+function kindOf(file: string): "file" | "dir" | null {
+  const cached = kinds.get(file)
+  if (cached !== undefined) return cached
+  let kind: "file" | "dir" | null = null
   try {
-    parsed = JSON.parse(text)
+    const stat = statSync(file)
+    kind = stat.isFile() ? "file" : stat.isDirectory() ? "dir" : null
   } catch {
-    return undefined
+    // Missing.
   }
-  return parsed && typeof parsed === "object" ? (parsed as PackageJson) : undefined
+  kinds.set(file, kind)
+  return kind
 }
 
 function existingFile(file: string): string | undefined {
-  try {
-    return statSync(file).isFile() ? file : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function isDir(dir: string): boolean {
-  try {
-    return statSync(dir).isDirectory()
-  } catch {
-    return false
-  }
+  return kindOf(file) === "file" ? file : undefined
 }
 
 function real(file: string | undefined): string | undefined {
   if (!file) return undefined
+  const cached = realPaths.get(file)
+  if (cached) return cached
+  let out = file
   try {
-    return realpathSync.native(file)
+    out = realpathSync.native(file)
   } catch {
-    return file
+    // Keep the path as found.
   }
+  realPaths.set(file, out)
+  return out
 }

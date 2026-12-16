@@ -20,6 +20,8 @@ export function writePackageFixture(root: string): { pkg: string; src: string } 
     name: "fixture-ext",
     type: "module",
     imports: { "#internal": "./src/internal.ts", "#dep": "dep-cjs" },
+    // Lets the package import itself by name ("fixture-ext/self").
+    exports: { "./self": "./src/self.ts" },
   })
   file("src/internal.ts", 'export const internal = "internal-ok"\n')
 
@@ -91,6 +93,83 @@ export function writePackageFixture(root: string): { pkg: string; src: string } 
   writeFileSync(path.join(linked, "l.js"), 'exports.linked = "linked-ok"\n')
   symlinkSync(linked, path.join(nm, "linked"), "junction")
 
+  // A fake React whose JSX runtimes sit where only the exports map says.
+  json("node_modules/react/package.json", {
+    name: "react",
+    exports: {
+      ".": "./index.js",
+      "./jsx-runtime": "./jsx/runtime.mjs",
+      "./jsx-dev-runtime": "./jsx/dev.mjs",
+    },
+  })
+  file("node_modules/react/index.js", 'exports.createElement = (t, p) => ({ t, p, via: "classic" })\n')
+  file(
+    "node_modules/react/jsx/runtime.mjs",
+    'export const jsx = (t, p) => ({ t, p, via: "prod" })\nexport const jsxs = jsx\nexport const Fragment = "F"\n',
+  )
+  file(
+    "node_modules/react/jsx/dev.mjs",
+    'export const jsxDEV = (t, p) => ({ t, p, via: "dev" })\nexport const Fragment = "F"\n',
+  )
+  file(
+    "src/view.tsx",
+    [
+      'export const view = <b title="import x from \'esm-only\'">import y from "esm-only"</b>',
+      "export const jsx =",
+      "  view.p.title === \"import x from 'esm-only'\" && view.p.children === 'import y from \"esm-only\"' && view.via",
+      '    ? "jsx-ok"',
+      "    : JSON.stringify(view)",
+      "",
+    ].join("\n"),
+  )
+  // JSX in a .js file, which Bun's default loader accepts.
+  file("src/legacy.js", 'export const legacy = (<i>hi</i>).via ? "legacy-jsx-ok" : "no-jsx"\n')
+
+  // Import-looking text that is not an import: comments, strings, templates, regex literals.
+  file(
+    "src/adversarial.ts",
+    [
+      '// import "comment-pkg" and require("esm-only")',
+      '/* import { x } from "esm-only" */',
+      "import { encode } from 'esm-only'",
+      "const inner = \"from 'esm-only'\"",
+      "export const texts = [",
+      "  \"usage: import { v } from 'esm-only'\",",
+      "  'from \"esm-only\"',",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: this is source text for the fixture
+      '  `import("esm-only") ${inner} ${`nested ${"require(\'esm-only\')"}`}`,',
+      '  /from "esm-only"/.source,',
+      '  String.raw`require("esm-only")`,',
+      "]",
+      "const expected = [",
+      '  "usage: imp" + "ort { v } fr" + "om \'esm-only\'",',
+      '  "fr" + \'om "esm-only"\',',
+      '  "imp" + \'ort("esm-only") \' + "fr" + "om \'esm-only\' nested req" + "uire(\'esm-only\')",',
+      '  "fr" + \'om "esm-only"\',',
+      '  "req" + \'uire("esm-only")\',',
+      "]",
+      "const lazy = await import(`esm-only/sub`)",
+      'const meta = import.meta.resolve("esm-only")',
+      'const ok = JSON.stringify(texts) === JSON.stringify(expected) && lazy.sub === "sub-ok"',
+      'export const adversarial = ok && meta.endsWith("index.mjs") && encode("q") === "esm:q"',
+      '  ? "adversarial-ok"',
+      "  : JSON.stringify({ texts, meta })",
+      "",
+    ].join("\n"),
+  )
+
+  // Shebang lines, in an ES module and in a CommonJS bin with a byte order mark and CRLF.
+  file(
+    "src/cli.mjs",
+    "#!/usr/bin/env bun\nimport { encode } from 'esm-only'\nexport const cli = encode('c')\n",
+  )
+  json("node_modules/tool/package.json", { name: "tool" })
+  file(
+    "node_modules/tool/bin.cjs",
+    `${String.fromCharCode(0xfeff)}#!/usr/bin/env node\r\nconst dep = require("dep-cjs")\r\nmodule.exports = "bin:" + dep.value\r\n`,
+  )
+  file("src/self.ts", 'export const self = "self-ok"\n')
+
   file(
     "src/main.ts",
     [
@@ -104,6 +183,11 @@ export function writePackageFixture(root: string): { pkg: string; src: string } 
       'import { kind } from "dual"',
       'import { linked } from "linked"',
       'import { internal } from "#internal"',
+      'import { jsx } from "./view.tsx"',
+      'import { legacy } from "./legacy.js"',
+      'import { adversarial } from "./adversarial.ts"',
+      'import { cli } from "./cli.mjs"',
+      'import { self } from "fixture-ext/self"',
       'import fs from "node:fs"',
       'import { createRequire } from "node:module"',
       "const req = createRequire(import.meta.path)",
@@ -112,6 +196,7 @@ export function writePackageFixture(root: string): { pkg: string; src: string } 
       '  encode("x"), sub, feature, hello(), fn(), mid, which, kind, linked, internal,',
       "  typeof fs.readFileSync, fromCjs.result,",
       '  req("fn-export")(), req("fn-export") === req("fn-export"),',
+      '  jsx, legacy, adversarial, cli, self, req("../node_modules/tool/bin.cjs"),',
       '].join(",")',
       "",
     ].join("\n"),
@@ -144,4 +229,10 @@ export const FIXTURE_RESULT = [
   "cjs:y|str-ok|main-field|node-require|top-dep|function",
   "fn-ok",
   "true",
+  "jsx-ok",
+  "legacy-jsx-ok",
+  "adversarial-ok",
+  "esm:c",
+  "self-ok",
+  "bin:top-dep",
 ].join(",")
