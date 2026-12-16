@@ -51,10 +51,17 @@ function run(mode: string): string {
   return proc.stdout.toString() + proc.stderr.toString()
 }
 
-test("without the hooks, a compiled executable cannot load an extension's dependencies", () => {
-  // Documents the Bun behaviour the hooks work around. If this starts passing, Bun resolves
-  // packages for on-disk files in compiled executables and compiled-imports.ts may go.
-  expect(run("bare")).toContain("FAILED Cannot find package")
+test("canary: without the hooks, a compiled executable cannot load an extension's dependencies", () => {
+  // Documents the Bun behaviour the hooks work around. When a Bun upgrade fixes it, this only
+  // warns (an upgrade must not be blocked); the hooked path below is still asserted.
+  const out = run("bare")
+  if (!out.includes("FAILED Cannot find package")) {
+    console.warn(
+      "compiled-imports canary: the unhooked compiled executable loaded the fixture. Bun may have fixed " +
+        "compiled resolution — consider removing the hooks (packages/host/src/compiled-imports.ts).\n" +
+        out,
+    )
+  }
 }, 30_000)
 
 test("with the hooks, ESM, CommonJS, scoped, nested and transitive dependencies all load", () => {
