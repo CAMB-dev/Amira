@@ -206,7 +206,7 @@ Default-export a function, usually wrapped in `defineExtension`. Amira calls it 
 | `ui` | Ask through select, confirm, input, form and review dialogs; the command context also exposes UI requests |
 | `registerPanel` | Render live lines above the activity line |
 | `registerView` | Register a fullscreen or docked view kind; commands open it through `openView` when the frontend supports it |
-| `registerToolRenderer`, `decorateToolRenderer` | Present tool calls and results, or wrap an existing presenter |
+| `registerToolRenderer`, `decorateToolRenderer` | Present tool calls and results, or wrap an existing presenter. Set `previewImage: true` to show the first attached image below a successful result in the fullscreen TUI at summary and full detail. Keep a text fallback for other frontends. |
 | `serverToolView` | Turn provider-hosted tool blocks, such as native web search, into the same tool-call view shape used by presenters |
 | `registerMarkdownRenderer`, `registerImageProvider` | Render matching reply code blocks, math or standalone images and supply terminal image data |
 | `provideService`, `useService` | Share named extension services; look them up when needed because a provider may be absent or unloaded |
