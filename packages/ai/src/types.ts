@@ -230,6 +230,11 @@ export interface ModelRequest {
   fastMode?: boolean
   /** Force the standard service tier for a capacity fallback, bypassing server project defaults. */
   forceStandard?: boolean
+  /**
+   * A stable per-conversation key a dialect may use for prompt caching. Only the ChatGPT dialect
+   * sends it, as the `session-id` header; every other dialect ignores it.
+   */
+  cacheKey?: string
 }
 
 export type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max"

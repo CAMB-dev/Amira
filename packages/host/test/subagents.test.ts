@@ -94,6 +94,19 @@ test("a child runs as its own session and its events bubble with parentSessionId
   expect(events.filter((e) => e.type === "budget.update").at(-1)?.data).toEqual({ tokens: 15 })
 })
 
+test("each session's model requests carry its own session id as the prompt-cache key", async () => {
+  const { root, tree, mock } = await setup(() => ({ text: "done" }))
+  await root.prompt("one")
+  await root.prompt("two")
+  const fresh = tree.spawn(root, { prompt: "p", systemPrompt: "ROLE a" })
+  await fresh.result()
+  const forked = tree.spawn(root, { prompt: "p", systemPrompt: "ROLE a", context: "fork" })
+  await forked.result()
+  const keys = mock.requests.map((r) => r.cacheKey)
+  expect(keys).toEqual([root.sessionId, root.sessionId, fresh.id, forked.id])
+  expect(new Set(keys).size).toBe(3)
+})
+
 test("children of a non-interactive root are told so too, fresh or forked", async () => {
   const { root, tree, mock } = await setup(() => ({ text: "done" }))
   await tree.spawn(root, { prompt: "p", systemPrompt: "ROLE a" }).result()
