@@ -22,7 +22,7 @@ const STYLES: ShimmerStyle[] = ["off", "sweep", "bounce", "pulse", "wave", "reve
 const KNOBS = ["style", "width", "period", "edge", "direction", "colors"] as const
 const DEFAULT_COLORS: Exclude<ShimmerColors, readonly unknown[]> = {
   dark: ["#bcdcf6", "#c6f1f4"],
-  light: ["#123f6a", "#0b4f55"],
+  light: ["#0a7fd0", "#0aa0a8"],
 }
 
 function cycle<T>(values: readonly T[], value: T, step: number): T {
