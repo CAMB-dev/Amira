@@ -50,6 +50,7 @@ import {
 import { ExtensionBackgroundJobs, SessionBackgroundJobHost } from "./background-jobs.ts"
 import { ownCommandViews } from "./command-view-context.ts"
 import { CommandRegistry, InputRegistry } from "./commands.ts"
+import { installCompiledImports } from "./compiled-imports.ts"
 import { completeForAgent } from "./completion.ts"
 import type { SettingsSources } from "./config/load.ts"
 import { ExtensionCleanup } from "./extension-cleanup.ts"
@@ -95,11 +96,13 @@ installHostNet({
 
 /**
  * Lets extensions anywhere on disk `import "@amira/api"` without installing it,
- * including when Amira runs as a compiled executable.
+ * including when Amira runs as a compiled executable, where it also makes their own
+ * node_modules dependencies resolvable (see compiled-imports.ts).
  */
 export function installVirtualApi(): void {
   if (virtualApiInstalled) return
   virtualApiInstalled = true
+  installCompiledImports()
   Bun.plugin({
     name: "amira-virtual-api",
     setup(build) {
