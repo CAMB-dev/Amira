@@ -5,7 +5,13 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { tryFileLock } from "@amira/core"
 import { releaseKeySource } from "../../../scripts/set-release-key.ts"
-import { cleanupInstall, extractExecutable, probeExecutable, swapExecutable } from "../src/update/files.ts"
+import {
+  cleanupInstall,
+  extractExecutable,
+  probeExecutable,
+  renameRetrying,
+  swapExecutable,
+} from "../src/update/files.ts"
 import { createUpdater, type UpdaterOptions } from "../src/update/index.ts"
 import { installDisabledReason, readInstall } from "../src/update/install.ts"
 import {
@@ -572,4 +578,41 @@ test("checkVersion and updateVersion fetch and verify an explicit GitHub release
   expect(phases).toContain("download")
   expect(phases).toContain("verify")
   expect(phases).toContain("install")
+})
+
+test("renameRetrying waits out a briefly held file on Windows and fails fast elsewhere", async () => {
+  const held = (code: string) => Object.assign(new Error(code), { code })
+  let calls = 0
+  const flaky = (async () => {
+    calls++
+    if (calls < 3) throw held("EPERM")
+  }) as unknown as typeof rename
+  await renameRetrying("a", "b", { platform: "win32", rename: flaky, delaysMs: [1, 1, 1] })
+  expect(calls).toBe(3)
+
+  calls = 0
+  await expect(renameRetrying("a", "b", { platform: "linux", rename: flaky, delaysMs: [1] })).rejects.toThrow(
+    "EPERM",
+  )
+  expect(calls).toBe(1)
+
+  calls = 0
+  const missing = (async () => {
+    calls++
+    throw held("ENOENT")
+  }) as unknown as typeof rename
+  await expect(
+    renameRetrying("a", "b", { platform: "win32", rename: missing, delaysMs: [1, 1] }),
+  ).rejects.toThrow("ENOENT")
+  expect(calls).toBe(1)
+
+  calls = 0
+  const stuck = (async () => {
+    calls++
+    throw held("EBUSY")
+  }) as unknown as typeof rename
+  await expect(
+    renameRetrying("a", "b", { platform: "win32", rename: stuck, delaysMs: [1, 1] }),
+  ).rejects.toThrow("EBUSY")
+  expect(calls).toBe(3)
 })
