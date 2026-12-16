@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs"
 import Module from "node:module"
 import path from "node:path"
-import { isBareSpecifier, packageTypeOf, type ResolveMode, resolvePackage } from "./package-resolve.ts"
+import { classifyJs, loaderFor, prepareModule, rewriteImports, type ScannedImport } from "./import-rewrite.ts"
+import { neutraliseShebang } from "./js-tokens.ts"
+import { isBareSpecifier, resolvePackage } from "./package-resolve.ts"
 
 /**
  * Package resolution for files on disk when Amira runs as a compiled executable.
@@ -13,7 +15,8 @@ import { isBareSpecifier, packageTypeOf, type ResolveMode, resolvePackage } from
  * Module._resolveFilename. So:
  *
  *  - every module file on disk is loaded through onLoad with each bare specifier the resolver
- *    finds rewritten to its absolute file path;
+ *    finds at an import position rewritten to its absolute file path (import-rewrite.ts; JSX
+ *    is transpiled first so its runtime import can be rewritten too);
  *  - CommonJS files (.cjs, CommonJS .js) are compiled as CommonJS there and handed back as their
  *    exports (Bun treats plugin-provided source as ESM and hands onLoad required files too);
  *  - `require()` of a bare specifier the source does not spell out (a computed name, a .cts
@@ -33,10 +36,8 @@ const EMBEDDED = /^(?:[a-zA-Z]:[\\/]~BUN[\\/]|\/\$bunfs\/)/i
 /** Module files on disk (.js .mjs .cjs .ts .mts .jsx .tsx); .cts stays with Bun's loader. */
 export const ON_DISK_MODULE_FILTER = /^(?![a-zA-Z]:[\\/]~BUN[\\/]|\/\$bunfs\/).*\.(?:[cm]?js|m?ts|[jt]sx)$/i
 
-type Loader = "js" | "jsx" | "ts" | "tsx"
-
 export type OnDiskLoad =
-  | { contents: string; loader: Loader }
+  | { contents: string; loader: ReturnType<typeof loaderFor> }
   | { exports: Record<string, unknown>; loader: "object" }
 
 let installed = false
@@ -58,87 +59,13 @@ export function installCompiledImports(force = false): boolean {
 
 /** What onLoad returns for the on-disk module `file`. */
 export function loadOnDisk(file: string): OnDiskLoad {
-  const source = readFileSync(file, "utf8")
-  const loader = loaderFor(file)
+  const source = neutraliseShebang(readFileSync(file, "utf8"))
   const ext = path.extname(file).toLowerCase()
-  if (ext === ".cjs" || (ext === ".js" && isCommonJs(file, source))) {
-    return { exports: commonJsNamespace(loadCommonJs(file, source)), loader: "object" }
-  }
-  return { contents: rewriteImports(source, file, loader), loader }
-}
-
-function loaderFor(file: string): Loader {
-  const ext = path.extname(file).toLowerCase()
-  if (ext === ".ts" || ext === ".mts") return "ts"
-  if (ext === ".tsx") return "tsx"
-  if (ext === ".jsx") return "jsx"
-  return "js"
-}
-
-/**
- * Whether a .js file is CommonJS: ES module syntax or `"type": "module"` makes it ESM, as Bun
- * decides; otherwise it is CommonJS when it uses require/module/exports.
- */
-export function isCommonJs(file: string, source: string): boolean {
-  const type = packageTypeOf(file)
-  if (type === "module") return false
-  try {
-    const scan = transpiler("js").scan(source)
-    if (scan.exports.length > 0 || scan.imports.some((entry) => entry.kind === "import-statement"))
-      return false
-  } catch {
-    // Unparseable as plain JS: let Bun's ESM path report the syntax error.
-    return false
-  }
-  if (type === "commonjs") return true
-  return /\b(?:require\s*\(|module\.exports\b|exports\.\w|exports\[)/.test(source)
-}
-
-/**
- * Rewrites the bare specifiers of `source`'s imports, re-exports, dynamic imports and require
- * calls that resolve to an installed package into absolute paths. Specifiers the resolver does
- * not find are left for Bun to report.
- */
-export function rewriteImports(source: string, file: string, loader: Loader = loaderFor(file)): string {
-  let specifiers: Set<string>
-  try {
-    specifiers = new Set(
-      transpiler(loader)
-        .scanImports(source)
-        .map((entry) => entry.path),
-    )
-  } catch {
-    return source
-  }
-  if (![...specifiers].some(isBareSpecifier)) return source
-  const resolved = new Map<string, string | undefined>()
-  const resolve = (specifier: string, mode: ResolveMode) => {
-    const key = `${mode}\0${specifier}`
-    if (!resolved.has(key)) resolved.set(key, resolvePackage(specifier, file, mode))
-    return resolved.get(key)
-  }
-  // `from "x"`, `import "x"`, `import("x")`, `require("x")`: only string literals in import
-  // positions that the parser reported as imports are replaced, so the same string elsewhere
-  // in the code stays as it is.
-  return source.replace(
-    /(\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(["'])([^"'\n]+)\2/g,
-    (whole, lead: string, _quote: string, specifier: string) => {
-      if (!specifiers.has(specifier) || !isBareSpecifier(specifier)) return whole
-      const target = resolve(specifier, lead.startsWith("require") ? "require" : "import")
-      return target ? `${lead}${JSON.stringify(target)}` : whole
-    },
-  )
-}
-
-const transpilers = new Map<Loader, Bun.Transpiler>()
-
-function transpiler(loader: Loader): Bun.Transpiler {
-  let found = transpilers.get(loader)
-  if (!found) {
-    found = new Bun.Transpiler({ loader })
-    transpilers.set(loader, found)
-  }
-  return found
+  if (ext === ".cjs") return { exports: commonJsNamespace(loadCommonJs(file, source)), loader: "object" }
+  if (ext !== ".js") return prepareModule(source, file)
+  const { commonJs, imports } = classifyJs(file, source)
+  if (commonJs) return { exports: commonJsNamespace(loadCommonJs(file, source, imports)), loader: "object" }
+  return prepareModule(source, file, imports)
 }
 
 interface ModuleInternals {
@@ -162,7 +89,7 @@ const NodeModule = Module as unknown as ModuleInternals
  * Runs a CommonJS file the way require() would, into the module Bun's require() already put in
  * the cache when it is the one loading it, so both share one exports object.
  */
-function loadCommonJs(file: string, source: string): unknown {
+function loadCommonJs(file: string, source: string, imports?: ScannedImport[]): unknown {
   let mod = NodeModule._cache[file]
   if (!mod) {
     mod = new NodeModule(file, null)
@@ -172,7 +99,7 @@ function loadCommonJs(file: string, source: string): unknown {
     mod.filename = file
     mod.paths = NodeModule._nodeModulePaths(path.dirname(file))
     try {
-      mod._compile(rewriteImports(source, file, "js"), file)
+      mod._compile(rewriteImports(source, file, loaderFor(file), imports), file)
     } catch (err) {
       delete NodeModule._cache[file]
       throw err
@@ -183,9 +110,10 @@ function loadCommonJs(file: string, source: string): unknown {
 }
 
 /**
- * An ES namespace for CommonJS exports, as Bun builds it: named keys plus `default`. The
- * "module.exports" key is what Bun's require() returns for the module, so a require() that
- * reached onLoad still gets the exports value itself (a function, a string …), not this object.
+ * An ES namespace for CommonJS exports, as Bun builds it: every own property (non-enumerable
+ * ones too) plus `default`. The "module.exports" key is what Bun's require() returns for the
+ * module, so a require() that reached onLoad still gets the exports value itself (a function,
+ * a string …), not this object.
  */
 export function commonJsNamespace(exports: unknown): Record<string, unknown> {
   if (exports === null || (typeof exports !== "object" && typeof exports !== "function")) {
@@ -193,7 +121,13 @@ export function commonJsNamespace(exports: unknown): Record<string, unknown> {
   }
   const source = exports as Record<string, unknown>
   const namespace: Record<string, unknown> = {}
-  for (const key of Object.keys(source)) namespace[key] = source[key]
+  for (const key of Object.getOwnPropertyNames(source)) {
+    try {
+      namespace[key] = source[key]
+    } catch {
+      // A throwing getter (or a strict function's caller): left out.
+    }
+  }
   namespace.default = source.__esModule === true && "default" in source ? source.default : exports
   namespace["module.exports"] = exports
   return namespace

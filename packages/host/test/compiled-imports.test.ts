@@ -4,12 +4,11 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import {
   commonJsNamespace,
-  isCommonJs,
   isCompiledExecutable,
   loadOnDisk,
   ON_DISK_MODULE_FILTER,
-  rewriteImports,
 } from "../src/compiled-imports.ts"
+import { isCommonJs, rewriteImports } from "../src/import-rewrite.ts"
 import { forgetModulesUnder } from "../src/module-cache.ts"
 import { writePackageFixture } from "./package-fixture.ts"
 
@@ -119,9 +118,17 @@ describe("commonJsNamespace", () => {
     expect(ns["module.exports"]).toBe(exports)
   })
 
-  test("functions and primitives", () => {
+  test("functions, non-enumerable properties and primitives, as source-mode Bun lists them", () => {
     const fn = Object.assign(() => 1, { extra: 2 })
-    expect(commonJsNamespace(fn)).toEqual({ extra: 2, default: fn, "module.exports": fn })
+    expect(commonJsNamespace(fn)).toEqual({
+      length: 0,
+      name: "",
+      extra: 2,
+      default: fn,
+      "module.exports": fn,
+    })
+    const hidden = Object.defineProperty({ v: 1 }, "hidden", { value: "h", enumerable: false })
+    expect(commonJsNamespace(hidden).hidden).toBe("h")
     expect(commonJsNamespace("s")).toEqual({ default: "s", "module.exports": "s" })
   })
 })
