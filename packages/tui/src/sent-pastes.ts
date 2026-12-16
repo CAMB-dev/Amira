@@ -246,6 +246,34 @@ export function imageLabel(image: SentImage): string {
   )
 }
 
+/** A paste's lines as previewed `cells` wide, and what the preview leaves out ("12 more lines"). */
+function preview(lines: string[], cells: number): { shown: string[]; more: string | undefined } {
+  const shown = lines
+    .slice(0, PREVIEW_LINES)
+    .map((l) => (visibleWidth(l) > cells ? truncateToWidth(l, cells) : l))
+  const hiddenLines = lines.length - shown.length
+  const hiddenChars = lines.reduce((n, l) => n + l.length, 0) - shown.reduce((n, l) => n + l.length, 0)
+  const more = hiddenLines
+    ? plural(hiddenLines, "more line")
+    : hiddenChars > 0
+      ? plural(hiddenChars, "more char")
+      : undefined
+  return { shown, more }
+}
+
+/**
+ * Whether expanding a sent message shows more than its previews, `room` cells wide: a paste
+ * its preview cuts, or an image the terminal can draw (`images`); elsewhere an image only says
+ * it can't be shown, which is not more.
+ */
+export function sentHides(message: UserMessage, room: number, images: boolean): boolean {
+  return !!sentPieces(message)?.some((p) =>
+    "paste" in p
+      ? preview(pasteLines(p.paste).map(shownLine), room * PREVIEW_ROWS).more !== undefined
+      : "image" in p && images,
+  )
+}
+
 /**
  * The rows a sent message's text takes under its prompt, `room` cells wide (`firstRoom` on its
  * first row), its pastes previewed or whole and its images labelled or drawn; undefined when
@@ -289,18 +317,8 @@ export function sentRows(
         if (p.paste.endsWith("\n")) buf += "\n"
         continue
       }
-      const cells = finite ? room * PREVIEW_ROWS : PREVIEW_CELLS
-      const shown = lines
-        .slice(0, PREVIEW_LINES)
-        .map((l) => (visibleWidth(l) > cells ? truncateToWidth(l, cells) : l))
-      const hiddenLines = lines.length - shown.length
-      const hiddenChars = lines.reduce((n, l) => n + l.length, 0) - shown.reduce((n, l) => n + l.length, 0)
+      const { shown, more } = preview(lines, finite ? room * PREVIEW_ROWS : PREVIEW_CELLS)
       buf += shown.join("\n")
-      const more = hiddenLines
-        ? plural(hiddenLines, "more line")
-        : hiddenChars > 0
-          ? plural(hiddenChars, "more char")
-          : undefined
       if (more)
         row(styles.muted(chromeText(`… ${more}${show.expandKey ? ` · ${show.expandKey} to expand` : ""}`)))
     } else {

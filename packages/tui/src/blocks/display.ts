@@ -2,7 +2,7 @@ import type { PrintOptions, ToolDetailLevel } from "@amira/api"
 import { chromeGlyphs, renderMarkdown, type Theme, visibleWidth, wrapText } from "@amira/tui-kit"
 import { glyphs } from "../glyphs.ts"
 import { type NoticeLevel, noticeLines } from "../transcript.ts"
-import { Block, type BlockEnv } from "./base.ts"
+import { Block, type BlockEnv, type FoldHead } from "./base.ts"
 
 /** A transcript block that has no corresponding model message. */
 export class DisplayBlock extends Block {
@@ -52,6 +52,13 @@ export class DisplayBlock extends Block {
 
   override get refolded(): boolean {
     return this.#open !== undefined
+  }
+
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
+    if (!this.options.details) return undefined
+    // Its cue ends the last row of its head, the notice above its details.
+    const head = noticeLines(env.theme, this.level, this.text, env.width).length
+    return { row: Math.max(0, Math.min(lines.length, head) - 1), drawn: true }
   }
 }
 

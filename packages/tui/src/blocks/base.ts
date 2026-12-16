@@ -12,9 +12,15 @@ import {
 } from "@amira/tui-kit"
 import { messageTimestamp, timestampIn, userBandPaddingIn, userLines, userText } from "../format.ts"
 import { glyphs, viewEllipsis } from "../glyphs.ts"
-import { MARKER_WIDTH } from "../grid.ts"
+import { contentRoom, MARKER_WIDTH } from "../grid.ts"
 import type { ReplyRenderers } from "../markdown-nodes.ts"
-import { imageLabel, type SentImage, imageBytes as sentImageBytes, sentPieces } from "../sent-pastes.ts"
+import {
+  imageLabel,
+  type SentImage,
+  sentHides,
+  imageBytes as sentImageBytes,
+  sentPieces,
+} from "../sent-pastes.ts"
 import type { SpawnGroups, SubagentNode } from "../subagents.ts"
 import { type CopyRow, chromeRows, gutterRows, sliceCells } from "../text-selection.ts"
 import type { PresenterSource } from "../tool-view.ts"
@@ -121,6 +127,13 @@ export function setImagesIn(lines: readonly string[], images: ImageRow[]): void 
 
 let nextId = 1
 
+/** A block's head row that folds it (see `Block.foldHead`). */
+export interface FoldHead {
+  row: number
+  /** The block shows whether it is folded itself (e.g. a trailing ▸); no marker is added. */
+  drawn?: boolean
+}
+
 /**
  * A block of the full-screen transcript: a user message, a reply, a tool call, a notice, and
  * so on. It keeps what it shows rather than lines, so it can be drawn again at any width and
@@ -174,6 +187,15 @@ export abstract class Block {
   /** Whether folding it now would unfold it: it shows less than it can. */
   isFolded(_env: BlockEnv): boolean {
     return false
+  }
+
+  /**
+   * The row of `lines` (its lines as drawn) that a click folds or unfolds, when folding shows
+   * or hides something; the transcript draws ▸/▾ in a slot after its marker column unless the
+   * block draws its own disclosure (`drawn`).
+   */
+  foldHead(_env: BlockEnv, _lines: readonly string[]): FoldHead | undefined {
+    return undefined
   }
 
   /** What a block selection calls it: "reply", "tool call", ... */
@@ -318,6 +340,12 @@ export class DetailNoticeBlock extends Block {
   override get refolded(): boolean {
     return this.#open !== undefined
   }
+
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead {
+    // Its cue ends the last row of its head, the notice above its details.
+    const head = noticeLines(env.theme, this.level, this.text, env.width).length
+    return { row: Math.max(0, Math.min(lines.length, head) - 1), drawn: true }
+  }
 }
 
 /** A line drawn as it is, wrapped when the screen is narrower. */
@@ -416,6 +444,21 @@ export class UserBlock extends LinesBlock {
 
   override isFolded(env: BlockEnv): boolean {
     return !this.#shows(env)
+  }
+
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
+    // The first row of its text, under the band's padding; only when unfolding shows more.
+    return this.#hides(env) ? { row: userBandPaddingIn(lines) } : undefined
+  }
+
+  /** Whether its previews leave something out, by version, width and whether images draw. */
+  #hidden: { key: string; value: boolean } | undefined
+
+  #hides(env: BlockEnv): boolean {
+    const key = `${this.version}/${env.width}/${env.images ? 1 : 0}`
+    if (this.#hidden?.key !== key)
+      this.#hidden = { key, value: sentHides(this.message, contentRoom(env.width), !!env.images) }
+    return this.#hidden.value
   }
 
   override get refolded(): boolean {

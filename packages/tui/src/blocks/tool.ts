@@ -23,8 +23,8 @@ import {
   runningToolLines,
   treeContinuation,
 } from "../tool-view.ts"
-import { Block, type BlockEnv, type BlockImages, setImagesIn } from "./base.ts"
-import { cardCopyRows, cardSearchRows } from "./card.ts"
+import { Block, type BlockEnv, type BlockImages, type FoldHead, setImagesIn } from "./base.ts"
+import { cardCopyRows, cardMetaOf, cardSearchRows } from "./card.ts"
 
 /** How much a folded block shows next, from what it shows now: summary, then all, then least. */
 const NEXT_DETAIL: Record<ToolDetailLevel, ToolDetailLevel> = {
@@ -60,6 +60,18 @@ function rowRecorder() {
   }
 }
 
+/** Wide enough that a short result is not cut: whether a call has more to show is not a matter of width. */
+const MORE_WIDTH = 200
+
+/** The words of rows past the marker column: what they say, whatever their layout. */
+function said(rows: readonly string[]): string {
+  return rows
+    .map((row) => sliceCells(row, MARKER_WIDTH, Number.POSITIVE_INFINITY))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
 function contentRows(plain: readonly string[], lines: readonly string[]): CopyRow[] {
   const content = rowContent.get(lines)
   return plain.map((_, i) => content?.get(i) ?? { from: 0 })
@@ -83,6 +95,8 @@ export class ToolBlock extends Block {
     | undefined
   /** Set by folding it: how much of it shows, whatever the global level. */
   folding: ToolDetailLevel | undefined
+  /** Whether its least and its full detail say different things, by version. */
+  #more: { key: string; value: boolean } | undefined
 
   #last = false
 
@@ -297,6 +311,36 @@ export class ToolBlock extends Block {
     return this.detail(env) !== "full"
   }
 
+  override foldHead(env: BlockEnv, lines: readonly string[]): FoldHead | undefined {
+    // A running call has nothing to fold yet; an answered question's card is framed.
+    if (!this.end || !lines.length || cardMetaOf(lines)) return undefined
+    return this.#hasMore(env) ? { row: 0 } : undefined
+  }
+
+  /**
+   * Whether some detail level shows more than the least: sub-agents, a result of more than one
+   * line, or (a short result) output the least level leaves out, such as a diff. Short results
+   * are drawn both ways once per version, at a fixed width, so frames and resizes cost nothing.
+   */
+  #hasMore(env: BlockEnv): boolean {
+    if (this.tree(env.nodes).length) return true
+    let nonEmpty = 0
+    for (const line of toolResultText(this.end!.result).split("\n"))
+      if (line.trim() && ++nonEmpty > 1) return true
+    const presenter = env.presenters?.get(this.name)
+    const key = `${this.version}/${presenter ? 1 : 0}`
+    if (this.#more?.key === key) return this.#more.value
+    const at = (detail: ToolDetailLevel) =>
+      said(
+        finishedToolLines(env.theme, presenter, this.finished(), detail, MORE_WIDTH, { last: this.last }).map(
+          stripAnsi,
+        ),
+      )
+    const value = at("full") !== at("collapsed")
+    this.#more = { key, value }
+    return value
+  }
+
   override subagents(env: BlockEnv): SubagentNode[] {
     return this.tree(env.nodes)
   }
@@ -327,7 +371,8 @@ export class ToolBlock extends Block {
 
 /**
  * Successful calls in a row that only looked around (read, searched, listed files), as one
- * row: "├ Read 2 files (a.ts, b.ts)  ▸". Unfolded, each call and its full output.
+ * row: "├─Read 2 files · Searched 1 pattern" (marked ▸ in front by the transcript). Unfolded,
+ * each call and its full output.
  */
 export class ExploredBlock extends Block {
   readonly kind = "tool"
@@ -384,6 +429,8 @@ export class ExploredBlock extends Block {
       ...(env.outputLines !== undefined ? { outputLines: env.outputLines } : {}),
       onRow: record.onRow,
       onWrap: record.onWrap,
+      // The transcript marks its head in front instead.
+      foldCue: false,
     }
     const calls = this.calls.map((b) => ({ call: b.finished(), presenter: env.presenters?.get(b.name) }))
     // Unfolded, each call shows as calls do now (all of it at the "full" level).
@@ -410,6 +457,10 @@ export class ExploredBlock extends Block {
 
   override isFolded(env: BlockEnv): boolean {
     return this.detail(env) !== "full"
+  }
+
+  override foldHead(): FoldHead {
+    return { row: 0 }
   }
 
   override get refolded(): boolean {

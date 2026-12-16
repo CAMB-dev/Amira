@@ -1,5 +1,5 @@
 import type { ToolDetailLevel } from "@amira/api"
-import { type ImagePlacement, stripAnsi, type Theme, truncateToWidth } from "@amira/tui-kit"
+import { type ImagePlacement, stripAnsi, type Theme } from "@amira/tui-kit"
 import { setImageFallback } from "./blocks/base.ts"
 import {
   type Block,
@@ -10,8 +10,9 @@ import {
   ReplyBlock,
   ToolBlock,
 } from "./blocks.ts"
+import { foldCol, foldMarked } from "./fold-marker.ts"
 import { userBandPaddingIn } from "./format.ts"
-import { asciiGlyphs, glyphs, viewEllipsis } from "./glyphs.ts"
+import { asciiGlyphs, glyphs } from "./glyphs.ts"
 import { PaneFind } from "./pane/find.ts"
 import { PaneTextSelection } from "./pane/text-selection.ts"
 import { cellsOf, markCells, selectionMarks, sliceCells } from "./text-selection.ts"
@@ -113,7 +114,8 @@ export class TranscriptPane {
   /** The first row of the last frame. */
   private top: Position | undefined
   private frame = 0
-  private env: BlockEnv | undefined
+  /** What the last frame was drawn with (read only outside). */
+  env: BlockEnv | undefined
   private height = 1
   /** Nonselectable top rows drawn over the transcript, without changing its height. */
   private overlayRows = 0
@@ -125,6 +127,7 @@ export class TranscriptPane {
     layout: () => this.layout.slice(Math.max(0, this.overlayRows - this.padding)),
     padding: () => Math.max(this.padding, this.overlayRows),
     lines: (block, env) => this.lines(block, env),
+    colIn: (r, col, env) => foldCol(r.block, this.lines(r.block, env), r.line, env, col),
     plain: (block, env) => this.plain(block, env),
     gapBefore: (index, env) => this.gapBefore(index, env),
     imageRowsOf,
@@ -785,6 +788,7 @@ export class TranscriptPane {
     let line = alt ?? lines[r.line] ?? ""
     if (text.mark) line = text.mark(line)
     else if (!selected) line = this.finder.highlightRow(r.block, r.line, line)
+    if (alt === undefined) line = foldMarked(r.block, lines, r.line, env, line)
     return selected ? markGutter(line, env.theme) : line
   }
 
@@ -892,9 +896,4 @@ export function markGutter(line: string, theme: Theme): string {
   if (cells[first]!.text !== " ") return markCells(line, 0, 1, selectionMarks(theme))
   const text = (cs: typeof cells) => cs.map((c) => c.text).join("")
   return `${text(cells.slice(0, first))}${theme.accent(marker)}${text(cells.slice(first + 1))}`
-}
-
-/** A one-line bar under the transcript, fitted to `width`. */
-export function barLine(text: string, width: number): string {
-  return truncateToWidth(text, width, viewEllipsis())
 }

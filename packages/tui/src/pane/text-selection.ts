@@ -11,6 +11,8 @@ interface SelectionView {
   layout(): readonly PaneRow[]
   padding(): number
   lines(block: Block, env: BlockEnv): string[]
+  /** The column of a block's line under a column of its row as drawn (a fold marker moves its head). */
+  colIn(row: PaneRow, col: number, env: BlockEnv): number
   plain(block: Block, env: BlockEnv): string[]
   gapBefore(index: number, env: BlockEnv): boolean
   imageRowsOf(env: BlockEnv): string
@@ -99,7 +101,9 @@ export class PaneTextSelection {
     const i = row - this.view.padding()
     if (i < 0) return { ...layout[0]!, col: 0 }
     if (i >= layout.length) return { ...layout[layout.length - 1]!, col: Number.POSITIVE_INFINITY }
-    return { ...layout[i]!, col: Math.max(0, col) }
+    const env = this.view.env()
+    const at = Math.max(0, col)
+    return { ...layout[i]!, col: env ? this.view.colIn(layout[i]!, at, env) : at }
   }
 
   /** Selects the text from `anchor` to `focus`, both cells included; the selected block goes. */
@@ -159,7 +163,7 @@ export class PaneTextSelection {
     const lines = this.view.lines(r.block, env)
     const padding = userBandPaddingIn(lines)
     if (r.line < padding || r.line >= lines.length - padding) return undefined
-    return { ...r, col: Math.max(0, col) }
+    return { ...r, col: this.view.colIn(r, Math.max(0, col), env) }
   }
 
   /** Selects the word at a cell of the viewport. False when there is none (a blank row). */

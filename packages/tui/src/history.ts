@@ -107,6 +107,8 @@ export function historyLines(theme: Theme, messages: Message[], opts: HistoryOpt
             ...toolOpts,
             timestamp: first?.timestamp,
             last: exploring.at(-1)?.last,
+            // As the transcript's Explored rows, whose marker goes in front.
+            foldCue: false,
           })
     exploring = []
     out.push(...t.block("tool", lines))
