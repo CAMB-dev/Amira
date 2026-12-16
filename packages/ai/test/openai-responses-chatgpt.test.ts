@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test"
 import { createAi } from "../src/client.ts"
 import type { DialectContext } from "../src/dialect.ts"
+import { BUILTIN_DIALECTS } from "../src/dialects/index.ts"
 import {
   CHATGPT_DIALECT,
   chatgptBody,
@@ -11,7 +12,7 @@ import { describeModelError, modelErrorKind } from "../src/errors.ts"
 import { listModels } from "../src/probe.ts"
 import { type CapabilityMemory, type ProviderAuth, ProviderAuthError } from "../src/provider-auth.ts"
 import type { Message, StreamEvent } from "../src/types.ts"
-import { namedSSE, req, sse } from "./dialect-helpers.ts"
+import { namedSSE, req, run, sse } from "./dialect-helpers.ts"
 import { events } from "./helpers.ts"
 
 const completed = { type: "response.completed", response: { status: "completed" } }
@@ -676,3 +677,44 @@ test("a 401 to a later, unforced send is reported without signing out", async ()
   expect(state.rejected).toBe(0)
   expect(last.type === "error" && last.error.code).not.toBe("chatgpt_signed_out")
 })
+
+test("a cache key goes out as the session-id header on every send, the 401 retry included", async () => {
+  const { auth } = fakeAuth(["old", "new"])
+  const { ctx, seen } = ctxWith([json(401, { detail: "nope" }), () => sse(namedSSE([completed]))], auth)
+  const evs = await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT, { cacheKey: "sess-1" }), ctx))
+  expect(evs.at(-1)?.type).toBe("done")
+  expect(seen.map((s) => s.headers["session-id"])).toEqual(["sess-1", "sess-1"])
+  expect(seen.map((s) => s.headers.authorization)).toEqual(["Bearer old", "Bearer new"])
+  // The header only: a body prompt_cache_key made no difference, so none is sent.
+  for (const s of seen) {
+    expect(s.body.prompt_cache_key).toBeUndefined()
+    expect(JSON.stringify(s.body)).not.toContain("sess-1")
+  }
+})
+
+test("each conversation's key is its own, and no key sends no session-id", async () => {
+  const sent: (string | undefined)[] = []
+  for (const cacheKey of ["parent", "child", undefined]) {
+    const { ctx, seen } = ctxWith([() => sse(namedSSE([completed]))], fakeAuth(["tok"]).auth)
+    await events(openaiResponsesChatgpt.stream(req(CHATGPT_DIALECT, cacheKey ? { cacheKey } : {}), ctx))
+    sent.push(seen[0]!.headers["session-id"])
+    if (!cacheKey)
+      expect(Object.keys(seen[0]!.headers).map((h) => h.toLowerCase())).not.toContain("session-id")
+  }
+  expect(sent).toEqual(["parent", "child", undefined])
+})
+
+test.each(BUILTIN_DIALECTS.filter((d) => d.id !== CHATGPT_DIALECT).map((d) => [d.id, d] as const))(
+  "the %s dialect never sends the cache key",
+  async (id, dialect) => {
+    const { seen } = await run(
+      dialect,
+      req(id, { cacheKey: "sess-1" }),
+      json(400, { error: { message: "x" } }),
+    )
+    expect(seen.body).toBeDefined()
+    expect(new Headers(seen.headers).has("session-id")).toBe(false)
+    expect(JSON.stringify(seen.body)).not.toContain("sess-1")
+    expect(`${seen.url}`).not.toContain("sess-1")
+  },
+)

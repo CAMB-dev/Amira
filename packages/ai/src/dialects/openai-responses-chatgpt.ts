@@ -211,7 +211,12 @@ export const openaiResponsesChatgpt: Dialect = {
         ctx,
         acc,
         url: `${ctx.endpoint.baseUrl.replace(/\/$/, "")}/responses`,
-        headers: { authorization: `Bearer ${token}` },
+        // `session-id` is not in OpenAI's public docs: a documented exception (docs/providers.md),
+        // measured to be what lets ChatGPT reuse a conversation's cached prompt prefix.
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(req.cacheKey ? { "session-id": req.cacheKey } : {}),
+        },
         body,
         thinkingDisplay: reasoning?.summary === "auto" ? "summarized" : undefined,
         readSSE,
