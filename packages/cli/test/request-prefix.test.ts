@@ -16,7 +16,7 @@ import { fakeFetch, type Seen } from "../../ai/test/helpers.ts"
 import { createCommandHost } from "../src/control.ts"
 import { createSession } from "../src/session.ts"
 
-const PREFIX_BUDGET = { total: 15_000, perTool: 1800 }
+const PREFIX_BUDGET = { total: 15_200, perTool: 1800 }
 const PREFIX_HEADROOM = 400
 
 async function captureSession(

@@ -41,7 +41,7 @@ export const AGENT_PARAMETERS = {
           thinking: {
             type: "string",
             enum: [...THINKING_CHOICES],
-            description: "Reasoning effort; default: the role's, else the model's setting.",
+            description: "Omit for the role's or model's setting.",
           },
           context: {
             type: "string",
