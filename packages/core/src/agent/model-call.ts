@@ -85,6 +85,14 @@ export class Thinking {
   /** The effective effort for a model, even one that does not think (a request checks caps). */
   readonly for: ThinkingFor = (model) => (this.#override ? this.#override.level : this.#configured(model))
 
+  /**
+   * For a conversation run on this agent's behalf (not a sub-agent, which resolves its own):
+   * it keeps this agent's effort on `model`, and its sub-agents fall back as this agent's do.
+   */
+  passOn(model: ModelInfo): Required<Pick<AgentOptions, "thinking">> & Pick<AgentOptions, "defaultThinking"> {
+    return { thinking: this.for(model) ?? "default", defaultThinking: this.topLevel }
+  }
+
   /** What SessionInfo and the RPC state report for the current model. */
   state(model: ModelInfo): ThinkingState {
     const level = this.for(model)

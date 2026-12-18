@@ -193,8 +193,9 @@ test("a grandchild resolves its effort the same way as a child", async () => {
       description: "delegate",
       parameters: { type: "object" },
       execute: async (_params, ctx) => {
-        const grandchild = ctx.session!.spawn!({ prompt: "deeper", model: "mock/other" })
-        return textResult((await grandchild.result()).status)
+        const first = ctx.session!.spawn!({ prompt: "deeper", model: "mock/other" })
+        const second = ctx.session!.spawn!({ prompt: "deeper still" })
+        return textResult(`${(await first.result()).status} ${(await second.result()).status}`)
       },
     }),
     "test",
@@ -205,14 +206,26 @@ test("a grandchild resolves its effort the same way as a child", async () => {
       defaultThinking: "low",
       providerSettings: { mock: { models: [{ id: "other", thinking: "medium" }] } },
     },
-    [{ toolCalls: [{ name: "delegate", args: {} }] }, { text: "deep" }, { text: "done" }],
+    [{ toolCalls: [{ name: "delegate", args: {} }] }, { text: "deep" }, { text: "deeper" }, { text: "done" }],
   )
   expect((await tree.spawn(agent, { prompt: "work", thinking: "max" }).result()).status).toBe("done")
-  expect(mock.requests.map((r) => `${r.model.id}:${r.reasoning?.effort}`)).toEqual([
-    "think:max",
+  // The child's own "max" is not handed down: one grandchild takes its model's setting, the
+  // other, on a model without one, the top-level setting.
+  expect(mock.requests.map((r) => `${r.model.id}:${r.reasoning?.effort}`).sort()).toEqual([
     "other:medium",
+    "think:low",
+    "think:max",
     "think:max",
   ])
+})
+
+test("a conversation run for the main session keeps its effort and hands its children the saved one", () => {
+  const { agent, ai } = setup({ thinking: "max", defaultThinking: "low" })
+  const other = ai.model("mock/other")
+  expect(agent.thinking.passOn(other)).toEqual({ thinking: "max", defaultThinking: "low" })
+  // "Send none" stays explicit, so the owned conversation does not fall back on its own.
+  agent.thinking.set(undefined, agent.model)
+  expect(agent.thinking.passOn(other)).toEqual({ thinking: "default", defaultThinking: "low" })
 })
 
 test("compaction does not inherit the main conversation's effort", async () => {

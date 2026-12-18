@@ -1,4 +1,12 @@
-import { type Ai, createAi, isNoModel, type ModelInfo, NO_MODEL, type ProviderConfig } from "@amira/ai"
+import {
+  type Ai,
+  createAi,
+  isNoModel,
+  type ModelInfo,
+  NO_MODEL,
+  type ProviderConfig,
+  type ReasoningEffort,
+} from "@amira/ai"
 import type {
   AnyEvent,
   Extension,
@@ -355,7 +363,8 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
       providerSettings: settings.providers,
       maxSteps: settings.agent?.maxSteps,
       fastMode: settings.fastMode,
-      defaultThinking: settings.thinking === "default" ? undefined : settings.thinking,
+      // The files' own value: sub-agents fall back to it, and a --thinking flag is not theirs.
+      defaultThinking: savedThinking(settings, opts.settingsLayers),
       thinking:
         settings.thinking !== "default" &&
         opts.settingsLayers?.thinking?.some((layer) => layer.scope === "flags")
@@ -556,4 +565,11 @@ function noModelError(ai: Ai): string {
   return ai.providers().length === 0
     ? 'no providers configured; add one with "amira provider add", then pass -m provider/model'
     : 'no model selected. Pass -m provider/model, set AMIRA_MODEL or set "model" in settings.json.'
+}
+
+/** The top-level `thinking` of the settings files, without a --thinking flag laid over it. */
+function savedThinking(settings: Settings, layers: SettingsLayers | undefined): ReasoningEffort | undefined {
+  const explicit = layers?.thinking
+  const value = explicit ? explicit.findLast((layer) => layer.scope !== "flags")?.value : settings.thinking
+  return value === "default" ? undefined : (value as ReasoningEffort | undefined)
 }
