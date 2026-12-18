@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
+import type { ReasoningEffort } from "@amira/api"
 
 export type Isolation = "none" | "worktree"
+
+/** A role's reasoning effort; "default" sends none and leaves it to the server. */
+export type RoleThinking = ReasoningEffort | "default"
+
+export const THINKING_CHOICES: readonly RoleThinking[] = ["low", "medium", "high", "xhigh", "max", "default"]
 
 /** A sub-agent role (D12, D61): a Markdown file whose body becomes the child's instructions. */
 export interface Role {
@@ -9,6 +15,8 @@ export interface Role {
   description: string
   /** "provider/model"; settings `agents.<name>.model` wins over it. */
   model?: string
+  /** Reasoning effort; settings `agents.<name>.thinking` wins over it. */
+  thinking?: RoleThinking
   /** Tools the role may use. Unset: every tool the commander has. */
   tools?: string[]
   isolation?: Isolation
@@ -88,10 +96,15 @@ export function parseRole(text: string, file: string): Role {
   const model = str("model")
   if (model !== undefined && !/^[^/]+\/.+/.test(model))
     throw new Error(`"model" must look like "provider/model"`)
+  const thinking = str("thinking")
+  if (thinking !== undefined && !THINKING_CHOICES.includes(thinking as RoleThinking)) {
+    throw new Error(`"thinking" must be one of ${THINKING_CHOICES.join(", ")}, got "${thinking}"`)
+  }
   return {
     name,
     description: str("description") ?? "",
     ...(model ? { model } : {}),
+    ...(thinking ? { thinking: thinking as RoleThinking } : {}),
     ...(tools ? { tools } : {}),
     ...(isolation ? { isolation: isolation as Isolation } : {}),
     prompt: body.trim(),
@@ -154,4 +167,21 @@ export function roleModel(
     return settings[role.name]!.model
   }
   return role?.model
+}
+
+/**
+ * The reasoning effort a role runs with (D144), in the same order as its model: the call's own
+ * choice, then settings `agents.<role>.thinking`, then the role file. Undefined leaves it to the
+ * child's model: that model's own setting, then the top-level one.
+ */
+export function roleThinking(
+  role: Role | undefined,
+  callThinking: RoleThinking | undefined,
+  settings: Record<string, { thinking?: RoleThinking }> | undefined,
+): RoleThinking | undefined {
+  if (callThinking) return callThinking
+  if (role && settings && Object.hasOwn(settings, role.name) && settings[role.name]?.thinking) {
+    return settings[role.name]!.thinking
+  }
+  return role?.thinking
 }

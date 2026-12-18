@@ -41,7 +41,7 @@ import { Child, Group, type SpawnedSubagent } from "./subagents/child.ts"
 import { ParentConsultant, parseParentAnswers } from "./subagents/consult-parent.ts"
 import { followChild, metaOf, parentMeta } from "./subagents/events.ts"
 import { finalText, forkHistory } from "./subagents/fork.ts"
-import { SpawnError, scopeAdmission } from "./subagents/lifecycle.ts"
+import { childThinking, SpawnError, scopeAdmission, spawnModel } from "./subagents/lifecycle.ts"
 import { overlaps } from "./subagents/paths.ts"
 import { childQuestionRouting, hasHumanRouting } from "./subagents/question-routing.ts"
 import { runRoot, runSide } from "./subagents/root.ts"
@@ -340,14 +340,7 @@ export class AgentTree {
         )
       }
     }
-    let model: ModelInfo = parent.model
-    if (opts.model) {
-      try {
-        model = this.#opts.ai.model(opts.model)
-      } catch (err) {
-        throw new SpawnError(err instanceof Error ? err.message : String(err))
-      }
-    }
+    const model = spawnModel(this.#opts.ai, parent.model, opts)
     const cwd = opts.cwd ? path.resolve(parent.cwd, opts.cwd) : parent.cwd
     if (this.restricted && cwd !== path.resolve(parent.cwd))
       throw new SpawnError("restricted conversation children cannot change cwd or use worktrees")
@@ -420,7 +413,7 @@ export class AgentTree {
       model,
       cwd,
       providerSettings: parent.providerSettings,
-      thinking: parent.thinking.for(parent.model),
+      ...childThinking(parent, model, opts),
       fastMode: parent.fastMode && hasFastMode(model),
       fileRewindSettings: parent.fileRewindSettings,
       // A child whose directory overlaps the parent's writes the same files: one journal, one

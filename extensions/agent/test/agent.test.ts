@@ -76,6 +76,7 @@ async function setup(
     providers: [
       { id: "mock", dialect: "mock", baseUrl: "" },
       { id: "cheap", dialect: "mock", baseUrl: "" },
+      { id: "think", dialect: "mock", baseUrl: "", models: [{ id: "deep", caps: { thinking: true } }] },
     ],
     retry: { retries: 0 },
   })
@@ -364,6 +365,73 @@ test("settings agents.<role>.model picks the child's model", async () => {
   expect(`${req.model.provider}/${req.model.id}`).toBe("cheap/small")
   const commander = mock.requests.find((q) => who(q) === "commander")!
   expect(commander.model.id).toBe("big")
+})
+
+test("a child's effort is the call's, then settings', then the role file's, then its model's", async () => {
+  const cwd = await tempDir("amira-agent-effort-")
+  mkdirSync(path.join(cwd, ".amira", "agents"), { recursive: true })
+  writeFileSync(path.join(cwd, ".amira", "agents", "deep.md"), "---\nthinking: high\n---\nThink it through.")
+  writeFileSync(path.join(cwd, ".amira", "agents", "plain.md"), "---\nthinking: default\n---\nJust answer.")
+  const task = (title: string, extra: Record<string, unknown>) => ({
+    title,
+    prompt: title,
+    model: "think/deep",
+    ...extra,
+  })
+  const { root, mock } = await setup(
+    (req) =>
+      who(req) === "commander" && !req.systemPrompt.includes("Sub-agent")
+        ? req.messages.at(-1)?.role === "toolResult"
+          ? { text: "ok" }
+          : {
+              toolCalls: [
+                {
+                  name: "agent",
+                  args: {
+                    tasks: [
+                      task("from call", { role: "explorer", thinking: "max" }),
+                      task("from settings", { role: "explorer" }),
+                      task("from file", { role: "deep" }),
+                      task("file says default", { role: "plain" }),
+                      task("from model", {}),
+                    ],
+                  },
+                },
+              ],
+            }
+        : { text: "done" },
+    {
+      cwd,
+      settings: {
+        agents: { explorer: { thinking: "low" } },
+        providers: { think: { models: [{ id: "deep", thinking: "medium" }] } },
+        subagents: { background: false },
+      },
+    },
+  )
+  await root.prompt("go")
+  const efforts = Object.fromEntries(
+    mock.requests.filter((q) => q.model.id === "deep").map((q) => [lastText(q), q.reasoning?.effort]),
+  )
+  expect(efforts).toEqual({
+    "from call": "max",
+    "from settings": "low",
+    "from file": "high",
+    "file says default": undefined,
+    "from model": "medium",
+  })
+  // The schema names the choices, so a model cannot invent a level.
+  const schema = mock.requests[0]!.tools?.find((t) => t.name === "agent")?.parameters as {
+    properties: { tasks: { items: { properties: { thinking: { enum: string[] } } } } }
+  }
+  expect(schema.properties.tasks.items.properties.thinking.enum).toEqual([
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "default",
+  ])
 })
 
 test("project role files are offered and used", async () => {

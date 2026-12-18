@@ -7,7 +7,7 @@ import {
   type ToolResult,
   textResult,
 } from "@amira/api"
-import type { Role } from "./roles.ts"
+import { type Role, THINKING_CHOICES } from "./roles.ts"
 import { type AgentTask, type Job, type StartChildDeps, shorten, startChild, titleOf } from "./start-child.ts"
 
 export const AGENT_TOOL = "agent"
@@ -37,6 +37,11 @@ export const AGENT_PARAMETERS = {
           model: {
             type: "string",
             description: '"provider/model"; default: role model or yours.',
+          },
+          thinking: {
+            type: "string",
+            enum: [...THINKING_CHOICES],
+            description: "Omit for the role's or model's setting.",
           },
           context: {
             type: "string",

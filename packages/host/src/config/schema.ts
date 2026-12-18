@@ -301,7 +301,9 @@ const settings = object({
       allowPrivateNetwork: boolean,
     }),
   }),
-  agents: record(object({ model: modelRef })),
+  agents: record(
+    object({ model: modelRef, thinking: oneOf("low", "medium", "high", "xhigh", "max", "default") }),
+  ),
   sessions: object({ autoTitle: boolean }),
   updates: object({
     auto: boolean,

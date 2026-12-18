@@ -22,6 +22,8 @@ explorer 和 reviewer 的工具列表受到限制，指令要求 shell 命令只
 
 模型选择优先级为：任务的 `model`、设置中的 `agents.<role>.model`、角色文件的 `model`，最后是父 agent 的模型。参见[设置](settings.md)。
 
+推理强度按同样的顺序选择，并且不继承父 agent 的强度：任务的 `thinking`、设置中的 `agents.<role>.thinking`、角色文件的 `thinking`。都没有时，子 agent 使用所用模型的 `thinking` 设置，其次是顶层的 `thinking` 设置。可用的值为 `low`、`medium`、`high`、`xhigh`、`max` 和 `default`；`default` 不发送强度，沿用服务端默认值。通过 `--thinking` 或 `/thinking` 为主会话选择的强度只对主会话生效。有一个例外：沿用父 agent 模型且没有指定强度的 `fork` 子 agent 保持父 agent 当前的强度，因为换一个强度的请求无法命中 fork 要复用的 prompt 缓存。
+
 ### 自定义角色
 
 角色文件为 Markdown，放在用户目录的 `agents/` 或项目的 `.amira/agents/` 中。同名角色依次由项目角色覆盖用户角色，用户角色覆盖内置角色。frontmatter 无效的文件会被报告并跳过。
@@ -38,7 +40,7 @@ Review the tests named in the task. Do not edit files.
 Report missing cases with file paths and concrete examples.
 ```
 
-frontmatter 支持 `name`、`description`、`model`、`tools` 和 `isolation`。名称默认取文件名；`model` 使用 provider/model；`tools` 可以是列表或逗号分隔的字符串；`isolation` 为 `none` 或 `worktree`。正文成为角色指令。角色不能重新启用父会话中已禁用的工具。
+frontmatter 支持 `name`、`description`、`model`、`thinking`、`tools` 和 `isolation`。名称默认取文件名；`model` 使用 provider/model；`thinking` 为推理强度或 `default`；`tools` 可以是列表或逗号分隔的字符串；`isolation` 为 `none` 或 `worktree`。正文成为角色指令。角色不能重新启用父会话中已禁用的工具。
 
 ## 后台运行与限制
 

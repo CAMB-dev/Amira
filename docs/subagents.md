@@ -22,6 +22,8 @@ The default `context` is `"fresh"`: the child receives its task, role and projec
 
 The model precedence is the task's `model`, then `agents.<role>.model` in settings, then the role file's `model`, then the parent's model. See [Settings](settings.md).
 
+Reasoning effort is chosen the same way and is not inherited from the parent: the task's `thinking`, then `agents.<role>.thinking` in settings, then the role file's `thinking`. With none of these, the child uses the `thinking` setting of the model it runs on, then the top-level `thinking` setting. The values are `low`, `medium`, `high`, `xhigh`, `max` and `default`; `default` sends no effort and leaves it to the server. An effort chosen for the main session with `--thinking` or `/thinking` applies to the main session only. One exception: a `fork` child that stays on its parent's model and names no effort keeps the parent's current effort, because a request with a different effort would miss the prompt cache the fork reuses.
+
 ### Custom roles
 
 Role files are Markdown under the user directory's `agents/` folder or the project's `.amira/agents/` folder. Project roles override user roles, which override built-in roles of the same name. Files with invalid frontmatter are reported and skipped.
@@ -38,7 +40,7 @@ Review the tests named in the task. Do not edit files.
 Report missing cases with file paths and concrete examples.
 ```
 
-Frontmatter supports `name`, `description`, `model`, `tools` and `isolation`. The name defaults to the filename; `model` uses provider/model, `tools` can be a list or a comma-separated string, and `isolation` accepts `none` or `worktree`. The body becomes the role's instructions. A role does not enable tools disabled in the parent session.
+Frontmatter supports `name`, `description`, `model`, `thinking`, `tools` and `isolation`. The name defaults to the filename; `model` uses provider/model, `thinking` is a reasoning effort or `default`, `tools` can be a list or a comma-separated string, and `isolation` accepts `none` or `worktree`. The body becomes the role's instructions. A role does not enable tools disabled in the parent session.
 
 ## Background runs and limits
 

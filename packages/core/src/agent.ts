@@ -134,7 +134,7 @@ export class Agent {
   /** This session's saved tool outputs (A1). */
   readonly artifacts: ArtifactStore
   readonly providerSettings: Record<string, ProviderSettings>
-  /** The effort for each model, with the /thinking override; new sub-agents inherit it. */
+  /** The effort for each model, with the /thinking override; sub-agents resolve their own. */
   readonly thinking: Thinking
   /** Retried request usage for sessions without a backing file; never part of model context. */
   #retryUsage: CompactionUsage[] = []

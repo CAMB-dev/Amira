@@ -1,4 +1,4 @@
-import type { JSONSchema, ModelRef, Usage, UserMessage } from "@amira/ai"
+import type { JSONSchema, ModelRef, ReasoningEffort, Usage, UserMessage } from "@amira/ai"
 import type { AnyEvent } from "./events.ts"
 import type { CommandRule, PermissionMode } from "./settings.ts"
 import type { PendingNotice, ToolDefinition } from "./tools.ts"
@@ -21,6 +21,13 @@ export interface SpawnOptions {
   prompt: string
   /** "provider/model". Default: the parent's current model. */
   model?: string
+  /**
+   * Reasoning effort for a thinking model; "default" sends none and leaves it to the server.
+   * Default: the setting of the child's own model, then the top-level `thinking` setting. The
+   * parent's effort is not inherited, except by a `fork` left on the parent's model, which
+   * keeps it so its requests still hit the parent's prompt cache.
+   */
+  thinking?: ReasoningEffort | "default"
   /** Default "fresh". */
   context?: SpawnContext
   /** Working directory, e.g. a worktree. Default: the parent's. */

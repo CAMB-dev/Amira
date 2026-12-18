@@ -105,9 +105,14 @@ test.each([false, true])(
         const fallback = expected === "max" ? "max" : "low"
         expect(mock.requests[1]?.reasoning).toEqual({ effort: fallback })
         expect(commands.control.info().thinking).toBe(fallback)
+        // Children resolve their own: their model's setting, then the files' top-level one.
+        // Neither the main session's current effort nor a --thinking flag is theirs.
         const child = session.tree.spawn(session.agent, { prompt: "child", model: "mock/m" })
         expect((await child.result()).status).toBe("done")
-        expect(mock.requests[2]?.reasoning).toEqual({ effort: fallback })
+        expect(mock.requests[2]?.reasoning).toEqual({ effort: "high" })
+        const other = session.tree.spawn(session.agent, { prompt: "child", model: "mock/other" })
+        expect((await other.result()).status).toBe("done")
+        expect(mock.requests[3]?.reasoning).toEqual({ effort: "low" })
       } finally {
         await session.agent.dispose()
         session.host.unloadAll()
@@ -145,7 +150,7 @@ test.each([...levels])("runtime %s overrides the flag and settings without writi
   }
 })
 
-test("runtime default suppresses the flag and settings across model switches and new children", async () => {
+test("runtime default suppresses the flag and settings across model switches; children keep their own", async () => {
   const { session, mock, commands } = await sessionFor(["--thinking", "max"], {
     thinking: "low",
     providers: {
@@ -159,14 +164,18 @@ test("runtime default suppresses the flag and settings across model switches and
     await session.agent.prompt("hello")
     commands.control.setModel("mock/other")
     await session.agent.prompt("again")
+    expect(mock.requests).toHaveLength(2)
+    for (const request of mock.requests) expect(request).not.toHaveProperty("reasoning")
     const child = session.tree.spawn(session.agent, { prompt: "work", model: "mock/m" })
     expect((await child.result()).status).toBe("done")
-    expect(mock.requests).toHaveLength(3)
-    for (const request of mock.requests) expect(request).not.toHaveProperty("reasoning")
+    expect(mock.requests[2]?.reasoning).toEqual({ effort: "high" })
     commands.control.setThinking("xhigh")
     const next = session.tree.spawn(session.agent, { prompt: "more work", model: "mock/m" })
     expect((await next.result()).status).toBe("done")
-    expect(mock.requests[3]?.reasoning).toEqual({ effort: "xhigh" })
+    expect(mock.requests[3]?.reasoning).toEqual({ effort: "high" })
+    const explicit = session.tree.spawn(session.agent, { prompt: "more", model: "mock/m", thinking: "low" })
+    expect((await explicit.result()).status).toBe("done")
+    expect(mock.requests[4]?.reasoning).toEqual({ effort: "low" })
   } finally {
     await session.agent.dispose()
     session.host.unloadAll()

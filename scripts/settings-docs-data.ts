@@ -185,9 +185,9 @@ export const annotations: Record<string, Annotation> = {
   },
   thinking: {
     default: none,
-    en: 'Reasoning effort for main conversation requests on models with `caps.thinking`. Unset or `"default"` leaves effort to the server; it does not turn thinking off. `"default"` overrides earlier top-level layers. A model\'s `thinking` still overrides this; `--thinking` overrides both for one run. Interactive `/thinking` changes save the model and thinking choice; `/thinking default` saves `"default"`. Sub-agents inherit the parent\'s selected effort; titles and compaction do not.',
-    zh: '对 `caps.thinking` 为真的模型，设置主对话请求的推理强度。未设置或设为 `"default"` 时沿用服务端默认强度，不会关闭思考。`"default"` 覆盖之前各层的顶层设置。模型的 `thinking` 仍优先于此项，`--thinking` 在单次运行中优先于两者。交互式 `/thinking` 的更改会保存模型和思考设置；`/thinking default` 保存 `"default"`。子 agent 继承父 agent 选中的档位；标题生成和上下文压缩不继承。',
-    ja: '`caps.thinking` を持つモデルで、メインの会話リクエストに使う推論の強度です。未設定または `"default"` では強度をサーバーに任せます。思考を無効にするものではありません。`"default"` は、それより前のトップレベルの設定レイヤーを上書きします。モデルごとの `thinking` は引き続きこの設定より優先され、`--thinking` は 1 回の実行に限って両方を上書きします。対話中の `/thinking` による変更はモデルと思考設定を保存し、`/thinking default` は `"default"` を保存します。サブエージェントは親が選択した強度を引き継ぎますが、タイトル生成と圧縮には引き継がれません。',
+    en: 'Reasoning effort for main conversation requests on models with `caps.thinking`. Unset or `"default"` leaves effort to the server; it does not turn thinking off. `"default"` overrides earlier top-level layers. A model\'s `thinking` still overrides this; `--thinking` overrides both for one run. Interactive `/thinking` changes save the model and thinking choice; `/thinking default` saves `"default"`. Sub-agents do not inherit the effort chosen with `--thinking` or `/thinking`, except a `fork` on the same model: each uses its own (see `agents.<role>.thinking`), then its model\'s `thinking`, then this setting. Titles and compaction send none.',
+    zh: '对 `caps.thinking` 为真的模型，设置主对话请求的推理强度。未设置或设为 `"default"` 时沿用服务端默认强度，不会关闭思考。`"default"` 覆盖之前各层的顶层设置。模型的 `thinking` 仍优先于此项，`--thinking` 在单次运行中优先于两者。交互式 `/thinking` 的更改会保存模型和思考设置；`/thinking default` 保存 `"default"`。子 agent 不继承通过 `--thinking` 或 `/thinking` 选中的档位（沿用同一模型的 `fork` 除外）：各自使用自己的设置（见 `agents.<role>.thinking`），其次是所用模型的 `thinking`，最后是此项。标题生成和上下文压缩不发送强度。',
+    ja: '`caps.thinking` を持つモデルで、メインの会話リクエストに使う推論の強度です。未設定または `"default"` では強度をサーバーに任せます。思考を無効にするものではありません。`"default"` は、それより前のトップレベルの設定レイヤーを上書きします。モデルごとの `thinking` は引き続きこの設定より優先され、`--thinking` は 1 回の実行に限って両方を上書きします。対話中の `/thinking` による変更はモデルと思考設定を保存し、`/thinking default` は `"default"` を保存します。サブエージェントは `--thinking` や `/thinking` で選択した強度を引き継ぎません（同じモデルを使う `fork` を除く）。それぞれ自身の設定（`agents.<role>.thinking` を参照）、次に使用するモデルの `thinking`、最後にこの設定を使います。タイトル生成と圧縮では強度を送信しません。',
   },
   fastMode: {
     default: none,
@@ -565,9 +565,9 @@ export const annotations: Record<string, Annotation> = {
   },
   "providers.<id>.models[].thinking": {
     default: { en: "top-level `thinking`", zh: "顶层 `thinking`", ja: "トップレベルの `thinking`" },
-    en: "Reasoning effort for this exact model id, unless overridden by `--thinking` or inherited from a parent agent.",
-    zh: "仅针对该模型 ID 的推理强度，`--thinking` 或从父 agent 继承的档位优先。",
-    ja: "このモデル ID に使う推論の強度です。ただし、`--thinking` による上書きや、親エージェントから引き継いだ強度が優先されます。",
+    en: "Reasoning effort for this exact model id, for the main session and for sub-agents running on it. `--thinking` overrides it for the main session; a role's or task's `thinking` overrides it for a sub-agent.",
+    zh: "仅针对该模型 ID 的推理强度，对主会话和使用该模型的子 agent 都生效。主会话中 `--thinking` 优先；子 agent 中角色或任务的 `thinking` 优先。",
+    ja: "このモデル ID に使う推論の強度です。メインセッションと、このモデルで動くサブエージェントの両方に適用されます。メインセッションでは `--thinking` が、サブエージェントではロールまたはタスクの `thinking` が優先されます。",
   },
   "providers.<id>.models[].tools.edit": {
     default: {
@@ -840,6 +840,16 @@ export const annotations: Record<string, Annotation> = {
     en: 'The `"provider/model"` the role runs on. A model named in the task wins.',
     zh: '该角色使用的模型，格式为 `"provider/model"`。任务中指定的模型优先。',
     ja: '役割が使用するモデルを `"provider/model"` 形式で指定します。タスクで指定したモデルが優先されます。',
+  },
+  "agents.<role>.thinking": {
+    default: {
+      en: "the role file's, else the model's `thinking`, else the top-level `thinking`",
+      zh: "取角色文件中的设置，否则取所用模型的 `thinking`，再否则取顶层 `thinking`",
+      ja: "役割ファイルの設定、なければモデルの `thinking`、それもなければトップレベルの `thinking`",
+    },
+    en: 'Reasoning effort the role runs with, on models with `caps.thinking`. `"default"` sends none and leaves it to the server. An effort named in the task wins. The parent\'s effort is not inherited, except by a `fork` on the same model.',
+    zh: '该角色使用的推理强度，仅对 `caps.thinking` 为真的模型生效。`"default"` 不发送强度，沿用服务端默认值。任务中指定的强度优先。不继承父 agent 的强度（沿用同一模型的 `fork` 除外）。',
+    ja: '`caps.thinking` を持つモデルで、役割が使用する推論の強度です。`"default"` では強度を送信せず、サーバーに任せます。タスクで指定した強度が優先されます。親の強度は引き継ぎません（同じモデルを使う `fork` を除く）。',
   },
   "subagents.maxDepth": {
     default: documentedDefault("subagents.maxDepth"),

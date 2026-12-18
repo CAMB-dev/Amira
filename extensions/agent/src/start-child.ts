@@ -9,7 +9,7 @@ import {
   type ToolSession,
 } from "@amira/api"
 import { formatTokens } from "./agent-tasks.ts"
-import { type Isolation, type Role, roleModel } from "./roles.ts"
+import { type Isolation, type Role, type RoleThinking, roleModel, roleThinking } from "./roles.ts"
 import {
   createWorktree,
   formatStat,
@@ -30,6 +30,7 @@ export interface AgentTask {
   title: string
   prompt: string
   model?: string
+  thinking?: RoleThinking
   context?: "fresh" | "fork"
   isolation?: Isolation
 }
@@ -215,6 +216,7 @@ export async function startChild(
   // A child that could not spawn further hides the tools that would try (D15).
   const deep = session.depth + 1 >= session.maxDepth
   const model = roleModel(role, task.model, deps.api.settings.agents)
+  const thinking = roleThinking(role, task.thinking, deps.api.settings.agents)
   let child: ChildSession
   try {
     child = session.spawn!({
@@ -222,6 +224,7 @@ export async function startChild(
       title: titleOf(task),
       prompt: task.prompt,
       ...(model ? { model } : {}),
+      ...(thinking ? { thinking } : {}),
       ...(task.context ? { context: task.context } : {}),
       ...(wt ? { cwd: wt.cwd } : {}),
       ...(role?.tools ? { tools: role.tools } : {}),

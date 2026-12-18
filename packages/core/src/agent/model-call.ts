@@ -56,30 +56,43 @@ export type ThinkingState = {
 
 /**
  * An agent's reasoning effort, highest precedence first: the runtime override (/thinking, kept in
- * memory only), the explicit effort (a --thinking flag, or a sub-agent's inherited one, which never
- * falls back), the model's own setting, the top-level one.
+ * memory only), the explicit effort (a --thinking flag, or the one a sub-agent was started with,
+ * where "default" sends none), the model's own setting, the top-level one.
  */
 export class Thinking {
   /** An object tells "explicitly send none" apart from "no override". */
   #override: { level: ReasoningEffort | undefined } | undefined
   readonly #configured: ThinkingFor
   readonly #changed: (data: EventMap["thinking.changed"]) => void
+  /** The top-level setting, which this agent's sub-agents fall back to as well. */
+  readonly topLevel: ReasoningEffort | undefined
 
   constructor(
-    opts: Pick<AgentOptions, "thinking" | "defaultThinking" | "providerSettings" | "parentSessionId">,
+    opts: Pick<AgentOptions, "thinking" | "defaultThinking" | "providerSettings">,
     changed: (data: EventMap["thinking.changed"]) => void,
   ) {
-    this.#configured = opts.parentSessionId
-      ? () => opts.thinking
-      : (model) =>
-          opts.thinking ??
-          opts.providerSettings?.[model.provider]?.models?.find((m) => m.id === model.id)?.thinking ??
-          opts.defaultThinking
+    const explicit = opts.thinking
+    this.topLevel = opts.defaultThinking
+    this.#configured =
+      explicit !== undefined
+        ? () => (explicit === "default" ? undefined : explicit)
+        : (model) =>
+            opts.providerSettings?.[model.provider]?.models?.find((m) => m.id === model.id)?.thinking ??
+            opts.defaultThinking
     this.#changed = changed
   }
 
   /** The effective effort for a model, even one that does not think (a request checks caps). */
   readonly for: ThinkingFor = (model) => (this.#override ? this.#override.level : this.#configured(model))
+
+  /**
+   * For a conversation that continues this agent's own (one run on its behalf, or a fork on its
+   * model; other sub-agents resolve their own): it keeps this agent's effort on `model`, and its
+   * sub-agents fall back as this agent's do.
+   */
+  passOn(model: ModelInfo): Required<Pick<AgentOptions, "thinking">> & Pick<AgentOptions, "defaultThinking"> {
+    return { thinking: this.for(model) ?? "default", defaultThinking: this.topLevel }
+  }
 
   /** What SessionInfo and the RPC state report for the current model. */
   state(model: ModelInfo): ThinkingState {
