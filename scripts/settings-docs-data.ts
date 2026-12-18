@@ -565,9 +565,9 @@ export const annotations: Record<string, Annotation> = {
   },
   "providers.<id>.models[].thinking": {
     default: { en: "top-level `thinking`", zh: "顶层 `thinking`", ja: "トップレベルの `thinking`" },
-    en: "Reasoning effort for this exact model id, unless overridden by `--thinking` or inherited from a parent agent.",
-    zh: "仅针对该模型 ID 的推理强度，`--thinking` 或从父 agent 继承的档位优先。",
-    ja: "このモデル ID に使う推論の強度です。ただし、`--thinking` による上書きや、親エージェントから引き継いだ強度が優先されます。",
+    en: "Reasoning effort for this exact model id, for the main session and for sub-agents running on it. `--thinking` overrides it for the main session; a role's or task's `thinking` overrides it for a sub-agent.",
+    zh: "仅针对该模型 ID 的推理强度，对主会话和使用该模型的子 agent 都生效。主会话中 `--thinking` 优先；子 agent 中角色或任务的 `thinking` 优先。",
+    ja: "このモデル ID に使う推論の強度です。メインセッションと、このモデルで動くサブエージェントの両方に適用されます。メインセッションでは `--thinking` が、サブエージェントではロールまたはタスクの `thinking` が優先されます。",
   },
   "providers.<id>.models[].tools.edit": {
     default: {

@@ -226,7 +226,7 @@ Amira has no built-in providers: an entry needs `dialect` and `baseUrl`, and `ba
 | `providers.<id>.models[].caps.promptCache` | `boolean` | `false` | The endpoint supports prompt caching. |  |
 | `providers.<id>.models[].caps.parallelToolCalls` | `boolean` | `true` | The model may call several tools in one reply. |  |
 | `providers.<id>.models[].caps.webSearch` | `boolean` | from `compat.webSearch` | Offer the provider's hosted web search to this model. |  |
-| `providers.<id>.models[].thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | top-level `thinking` | Reasoning effort for this exact model id, unless overridden by `--thinking` or inherited from a parent agent. |  |
+| `providers.<id>.models[].thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | top-level `thinking` | Reasoning effort for this exact model id, for the main session and for sub-agents running on it. `--thinking` overrides it for the main session; a role's or task's `thinking` overrides it for a sub-agent. |  |
 | `providers.<id>.models[].tools.edit` | `"edit" \| "apply_patch" \| "both"` | the provider's `tools.edit` | Editing tools for this model only. |  |
 | `providers.<id>.defaultModel` | `object` | none | Values for models neither `models` nor the catalog describes: the keys of `models[]` except `id`, `tools` and `thinking`. |  |
 

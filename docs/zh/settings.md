@@ -226,7 +226,7 @@ Amira 没有内置 provider：每个条目都需要 `dialect` 和 `baseUrl`，�
 | `providers.<id>.models[].caps.promptCache` | `boolean` | `false` | 服务端支持提示缓存。 |  |
 | `providers.<id>.models[].caps.parallelToolCalls` | `boolean` | `true` | 模型可以在一次回复中调用多个工具。 |  |
 | `providers.<id>.models[].caps.webSearch` | `boolean` | 取 `compat.webSearch` | 为该模型启用 provider 托管的网页搜索。 |  |
-| `providers.<id>.models[].thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | 顶层 `thinking` | 仅针对该模型 ID 的推理强度，`--thinking` 或从父 agent 继承的档位优先。 |  |
+| `providers.<id>.models[].thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | 顶层 `thinking` | 仅针对该模型 ID 的推理强度，对主会话和使用该模型的子 agent 都生效。主会话中 `--thinking` 优先；子 agent 中角色或任务的 `thinking` 优先。 |  |
 | `providers.<id>.models[].tools.edit` | `"edit" \| "apply_patch" \| "both"` | 沿用 provider 的 `tools.edit` | 仅针对该模型的编辑工具设置。 |  |
 | `providers.<id>.defaultModel` | `object` | 无 | 既不在 `models` 中、模型目录也不认识的模型所用的值：键与 `models[]` 相同，但没有 `id`、`tools` 和 `thinking`。 |  |
 

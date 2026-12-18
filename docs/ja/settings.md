@@ -226,7 +226,7 @@ Amira に組み込みのプロバイダーはありません。各エントリ�
 | `providers.<id>.models[].caps.promptCache` | `boolean` | `false` | エンドポイントがプロンプトキャッシュに対応することを示します。 |  |
 | `providers.<id>.models[].caps.parallelToolCalls` | `boolean` | `true` | モデルが 1 回の返信で複数のツールを呼び出せることを示します。 |  |
 | `providers.<id>.models[].caps.webSearch` | `boolean` | `compat.webSearch` の値 | このモデルにプロバイダーのホスト型 Web 検索を提供します。 |  |
-| `providers.<id>.models[].thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | トップレベルの `thinking` | このモデル ID に使う推論の強度です。ただし、`--thinking` による上書きや、親エージェントから引き継いだ強度が優先されます。 |  |
+| `providers.<id>.models[].thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | トップレベルの `thinking` | このモデル ID に使う推論の強度です。メインセッションと、このモデルで動くサブエージェントの両方に適用されます。メインセッションでは `--thinking` が、サブエージェントではロールまたはタスクの `thinking` が優先されます。 |  |
 | `providers.<id>.models[].tools.edit` | `"edit" \| "apply_patch" \| "both"` | プロバイダーの `tools.edit` | このモデルだけに適用する編集ツールの設定です。 |  |
 | `providers.<id>.defaultModel` | `object` | なし | `models` にもカタログにも記述されていないモデルに使う値です。`models[]` のキーのうち、`id`、`tools`、`thinking` を除くものを指定できます。 |  |
 
