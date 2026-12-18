@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { BUILTIN_ROLES, loadRoles, parseRole, roleModel, roleThinking } from "../src/roles.ts"
+import { BUILTIN_ROLES, loadRoles, parseRole, roleModel, roleThinking, taskTools } from "../src/roles.ts"
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "amira-roles-"))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -97,4 +97,37 @@ test("role thinking: the call, then settings agents.<role>.thinking, then the ro
   expect(roleThinking(role, undefined, { other: { thinking: "high" } })).toBe("low")
   expect(roleThinking(BUILTIN_ROLES[0], undefined, undefined)).toBeUndefined()
   expect(roleThinking(undefined, undefined, { r: { thinking: "high" } })).toBeUndefined()
+})
+
+test("a role file may list tools it must not have, as a list or a string, with patterns", () => {
+  const role = parseRole(
+    "---\ntools: [read, 'mcp__*']\ndisallowedTools: 'bash, mcp__*__write'\n---\n",
+    "/x/a.md",
+  )
+  expect(role.tools).toEqual(["read", "mcp__*"])
+  expect(role.disallowedTools).toEqual(["bash", "mcp__*__write"])
+  expect(parseRole("---\nname: a\n---\n", "/x/a.md")).not.toHaveProperty("disallowedTools")
+  expect(() => parseRole("---\ndisallowedTools: 3\n---\n", "/x/a.md")).toThrow(
+    '"disallowedTools" must be a list of tool names',
+  )
+})
+
+test("a task's tools can only narrow its role's", () => {
+  const role = parseRole(
+    "---\nname: r\ntools: [read, grep, 'mcp__*']\ndisallowedTools: ['*__write']\n---\n",
+    "/r.md",
+  )
+  expect(taskTools(role, undefined)).toEqual(["read", "grep", "mcp__*"])
+  expect(taskTools(role, ["read", "mcp__docs__search"])).toEqual(["read", "mcp__docs__search"])
+  expect(taskTools(role, [])).toEqual([])
+  expect(() => taskTools(role, ["read", "bash"])).toThrow("the r role does not allow bash")
+  expect(() => taskTools(role, ["mcp__docs__write"])).toThrow("the r role does not allow mcp__docs__write")
+  expect(() => taskTools(role, ["mcp__*"])).toThrow('"tools" takes exact tool names, not patterns (mcp__*)')
+  expect(() => taskTools(role, "read")).toThrow('"tools" must be a list of tool names')
+  // Without a role, or with one that lists nothing, any exact name is a narrowing.
+  expect(taskTools(undefined, undefined)).toBeUndefined()
+  expect(taskTools(undefined, ["bash"])).toEqual(["bash"])
+  const open = parseRole("---\nname: o\ndisallowedTools: [bash]\n---\n", "/o.md")
+  expect(taskTools(open, ["read"])).toEqual(["read"])
+  expect(() => taskTools(open, ["bash"])).toThrow("the o role does not allow bash")
 })

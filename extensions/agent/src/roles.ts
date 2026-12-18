@@ -1,13 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import type { ReasoningEffort } from "@amira/api"
+import { matchesToolName, type ReasoningEffort } from "@amira/api"
 
 export type Isolation = "none" | "worktree"
 
 /** A role's reasoning effort; "default" sends none and leaves it to the server. */
 export type RoleThinking = ReasoningEffort | "default"
 
-export const THINKING_CHOICES: readonly RoleThinking[] = ["low", "medium", "high", "xhigh", "max", "default"]
+export const THINKING_LEVELS: readonly ReasoningEffort[] = ["low", "medium", "high", "xhigh", "max"]
+export const THINKING_CHOICES: readonly RoleThinking[] = [...THINKING_LEVELS, "default"]
 
 /** A sub-agent role (D12, D61): a Markdown file whose body becomes the child's instructions. */
 export interface Role {
@@ -17,8 +18,13 @@ export interface Role {
   model?: string
   /** Reasoning effort; settings `agents.<name>.thinking` wins over it. */
   thinking?: RoleThinking
-  /** Tools the role may use. Unset: every tool the commander has. */
+  /**
+   * Tools the role may use: names, or patterns where `*` stands for any characters ("mcp__*").
+   * Unset: every tool the commander has.
+   */
   tools?: string[]
+  /** Tools the role may not use, names or patterns alike; they win over `tools`. */
+  disallowedTools?: string[]
   isolation?: Isolation
   prompt: string
   /** "built-in", or the file it came from. */
@@ -83,12 +89,15 @@ export function parseRole(text: string, file: string): Role {
   const name = str("name") ?? path.basename(file, path.extname(file))
   if (!/^[\w.-]+$/.test(name))
     throw new Error(`role name "${name}" may only use letters, digits, "_", "-" and "."`)
-  let tools: string[] | undefined
-  const rawTools = data.tools
-  if (typeof rawTools === "string") tools = rawTools.split(/[,\s]+/).filter(Boolean)
-  else if (Array.isArray(rawTools) && rawTools.every((t) => typeof t === "string")) tools = rawTools
-  else if (rawTools !== undefined && rawTools !== null)
-    throw new Error(`"tools" must be a list of tool names`)
+  const names = (key: string): string[] | undefined => {
+    const raw = data[key]
+    if (typeof raw === "string") return raw.split(/[,\s]+/).filter(Boolean)
+    if (Array.isArray(raw) && raw.every((t) => typeof t === "string")) return raw
+    if (raw !== undefined && raw !== null) throw new Error(`"${key}" must be a list of tool names`)
+    return undefined
+  }
+  const tools = names("tools")
+  const disallowedTools = names("disallowedTools")
   const isolation = str("isolation")
   if (isolation !== undefined && isolation !== "none" && isolation !== "worktree") {
     throw new Error(`"isolation" must be "none" or "worktree", got "${isolation}"`)
@@ -106,6 +115,7 @@ export function parseRole(text: string, file: string): Role {
     ...(model ? { model } : {}),
     ...(thinking ? { thinking: thinking as RoleThinking } : {}),
     ...(tools ? { tools } : {}),
+    ...(disallowedTools ? { disallowedTools } : {}),
     ...(isolation ? { isolation: isolation as Isolation } : {}),
     prompt: body.trim(),
     source: file,
@@ -184,4 +194,30 @@ export function roleThinking(
     return settings[role.name]!.thinking
   }
   return role?.thinking
+}
+
+/**
+ * The tools a task's child is given (D145): its role's, or the ones the task names. A task can
+ * only take tools away, so it names exact tools, each one its role would have allowed. Throws
+ * with what to change otherwise.
+ */
+export function taskTools(role: Role | undefined, asked: unknown): string[] | undefined {
+  if (asked === undefined || asked === null) return role?.tools
+  if (!Array.isArray(asked) || !asked.every((name) => typeof name === "string")) {
+    throw new Error('"tools" must be a list of tool names')
+  }
+  const patterns = asked.filter((name) => name.includes("*"))
+  if (patterns.length)
+    throw new Error(`"tools" takes exact tool names, not patterns (${patterns.join(", ")})`)
+  const refused = asked.filter(
+    (name) =>
+      (role?.tools && !matchesToolName(role.tools, name)) ||
+      (role?.disallowedTools && matchesToolName(role.disallowedTools, name)),
+  )
+  if (refused.length) {
+    throw new Error(
+      `the ${role?.name} role does not allow ${refused.join(", ")}; "tools" can only narrow a role's tools`,
+    )
+  }
+  return asked
 }

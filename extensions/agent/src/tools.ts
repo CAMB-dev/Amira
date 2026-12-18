@@ -7,7 +7,7 @@ import {
   type ToolResult,
   textResult,
 } from "@amira/api"
-import { type Role, THINKING_CHOICES } from "./roles.ts"
+import { type Role, THINKING_LEVELS } from "./roles.ts"
 import { type AgentTask, type Job, type StartChildDeps, shorten, startChild, titleOf } from "./start-child.ts"
 
 export const AGENT_TOOL = "agent"
@@ -38,10 +38,12 @@ export const AGENT_PARAMETERS = {
             type: "string",
             description: '"provider/model"; default: role model or yours.',
           },
-          thinking: {
-            type: "string",
-            enum: [...THINKING_CHOICES],
-            description: "Omit for the role's or model's setting.",
+          // Levels only: "default" (send none) is for settings and role files, where it is meant.
+          thinking: { type: "string", enum: [...THINKING_LEVELS] },
+          tools: {
+            type: "array",
+            items: { type: "string" },
+            description: "Only these of the role's tools.",
           },
           context: {
             type: "string",

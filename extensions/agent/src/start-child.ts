@@ -4,12 +4,13 @@ import {
   type ExtensionAPI,
   formatDuration,
   type PendingNotice,
+  type ReasoningEffort,
   type SubagentResult,
   type ToolContext,
   type ToolSession,
 } from "@amira/api"
 import { formatTokens } from "./agent-tasks.ts"
-import { type Isolation, type Role, type RoleThinking, roleModel, roleThinking } from "./roles.ts"
+import { type Isolation, type Role, roleModel, roleThinking, THINKING_LEVELS, taskTools } from "./roles.ts"
 import {
   createWorktree,
   formatStat,
@@ -30,7 +31,10 @@ export interface AgentTask {
   title: string
   prompt: string
   model?: string
-  thinking?: RoleThinking
+  /** A level; "default" is for settings and role files. */
+  thinking?: ReasoningEffort
+  /** Exact names of the only tools the child gets, out of its role's. */
+  tools?: string[]
   context?: "fresh" | "fork"
   isolation?: Isolation
 }
@@ -174,6 +178,11 @@ export async function startChild(
   deps: StartChildDeps,
 ): Promise<Job> {
   const role = task.role ? deps.roles().get(task.role) : undefined
+  // What the model wrote is checked before anything is set up for the child.
+  const tools = taskTools(role, task.tools)
+  if (task.thinking !== undefined && !THINKING_LEVELS.includes(task.thinking)) {
+    throw new Error(`"thinking" must be one of ${THINKING_LEVELS.join(", ")}`)
+  }
   const isolation = task.isolation ?? role?.isolation ?? "none"
   if (session.restricted && isolation === "worktree") {
     throw new Error("worktree isolation is unavailable in a restricted conversation")
@@ -227,8 +236,8 @@ export async function startChild(
       ...(thinking ? { thinking } : {}),
       ...(task.context ? { context: task.context } : {}),
       ...(wt ? { cwd: wt.cwd } : {}),
-      ...(role?.tools ? { tools: role.tools } : {}),
-      ...(deep ? { excludeTools: [...deps.excludeTools] } : {}),
+      ...(tools ? { tools } : {}),
+      excludeTools: [...(role?.disallowedTools ?? []), ...(deep ? deps.excludeTools : [])],
       systemPrompt: childInstructions(role, wt),
     })
   } catch (err) {

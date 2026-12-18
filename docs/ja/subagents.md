@@ -22,7 +22,7 @@ explorer と reviewer のロールには、制限されたツール一覧と、�
 
 モデルの優先順位は、タスクの `model`、設定の `agents.<role>.model`、ロールファイルの `model`、親のモデルの順です。[設定](settings.md)を参照してください。
 
-推論の強度も同じ順序で決まり、親の強度は引き継ぎません。タスクの `thinking`、設定の `agents.<role>.thinking`、ロールファイルの `thinking` の順です。いずれも指定がない場合、子は使用するモデルの `thinking` 設定、次にトップレベルの `thinking` 設定を使います。指定できる値は `low`、`medium`、`high`、`xhigh`、`max`、`default` です。`default` では強度を送信せず、サーバーに任せます。`--thinking` や `/thinking` でメインセッションに選択した強度は、メインセッションにだけ適用されます。例外が一つあります。親と同じモデルを使い、強度を指定していない `fork` の子は、親の現在の強度をそのまま使います。強度が異なるリクエストでは、fork が再利用するプロンプトキャッシュにヒットしないためです。
+推論の強度も同じ順序で決まり、親の強度は引き継ぎません。タスクの `thinking`、設定の `agents.<role>.thinking`、ロールファイルの `thinking` の順です。いずれも指定がない場合、子は使用するモデルの `thinking` 設定、次にトップレベルの `thinking` 設定を使います。指定できる値は `low`、`medium`、`high`、`xhigh`、`max`、`default` です。`default` では強度を送信せず、サーバーに任せます。これは設定とロールファイルで使う値で、タスクではレベルを指定します。`--thinking` や `/thinking` でメインセッションに選択した強度は、メインセッションにだけ適用されます。例外が一つあります。親と同じモデルを使い、強度を指定していない `fork` の子は、親の現在の強度をそのまま使います。強度が異なるリクエストでは、fork が再利用するプロンプトキャッシュにヒットしないためです。
 
 ### カスタムロール
 
@@ -40,7 +40,11 @@ Review the tests named in the task. Do not edit files.
 Report missing cases with file paths and concrete examples.
 ```
 
-frontmatter は `name`、`description`、`model`、`thinking`、`tools`、`isolation` に対応しています。名前のデフォルト値はファイル名です。`model` は provider/model の形式を使います。`thinking` には推論の強度または `default` を指定します。`tools` はリストまたはカンマ区切りの文字列にでき、`isolation` には `none` または `worktree` を指定できます。本文は、そのロールの指示になります。ロールによって、親セッションで無効になっているツールが有効になることはありません。
+frontmatter は `name`、`description`、`model`、`thinking`、`tools`、`disallowedTools`、`isolation` に対応しています。名前のデフォルト値はファイル名です。`model` は provider/model の形式を使います。`thinking` には推論の強度または `default` を指定します。`isolation` には `none` または `worktree` を指定できます。本文は、そのロールの指示になります。
+
+`tools` にはロールが使えるツールを、`disallowedTools` には使えないツールを指定します。どちらもリストまたはカンマ区切りの文字列にできます。`disallowedTools` だけを指定すると、ロールは親のすべてのツール（後から拡張機能や MCP サーバーが追加するものを含む）から、指定したものを除いたツールを使えます。両方に含まれるツールは提示されません。各項目には、正確なツール名、または `*` が任意の文字列を表すパターン（`mcp__*` や `*_search` など）を指定します。ロールによって、親セッションで無効になっているツールが有効になることはありません。
+
+タスクでは、正確なツール名のリストである `tools` を指定して、ロールのツールをさらに絞り込めます。ロールが許可していないツールは追加できません。そのようなタスクは開始されず、エージェントに理由が伝えられます。
 
 ## バックグラウンド実行と制限
 

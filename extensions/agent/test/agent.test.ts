@@ -430,7 +430,6 @@ test("a child's effort is the call's, then settings', then the role file's, then
     "high",
     "xhigh",
     "max",
-    "default",
   ])
 })
 
@@ -468,6 +467,60 @@ test("project role files are offered and used", async () => {
     "read",
   ])
   expect(agentResult(root)).toContain("noted")
+})
+
+test("a role's blacklist and a task's tools decide what the child is offered", async () => {
+  const cwd = await tempDir("amira-agent-tools-")
+  mkdirSync(path.join(cwd, ".amira", "agents"), { recursive: true })
+  writeFileSync(
+    path.join(cwd, ".amira", "agents", "careful.md"),
+    "---\ndisallowedTools: [wri*, agent_result]\n---\nYou are careful with files.",
+  )
+  const task = (title: string, extra: Record<string, unknown>) => ({ title, prompt: title, ...extra })
+  const { root, mock } = await setup(
+    (req) =>
+      req.systemPrompt.includes("Sub-agent")
+        ? { text: "done" }
+        : req.messages.at(-1)?.role === "toolResult"
+          ? { text: "ok" }
+          : {
+              toolCalls: [
+                {
+                  name: "agent",
+                  args: {
+                    tasks: [
+                      task("by blacklist", { role: "careful" }),
+                      task("narrowed", { role: "careful", tools: ["read"] }),
+                      task("explorer narrowed", { role: "explorer", tools: ["read"] }),
+                      task("no role", { tools: ["write"] }),
+                      task("widened", { role: "explorer", tools: ["read", "write"] }),
+                      task("pattern", { tools: ["rea*"] }),
+                    ],
+                  },
+                },
+              ],
+            },
+    { cwd },
+  )
+  await root.prompt("go")
+  const offered = Object.fromEntries(
+    mock.requests
+      .filter((q) => q.systemPrompt.includes("Sub-agent"))
+      .map((q) => [lastText(q), q.tools?.map((t) => t.name)]),
+  )
+  expect(offered).toEqual({
+    "by blacklist": ["agent", "read"],
+    narrowed: ["read"],
+    "explorer narrowed": ["read"],
+    "no role": ["write"],
+  })
+  const result = agentResult(root)
+  expect(result).toContain(
+    'Task 5 (explorer: widened) did not start: the explorer role does not allow write; "tools" can only narrow a role\'s tools',
+  )
+  expect(result).toContain(
+    'Task 6 (agent: pattern) did not start: "tools" takes exact tool names, not patterns (rea*)',
+  )
 })
 
 test("background sub-agents return ids at once; agent_result collects each result once", async () => {
