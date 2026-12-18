@@ -439,7 +439,7 @@ D105 增加宿主管理的页面，无需注册另一种视图：调用 `view.pu
 
 `SpawnOptions.callableTools?: string[]` 限制本地执行，不删除或重排本地工具声明。被拒绝的本地调用在执行或审批前返回简短工具错误。provider 托管工具在远端执行，因此被排除的工具**不会加入请求**，而不是返回本地错误。OpenAI Responses、Anthropic 和 Gemini 的内置托管搜索共用名称 `web_search`（包括 Gemini 的 Google Search）；加入此名称即可允许使用。省略列表则不限制工具。此限制也适用于子 agent 的压缩请求及审批/提问咨询。后代不能扩大继承的调用权限。
 
-为保留 fork 的**本地**工具声明，请使用 `callableTools` 而不是 `tools`/`excludeTools`：临时子 agent 保留 `mainOnly` 声明，但不能调用。fork 按父会话的顺序复制已加载的 deferred 工具；尚未加载的仍不提供。排除托管搜索会移除其声明，也可能将继承的托管结果转换成文本，因此完整请求/缓存前缀不再与提供托管搜索的父会话相同。角色指令、按会话运行的拦截器、不同模型、子 agent 专属工具及对父会话未完成调用的裁剪，也可能改变前缀。
+`SpawnOptions.tools` 和 `excludeTools` 接受准确的工具名，或用 `*` 代表任意一段字符的模式（`mcp__*`）；`matchesToolName(patterns, name)` 使用同样的规则。为保留 fork 的**本地**工具声明，请使用 `callableTools` 而不是 `tools`/`excludeTools`：临时子 agent 保留 `mainOnly` 声明，但不能调用。fork 按父会话的顺序复制已加载的 deferred 工具；尚未加载的仍不提供。排除托管搜索会移除其声明，也可能将继承的托管结果转换成文本，因此完整请求/缓存前缀不再与提供托管搜索的父会话相同。角色指令、按会话运行的拦截器、不同模型、子 agent 专属工具及对父会话未完成调用的裁剪，也可能改变前缀。
 
 临时子 agent **不绕过 `maxConcurrent`**、深度、分组限制或 token/费用预算。当树的并发上限至少为 2 时，普通子 agent 最多占用 `maxConcurrent - 1` 个忙碌位置，为临时子 agent 的首轮或追问保留一个位置。临时工作也可使用其他空闲位置，但不能超过总并发上限或分组上限。`maxConcurrent: 1` 时仍正常排队。spawn 返回后立即读取 `child.state === "queued"`，以显示首轮等待状态。初始 `subagent.start` 事件在 `spawn()` 返回前发出，不会向新订阅者重放。订阅 `child.events` 可接收后续的 `subagent.state` 变化，包括追问排队。空闲子 agent 会释放并发位置。咨询用量（包括失败尝试和重试）以咨询模型的身份保存为发起请求的临时子 agent 的 `side_usage`。
 

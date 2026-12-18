@@ -452,6 +452,37 @@ test("a child sees only the tools it was given, and a different model", async ()
   expect(mock.requests.at(-1)!.tools?.map((t) => t.name)).toEqual(["read"])
 })
 
+test("a child's tool lists take * patterns, and an excluded tool stays out", async () => {
+  const { root, tree, tools, mock } = await setup(() => ({ text: "ok" }))
+  for (const name of ["read", "write", "bash", "mcp__docs__search", "mcp__docs__write", "mcp__db__query"]) {
+    tools.register(
+      defineTool({
+        name,
+        description: name,
+        parameters: { type: "object" },
+        execute: async () => textResult(""),
+      }),
+      "t",
+    )
+  }
+  const offered = async (opts: { tools?: string[]; excludeTools?: string[] }) => {
+    await tree.spawn(root, { prompt: "p", ...opts }).result()
+    return mock.requests.at(-1)!.tools?.map((t) => t.name)
+  }
+  expect(await offered({ tools: ["read", "mcp__docs__*"] })).toEqual([
+    "read",
+    "mcp__docs__search",
+    "mcp__docs__write",
+  ])
+  expect(await offered({ excludeTools: ["mcp__*", "bash"] })).toEqual(["read", "write"])
+  expect(await offered({ tools: ["mcp__*"], excludeTools: ["*__write"] })).toEqual([
+    "mcp__docs__search",
+    "mcp__db__query",
+  ])
+  expect(await offered({ tools: ["*"], excludeTools: ["mcp__*__*"] })).toEqual(["read", "write", "bash"])
+  expect(await offered({ tools: [] })).toEqual([])
+})
+
 test("a child's approval request goes to the parent's model (D14)", async () => {
   const { root, tree, interceptors, tools, events, bus } = await setup((req) => {
     const last = req.messages.at(-1)

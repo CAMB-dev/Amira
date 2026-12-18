@@ -366,6 +366,7 @@ test("the public API exports stay stable", async () => {
     "isHostStandbyGoneError",
     "isPrivateAddress",
     "isSubagentView",
+    "matchesToolName",
     "modelDescription",
     "modelLabel",
     "openPipe",

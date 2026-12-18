@@ -32,9 +32,15 @@ export interface SpawnOptions {
   context?: SpawnContext
   /** Working directory, e.g. a worktree. Default: the parent's. */
   cwd?: string
-  /** Names of the tools the child may use. Default: every tool the parent has. */
+  /**
+   * The tools the child may use, of those its parent has: exact names, or patterns where `*`
+   * stands for any run of characters ("mcp__*"). Default: every tool the parent has.
+   */
   tools?: string[]
-  /** Tools the child may not use, e.g. the one that spawns sub-agents once it is deep enough. */
+  /**
+   * Tools the child may not use, e.g. the one that spawns sub-agents once it is deep enough.
+   * Names or `*` patterns as in `tools`; a tool listed in both is not offered.
+   */
   excludeTools?: string[]
   /**
    * Names the child may call. Local declarations stay in their original order; excluded
@@ -84,6 +90,31 @@ export interface SpawnOptions {
   persistent?: boolean
   /** Most turns a persistent child runs; it ends after the last one. Default: no limit. */
   maxTurns?: number
+}
+
+/**
+ * Whether a tool name is one of `patterns`: exact names, or patterns where `*` stands for any
+ * run of characters, as SpawnOptions.tools and excludeTools take them.
+ */
+export function matchesToolName(patterns: Iterable<string>, name: string): boolean {
+  for (const pattern of patterns) {
+    if (pattern === name) return true
+    const parts = pattern.split("*")
+    if (parts.length === 1) continue
+    const first = parts[0] ?? ""
+    const last = parts.at(-1) ?? ""
+    const end = name.length - last.length
+    if (end < first.length || !name.startsWith(first) || !name.endsWith(last)) continue
+    let at = first.length
+    const fits = parts.slice(1, -1).every((part) => {
+      const found = name.indexOf(part, at)
+      if (found < 0 || found + part.length > end) return false
+      at = found + part.length
+      return true
+    })
+    if (fits) return true
+  }
+  return false
 }
 
 /** Longest a sub-agent's title may be. */

@@ -55,6 +55,7 @@ import {
   resultReminder,
   returnResultTool,
 } from "./subagents/structured-result.ts"
+import { ToolNames } from "./subagents/tool-names.ts"
 import { abortNetworkDrain, drainNetworkChildren } from "./subagents/transport-drain.ts"
 
 export type { SpawnedSubagent }
@@ -98,8 +99,8 @@ interface SpawnSetup {
   groups: Group[]
   base: PromptSection[]
   extra: NonNullable<SpawnOptions["extraTools"]>
-  allow: Set<string> | undefined
-  deny: Set<string>
+  allow: ToolNames | undefined
+  deny: ToolNames
   spec: ResultSpec | undefined
   store: SessionStore | undefined
   writeRoots: readonly string[] | undefined
@@ -358,8 +359,8 @@ export class AgentTree {
     // Private children preserve declarations, but mainOnly calls are still refused by Agent.
     const mainOnly = extra.find((t) => t.mainOnly)
     if (mainOnly && !ephemeral) throw new SpawnError(`${mainOnly.name} is for top-level sessions only`)
-    const allow = opts.tools ? new Set(opts.tools) : undefined
-    const deny = new Set(opts.excludeTools ?? [])
+    const allow = opts.tools ? new ToolNames(opts.tools) : undefined
+    const deny = new ToolNames(opts.excludeTools)
     // A parent's own tools (its return_result, its extra tools) are its own: never passed down.
     deny.add(RETURN_RESULT_TOOL)
     for (const name of parent.tools.ownNames()) deny.add(name)
