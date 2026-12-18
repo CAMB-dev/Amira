@@ -56,25 +56,29 @@ export type ThinkingState = {
 
 /**
  * An agent's reasoning effort, highest precedence first: the runtime override (/thinking, kept in
- * memory only), the explicit effort (a --thinking flag, or a sub-agent's inherited one, which never
- * falls back), the model's own setting, the top-level one.
+ * memory only), the explicit effort (a --thinking flag, or the one a sub-agent was started with,
+ * where "default" sends none), the model's own setting, the top-level one.
  */
 export class Thinking {
   /** An object tells "explicitly send none" apart from "no override". */
   #override: { level: ReasoningEffort | undefined } | undefined
   readonly #configured: ThinkingFor
   readonly #changed: (data: EventMap["thinking.changed"]) => void
+  /** The top-level setting, which this agent's sub-agents fall back to as well. */
+  readonly topLevel: ReasoningEffort | undefined
 
   constructor(
-    opts: Pick<AgentOptions, "thinking" | "defaultThinking" | "providerSettings" | "parentSessionId">,
+    opts: Pick<AgentOptions, "thinking" | "defaultThinking" | "providerSettings">,
     changed: (data: EventMap["thinking.changed"]) => void,
   ) {
-    this.#configured = opts.parentSessionId
-      ? () => opts.thinking
-      : (model) =>
-          opts.thinking ??
-          opts.providerSettings?.[model.provider]?.models?.find((m) => m.id === model.id)?.thinking ??
-          opts.defaultThinking
+    const explicit = opts.thinking
+    this.topLevel = opts.defaultThinking
+    this.#configured =
+      explicit !== undefined
+        ? () => (explicit === "default" ? undefined : explicit)
+        : (model) =>
+            opts.providerSettings?.[model.provider]?.models?.find((m) => m.id === model.id)?.thinking ??
+            opts.defaultThinking
     this.#changed = changed
   }
 

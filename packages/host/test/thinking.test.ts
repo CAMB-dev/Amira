@@ -3,7 +3,9 @@ import { mkdtempSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { createAi, createMockDialect, type MockStep } from "@amira/ai"
+import { defineTool, type Settings, textResult } from "@amira/api"
 import { Agent, type AgentOptions } from "../../core/src/agent.ts"
+import { ToolRegistry } from "../../core/src/tool-registry.ts"
 import { validateSettings } from "../src/config/schema.ts"
 import { AgentTree } from "../src/subagents.ts"
 
@@ -49,6 +51,16 @@ test.each(["invalid", "", null, 3, { effort: "high" }])(
   },
 )
 
+test("validates a role's thinking, including default", () => {
+  const input: Settings = {
+    agents: { explorer: { thinking: "low" }, coder: { model: "mock/think", thinking: "default" } },
+  }
+  expect(validateSettings(input, "settings.json")).toEqual({ settings: input, warnings: [] })
+  expect(() => validateSettings({ agents: { explorer: { thinking: "ultra" } } }, "settings.json")).toThrow(
+    "agents.explorer.thinking",
+  )
+})
+
 test.each([...levels])("main conversation requests send configured thinking %s", async (thinking) => {
   const { agent, mock } = setup({ defaultThinking: thinking })
   expect((await agent.prompt("hello")).reason).toBe("done")
@@ -87,7 +99,7 @@ test("per-model effort follows model switches and falls back to the top-level se
 })
 
 test.each(["fresh", "fork"] as const)(
-  "%s children inherit the parent's resolved effort even on another model",
+  "%s children on another model use that model's own setting, not the parent's effort",
   async (context) => {
     const { agent, tree, mock } = setup({
       defaultThinking: "low",
@@ -102,58 +114,106 @@ test.each(["fresh", "fork"] as const)(
     })
     const child = tree.spawn(agent, { prompt: "work", model: "mock/other", context })
     expect((await child.result()).status).toBe("done")
-    expect(mock.requests[0]?.reasoning).toEqual({ effort: "xhigh" })
+    expect(mock.requests[0]?.reasoning).toEqual({ effort: "medium" })
   },
 )
 
-test("a non-thinking child omits the inherited effort", async () => {
-  const { agent, tree, mock } = setup({ thinking: "max" })
-  expect((await tree.spawn(agent, { prompt: "work", model: "mock/plain" }).result()).status).toBe("done")
+test("a child whose model has no setting falls back to the top-level one", async () => {
+  const { agent, tree, mock } = setup({
+    defaultThinking: "low",
+    providerSettings: { mock: { models: [{ id: "think", thinking: "xhigh" }] } },
+  })
+  expect((await tree.spawn(agent, { prompt: "work", model: "mock/other" }).result()).status).toBe("done")
+  expect(mock.requests[0]?.reasoning).toEqual({ effort: "low" })
+})
+
+test("a non-thinking child sends no effort, whatever it was started with", async () => {
+  const { agent, tree, mock } = setup({ defaultThinking: "max" })
+  const child = tree.spawn(agent, { prompt: "work", model: "mock/plain", thinking: "high" })
+  expect((await child.result()).status).toBe("done")
   expect(mock.requests[0]).not.toHaveProperty("reasoning")
 })
 
-test("an unset parent leaves its child effort unset even when the child's model has a setting", async () => {
+test("a child's model setting applies even when its parent has no effort", async () => {
   const { agent, tree, mock } = setup({
     providerSettings: { mock: { models: [{ id: "other", thinking: "high" }] } },
   })
   expect((await tree.spawn(agent, { prompt: "work", model: "mock/other" }).result()).status).toBe("done")
-  expect(mock.requests[0]).not.toHaveProperty("reasoning")
-})
-
-test("a thinking child inherits the configured effort from a non-thinking parent", async () => {
-  const { agent, ai, tree, mock } = setup({ thinking: "max" })
-  agent.setModel(ai.model("mock/plain"))
-  expect((await tree.spawn(agent, { prompt: "work", model: "mock/think" }).result()).status).toBe("done")
-  expect(mock.requests[0]?.reasoning).toEqual({ effort: "max" })
+  expect(mock.requests[0]?.reasoning).toEqual({ effort: "high" })
 })
 
 test.each(["fresh", "fork"] as const)(
-  "%s children spawned after an override inherit the new effort, including default",
+  "%s children do not follow the parent's --thinking flag or /thinking override",
   async (context) => {
-    const { agent, ai, tree, mock } = setup(
+    const { agent, tree, mock } = setup(
       {
         thinking: "high",
         defaultThinking: "low",
         providerSettings: { mock: { models: [{ id: "other", thinking: "medium" }] } },
       },
-      Array.from({ length: 4 }, () => ({ text: "done" })),
+      Array.from({ length: 3 }, () => ({ text: "done" })),
     )
-    const spawn = async () => {
-      const child = tree.spawn(agent, { prompt: "work", model: "mock/other", context })
+    const spawn = async (model: string) => {
+      const child = tree.spawn(agent, { prompt: "work", model, context })
       expect((await child.result()).status).toBe("done")
     }
-    await spawn()
+    await spawn("mock/other")
     agent.thinking.set("xhigh", agent.model)
-    await spawn()
-    agent.setModel(ai.model("mock/plain"))
-    agent.thinking.set("max", agent.model)
-    await spawn()
+    await spawn("mock/other")
     agent.thinking.set(undefined, agent.model)
-    await spawn()
-    expect(mock.requests.map((r) => r.reasoning?.effort)).toEqual(["high", "xhigh", "max", undefined])
-    expect(mock.requests[3]).not.toHaveProperty("reasoning")
+    await spawn("mock/think")
+    expect(mock.requests.map((r) => r.reasoning?.effort)).toEqual(["medium", "medium", "low"])
   },
 )
+
+test("a spawn's own thinking wins over every setting, and default sends none", async () => {
+  const { agent, tree, mock } = setup(
+    {
+      defaultThinking: "low",
+      providerSettings: { mock: { models: [{ id: "other", thinking: "medium" }] } },
+    },
+    Array.from({ length: 3 }, () => ({ text: "done" })),
+  )
+  const child = tree.spawn(agent, { prompt: "work", model: "mock/other", thinking: "max" })
+  expect((await child.result()).status).toBe("done")
+  const quiet = tree.spawn(agent, { prompt: "work", model: "mock/other", thinking: "default" })
+  expect((await quiet.result()).status).toBe("done")
+  expect(mock.requests[0]?.reasoning).toEqual({ effort: "max" })
+  expect(mock.requests[1]).not.toHaveProperty("reasoning")
+  expect(() => tree.spawn(agent, { prompt: "work", thinking: "ultra" as "max" })).toThrow(
+    'thinking must be one of low, medium, high, xhigh, max, default, got "ultra"',
+  )
+})
+
+test("a grandchild resolves its effort the same way as a child", async () => {
+  const tools = new ToolRegistry()
+  tools.register(
+    defineTool({
+      name: "delegate",
+      description: "delegate",
+      parameters: { type: "object" },
+      execute: async (_params, ctx) => {
+        const grandchild = ctx.session!.spawn!({ prompt: "deeper", model: "mock/other" })
+        return textResult((await grandchild.result()).status)
+      },
+    }),
+    "test",
+  )
+  const { agent, tree, mock } = setup(
+    {
+      tools,
+      defaultThinking: "low",
+      providerSettings: { mock: { models: [{ id: "other", thinking: "medium" }] } },
+    },
+    [{ toolCalls: [{ name: "delegate", args: {} }] }, { text: "deep" }, { text: "done" }],
+  )
+  expect((await tree.spawn(agent, { prompt: "work", thinking: "max" }).result()).status).toBe("done")
+  expect(mock.requests.map((r) => `${r.model.id}:${r.reasoning?.effort}`)).toEqual([
+    "think:max",
+    "other:medium",
+    "think:max",
+  ])
+})
 
 test("compaction does not inherit the main conversation's effort", async () => {
   const { agent, mock } = setup({ thinking: "max", compaction: { auto: false, keepTurns: 1 } }, [

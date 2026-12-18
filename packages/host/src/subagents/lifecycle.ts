@@ -1,7 +1,27 @@
+import type { Ai, ModelInfo } from "@amira/ai"
+import type { SpawnOptions } from "@amira/api"
 import type { AgentTreeHost } from "@amira/core/internal"
 
 /** spawn refused: too deep, budget spent, a group's limit reached or an unknown model. */
 export class SpawnError extends Error {}
+
+/** What SpawnOptions.thinking accepts; extensions pass on what a model or a file said. */
+const SPAWN_THINKING: ReadonlySet<string> = new Set(["low", "medium", "high", "xhigh", "max", "default"])
+
+/** The model a child runs on: the one its spawn names, else its parent's. Refuses an unknown model or effort. */
+export function spawnModel(ai: Ai, parent: ModelInfo, opts: SpawnOptions): ModelInfo {
+  if (opts.thinking !== undefined && !SPAWN_THINKING.has(opts.thinking)) {
+    throw new SpawnError(
+      `thinking must be one of ${[...SPAWN_THINKING].join(", ")}, got "${String(opts.thinking)}"`,
+    )
+  }
+  if (!opts.model) return parent
+  try {
+    return ai.model(opts.model)
+  } catch (err) {
+    throw new SpawnError(err instanceof Error ? err.message : String(err))
+  }
+}
 
 const scopes = new WeakMap<AgentTreeHost, ScopeAdmission>()
 

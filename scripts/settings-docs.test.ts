@@ -135,6 +135,7 @@ describe("settings reference", () => {
       "providers.<id>.models[].tools.edit",
       "compact.model",
       "agents.<role>.model",
+      "agents.<role>.thinking",
       "mcpServers.<name>.type",
       "tui.shimmer",
     ])

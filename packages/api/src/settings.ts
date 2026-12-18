@@ -138,8 +138,11 @@ export interface Settings {
   skills?: { dirs?: string[] }
   /** The web_search and web_fetch tools. Hide them with tools.disabled. */
   web?: WebSettings
-  /** Per sub-agent role (D61): the model it runs on, ahead of the role file's. */
-  agents?: Record<string, { model?: string }>
+  /**
+   * Per sub-agent role (D61, D144): the model it runs on and its reasoning effort, ahead of the
+   * role file's. `thinking: "default"` sends no effort for the role.
+   */
+  agents?: Record<string, { model?: string; thinking?: ReasoningEffort | "default" }>
   /**
    * Nesting depth (D15, DEFAULT_SUBAGENT_MAX_DEPTH) and children running at once in the
    * whole agent tree (D63, DEFAULT_SUBAGENT_MAX_CONCURRENT).
