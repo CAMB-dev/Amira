@@ -180,7 +180,9 @@ export async function startChild(
   const role = task.role ? deps.roles().get(task.role) : undefined
   // What the model wrote is checked before anything is set up for the child.
   const tools = taskTools(role, task.tools)
-  if (task.thinking !== undefined && !THINKING_LEVELS.includes(task.thinking)) {
+  // Models fill optional fields with null or "": that asks for nothing.
+  const asked = task.thinking || undefined
+  if (asked !== undefined && !THINKING_LEVELS.includes(asked)) {
     throw new Error(`"thinking" must be one of ${THINKING_LEVELS.join(", ")}`)
   }
   const isolation = task.isolation ?? role?.isolation ?? "none"
@@ -225,7 +227,7 @@ export async function startChild(
   // A child that could not spawn further hides the tools that would try (D15).
   const deep = session.depth + 1 >= session.maxDepth
   const model = roleModel(role, task.model, deps.api.settings.agents)
-  const thinking = roleThinking(role, task.thinking, deps.api.settings.agents)
+  const thinking = roleThinking(role, asked, deps.api.settings.agents)
   let child: ChildSession
   try {
     child = session.spawn!({

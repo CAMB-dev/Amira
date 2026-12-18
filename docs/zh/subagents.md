@@ -42,9 +42,9 @@ Report missing cases with file paths and concrete examples.
 
 frontmatter 支持 `name`、`description`、`model`、`thinking`、`tools`、`disallowedTools` 和 `isolation`。名称默认取文件名；`model` 使用 provider/model；`thinking` 为推理强度或 `default`；`isolation` 为 `none` 或 `worktree`。正文成为角色指令。
 
-`tools` 列出角色可以使用的工具，`disallowedTools` 列出不能使用的工具；两者都可以是列表或逗号分隔的字符串。只写 `disallowedTools` 时，角色获得父 agent 的全部工具（包括之后由扩展或 MCP 服务器添加的），只去掉列出的那些。同时出现在两个列表中的工具不提供。每一项可以是准确的工具名，也可以是用 `*` 代表任意一段字符的模式，例如 `mcp__*` 或 `*_search`。角色不能重新启用父会话中已禁用的工具。
+`tools` 列出角色可以使用的工具，`disallowedTools` 列出不能使用的工具；两者都可以是列表或逗号分隔的字符串。只写 `disallowedTools` 时，角色获得父 agent 的全部工具（包括之后由扩展或 MCP 服务器添加的），只去掉列出的那些。同时出现在两个列表中的工具不提供。每一项可以是准确的工具名，也可以是用 `*` 代表任意一段字符的模式，例如 `mcp__*` 或 `mcp__*__write`；在 YAML 中，以 `*` 开头的模式要加引号。角色不能重新启用父会话中已禁用的工具。当 `tools` 放行了按需加载的工具（例如 MCP 工具）时，角色同时获得用来加载它们的 `tool_search`，除非 `disallowedTools` 列出了它。provider 内置的网页搜索不是本地工具，不受这两个列表控制。
 
-任务可以用 `tools`（准确工具名的列表）进一步收窄角色的工具，但不能加入角色不允许的工具：这样的任务不会启动，并会告诉 agent 原因。
+任务可以用 `tools`（准确工具名的非空列表）进一步收窄角色的工具，但不能加入角色不允许的工具：这样的任务不会启动，并会告诉 agent 原因。
 
 ## 后台运行与限制
 

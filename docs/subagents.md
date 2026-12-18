@@ -42,9 +42,9 @@ Report missing cases with file paths and concrete examples.
 
 Frontmatter supports `name`, `description`, `model`, `thinking`, `tools`, `disallowedTools` and `isolation`. The name defaults to the filename; `model` uses provider/model, `thinking` is a reasoning effort or `default`, and `isolation` accepts `none` or `worktree`. The body becomes the role's instructions.
 
-`tools` lists the tools the role may use, and `disallowedTools` the ones it may not; each can be a list or a comma-separated string. With only `disallowedTools`, the role gets every tool of its parent except those, including tools added later by extensions or MCP servers. A tool in both lists is not offered. An entry is an exact tool name or a pattern where `*` stands for any run of characters, such as `mcp__*` or `*_search`. A role does not enable tools disabled in the parent session.
+`tools` lists the tools the role may use, and `disallowedTools` the ones it may not; each can be a list or a comma-separated string. With only `disallowedTools`, the role gets every tool of its parent except those, including tools added later by extensions or MCP servers. A tool in both lists is not offered. An entry is an exact tool name or a pattern where `*` stands for any run of characters, such as `mcp__*` or `mcp__*__write`; in YAML, quote a pattern that starts with `*`. A role does not enable tools disabled in the parent session. When `tools` lets through tools that load on demand, such as MCP tools, the role also gets `tool_search` to load them, unless `disallowedTools` names it. A provider's built-in web search is not a local tool and is not removed by these lists.
 
-A task can narrow its role's tools further with `tools`, a list of exact tool names. It cannot add a tool the role does not allow: such a task does not start, and the agent is told why.
+A task can narrow its role's tools further with `tools`, a non-empty list of exact tool names. It cannot add a tool the role does not allow: such a task does not start, and the agent is told why.
 
 ## Background runs and limits
 

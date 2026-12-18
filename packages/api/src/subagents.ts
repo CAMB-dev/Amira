@@ -34,7 +34,10 @@ export interface SpawnOptions {
   cwd?: string
   /**
    * The tools the child may use, of those its parent has: exact names, or patterns where `*`
-   * stands for any run of characters ("mcp__*"). Default: every tool the parent has.
+   * stands for any run of characters ("mcp__*"). Default: every tool the parent has. With a
+   * list, the tool that loads deferred tools (tool_search) is still offered while the list lets
+   * a deferred tool through, unless `excludeTools` names it. The provider's hosted web search is
+   * governed by `callableTools`, not by these lists.
    */
   tools?: string[]
   /**

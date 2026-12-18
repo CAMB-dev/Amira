@@ -489,7 +489,7 @@ test("a role's blacklist and a task's tools decide what the child is offered", a
                   name: "agent",
                   args: {
                     tasks: [
-                      task("by blacklist", { role: "careful" }),
+                      task("by blacklist", { role: "careful", tools: [], thinking: null }),
                       task("narrowed", { role: "careful", tools: ["read"] }),
                       task("explorer narrowed", { role: "explorer", tools: ["read"] }),
                       task("no role", { tools: ["write"] }),

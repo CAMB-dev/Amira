@@ -438,7 +438,8 @@ export class AgentTree {
         parent.tools,
         // A private child's declarations stay close to its parent's; execution is gated separately.
         (n) =>
-          (allow?.has(n) ?? true) &&
+          // The loader of deferred tools comes with a list: it only loads what the list allows.
+          (!allow || allow.has(n) || parent.tools.get(n)?.traits?.toolSearch === true) &&
           !deny.has(n) &&
           (ephemeral || parent.tools.get(n)?.mainOnly !== true) &&
           (!this.restricted ||

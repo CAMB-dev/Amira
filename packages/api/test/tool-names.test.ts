@@ -21,6 +21,11 @@ test("* stands for any run of characters, also none, anywhere in the pattern", (
   expect(matchesToolName(["a*a"], "aa")).toBe(true)
   expect(matchesToolName(["a*b*c"], "a-b-b-c")).toBe(true)
   expect(matchesToolName(["a*bc*c"], "abc")).toBe(false)
+  expect(matchesToolName(["ab*ba"], "aba")).toBe(false)
+  expect(matchesToolName(["ab*ba"], "abba")).toBe(true)
+  expect(matchesToolName(["mcp__**"], "mcp__x")).toBe(true)
+  expect(matchesToolName([""], "read")).toBe(false)
+  expect(matchesToolName([""], "")).toBe(true)
 })
 
 test("other characters are literal, and names are case-sensitive", () => {

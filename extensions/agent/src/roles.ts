@@ -199,10 +199,11 @@ export function roleThinking(
 /**
  * The tools a task's child is given (D145): its role's, or the ones the task names. A task can
  * only take tools away, so it names exact tools, each one its role would have allowed. Throws
- * with what to change otherwise.
+ * with what to change otherwise. An empty list counts as none given.
  */
 export function taskTools(role: Role | undefined, asked: unknown): string[] | undefined {
-  if (asked === undefined || asked === null) return role?.tools
+  // An empty list is what a model writes for "nothing to say", not a request for no tools.
+  if (asked === undefined || asked === null || (Array.isArray(asked) && !asked.length)) return role?.tools
   if (!Array.isArray(asked) || !asked.every((name) => typeof name === "string")) {
     throw new Error('"tools" must be a list of tool names')
   }

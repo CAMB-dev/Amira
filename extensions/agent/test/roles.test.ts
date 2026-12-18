@@ -119,7 +119,9 @@ test("a task's tools can only narrow its role's", () => {
   )
   expect(taskTools(role, undefined)).toEqual(["read", "grep", "mcp__*"])
   expect(taskTools(role, ["read", "mcp__docs__search"])).toEqual(["read", "mcp__docs__search"])
-  expect(taskTools(role, [])).toEqual([])
+  // What a model writes for "nothing to say" is not a request for a child without tools.
+  expect(taskTools(role, [])).toEqual(["read", "grep", "mcp__*"])
+  expect(taskTools(role, null)).toEqual(["read", "grep", "mcp__*"])
   expect(() => taskTools(role, ["read", "bash"])).toThrow("the r role does not allow bash")
   expect(() => taskTools(role, ["mcp__docs__write"])).toThrow("the r role does not allow mcp__docs__write")
   expect(() => taskTools(role, ["mcp__*"])).toThrow('"tools" takes exact tool names, not patterns (mcp__*)')

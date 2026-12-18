@@ -483,6 +483,50 @@ test("a child's tool lists take * patterns, and an excluded tool stays out", asy
   expect(await offered({ tools: [] })).toEqual([])
 })
 
+test("a tool list that lets deferred tools through keeps the tool that loads them", async () => {
+  const { root, tree, tools, mock } = await setup(() => ({ text: "ok" }))
+  const stub = (name: string, extra: Record<string, unknown> = {}) =>
+    tools.register(
+      defineTool({
+        name,
+        description: name,
+        parameters: { type: "object" },
+        execute: async () => textResult(""),
+        ...extra,
+      }),
+      "t",
+    )
+  stub("read")
+  stub("tool_search", { traits: { toolSearch: true } })
+  stub("mcp__docs__search", { exposure: "deferred" })
+  stub("secret", { mainOnly: true })
+  const child = async (opts: { tools?: string[]; excludeTools?: string[] }) => {
+    await tree.spawn(root, { prompt: "p", ...opts }).result()
+    const request = mock.requests.at(-1)!
+    return {
+      offered: request.tools?.map((t) => t.name),
+      listsDeferred: request.systemPrompt.includes("mcp__docs__search"),
+    }
+  }
+  // MCP tools are deferred: listing them is of no use without the loader.
+  expect(await child({ tools: ["read", "mcp__*"] })).toEqual({
+    offered: ["read", "tool_search"],
+    listsDeferred: true,
+  })
+  expect(await child({ tools: ["mcp__docs__search"] })).toEqual({
+    offered: ["tool_search"],
+    listsDeferred: true,
+  })
+  // Nothing deferred gets through, so there is nothing to load.
+  expect(await child({ tools: ["read"] })).toEqual({ offered: ["read"], listsDeferred: false })
+  // An explicit exclusion wins, and "*" is no way around a top-level-only tool.
+  expect(await child({ tools: ["read", "mcp__*"], excludeTools: ["*_search"] })).toEqual({
+    offered: ["read"],
+    listsDeferred: false,
+  })
+  expect((await child({ tools: ["*"] })).offered).toEqual(["read", "tool_search"])
+})
+
 test("a child's approval request goes to the parent's model (D14)", async () => {
   const { root, tree, interceptors, tools, events, bus } = await setup((req) => {
     const last = req.messages.at(-1)
