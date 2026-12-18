@@ -22,7 +22,7 @@ explorer 和 reviewer 的工具列表受到限制，指令要求 shell 命令只
 
 模型选择优先级为：任务的 `model`、设置中的 `agents.<role>.model`、角色文件的 `model`，最后是父 agent 的模型。参见[设置](settings.md)。
 
-推理强度按同样的顺序选择，并且不继承父 agent 的强度：任务的 `thinking`、设置中的 `agents.<role>.thinking`、角色文件的 `thinking`。都没有时，子 agent 使用所用模型的 `thinking` 设置，其次是顶层的 `thinking` 设置。可用的值为 `low`、`medium`、`high`、`xhigh`、`max` 和 `default`；`default` 不发送强度，沿用服务端默认值。通过 `--thinking` 或 `/thinking` 为主会话选择的强度只对主会话生效。
+推理强度按同样的顺序选择，并且不继承父 agent 的强度：任务的 `thinking`、设置中的 `agents.<role>.thinking`、角色文件的 `thinking`。都没有时，子 agent 使用所用模型的 `thinking` 设置，其次是顶层的 `thinking` 设置。可用的值为 `low`、`medium`、`high`、`xhigh`、`max` 和 `default`；`default` 不发送强度，沿用服务端默认值。通过 `--thinking` 或 `/thinking` 为主会话选择的强度只对主会话生效。有一个例外：沿用父 agent 模型且没有指定强度的 `fork` 子 agent 保持父 agent 当前的强度，因为换一个强度的请求无法命中 fork 要复用的 prompt 缓存。
 
 ### 自定义角色
 

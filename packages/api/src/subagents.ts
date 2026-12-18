@@ -24,7 +24,8 @@ export interface SpawnOptions {
   /**
    * Reasoning effort for a thinking model; "default" sends none and leaves it to the server.
    * Default: the setting of the child's own model, then the top-level `thinking` setting. The
-   * parent's effort is not inherited.
+   * parent's effort is not inherited, except by a `fork` left on the parent's model, which
+   * keeps it so its requests still hit the parent's prompt cache.
    */
   thinking?: ReasoningEffort | "default"
   /** Default "fresh". */

@@ -162,9 +162,34 @@ test.each(["fresh", "fork"] as const)(
     await spawn("mock/other")
     agent.thinking.set(undefined, agent.model)
     await spawn("mock/think")
-    expect(mock.requests.map((r) => r.reasoning?.effort)).toEqual(["medium", "medium", "low"])
+    // Back on the parent's model, a fork keeps the parent's choice (here: send none).
+    expect(mock.requests.map((r) => r.reasoning?.effort)).toEqual([
+      "medium",
+      "medium",
+      context === "fork" ? undefined : "low",
+    ])
   },
 )
+
+test("a fork left on its parent's model keeps the parent's effort, for the prompt cache", async () => {
+  const { agent, tree, mock } = setup(
+    {
+      thinking: "high",
+      defaultThinking: "low",
+      providerSettings: { mock: { models: [{ id: "think", thinking: "medium" }] } },
+    },
+    Array.from({ length: 4 }, () => ({ text: "done" })),
+  )
+  const spawn = async (extra: { model?: string; thinking?: "max"; context: "fresh" | "fork" }) => {
+    expect((await tree.spawn(agent, { prompt: "work", ...extra }).result()).status).toBe("done")
+  }
+  await spawn({ context: "fork" })
+  agent.thinking.set("xhigh", agent.model)
+  await spawn({ context: "fork", model: "mock/think" })
+  await spawn({ context: "fork", thinking: "max" })
+  await spawn({ context: "fresh" })
+  expect(mock.requests.map((r) => r.reasoning?.effort)).toEqual(["high", "xhigh", "max", "medium"])
+})
 
 test("a spawn's own thinking wins over every setting, and default sends none", async () => {
   const { agent, tree, mock } = setup(

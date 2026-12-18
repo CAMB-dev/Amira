@@ -162,7 +162,7 @@ Amira 启动时从 JSON 文件读取设置。所有键都是可选的，没写�
 | 键 | 类型 | 默认值 | 说明 | 仅用户文件 |
 | --- | --- | --- | --- | --- |
 | `model` | `string` | 无 | 默认模型，格式为 `"provider/model"`。未设置时，Amira 使用恢复的会话上次用的模型；只配置了一个 provider 时则用它的第一个模型。`--model` 和 `AMIRA_MODEL` 只在单次运行中覆盖；交互式 `/model` 的更改会保存模型和思考设置（见[保存模型与思考设置](#保存模型与思考设置)）。 |  |
-| `thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | 无 | 对 `caps.thinking` 为真的模型，设置主对话请求的推理强度。未设置或设为 `"default"` 时沿用服务端默认强度，不会关闭思考。`"default"` 覆盖之前各层的顶层设置。模型的 `thinking` 仍优先于此项，`--thinking` 在单次运行中优先于两者。交互式 `/thinking` 的更改会保存模型和思考设置；`/thinking default` 保存 `"default"`。子 agent 不继承通过 `--thinking` 或 `/thinking` 选中的档位：各自使用自己的设置（见 `agents.<role>.thinking`），其次是所用模型的 `thinking`，最后是此项。标题生成和上下文压缩不发送强度。 |  |
+| `thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | 无 | 对 `caps.thinking` 为真的模型，设置主对话请求的推理强度。未设置或设为 `"default"` 时沿用服务端默认强度，不会关闭思考。`"default"` 覆盖之前各层的顶层设置。模型的 `thinking` 仍优先于此项，`--thinking` 在单次运行中优先于两者。交互式 `/thinking` 的更改会保存模型和思考设置；`/thinking default` 保存 `"default"`。子 agent 不继承通过 `--thinking` 或 `/thinking` 选中的档位（沿用同一模型的 `fork` 除外）：各自使用自己的设置（见 `agents.<role>.thinking`），其次是所用模型的 `thinking`，最后是此项。标题生成和上下文压缩不发送强度。 |  |
 | `fastMode` | `boolean` | 无 | 在支持的模型和端点上请求快速/优先服务；未设置时关闭。交互式 `/fast` 更改会保存；不支持的模型保留偏好但不发送该参数。子 agent 会继承此设置。切换速度可能使提示缓存失效。溢价未知时使用明确标注的标准价格估算。 |  |
 | `shell` | `"auto" \| "bash" \| "powershell"` | `"auto"` | Windows 上模型可用的 shell 工具：`"auto"` 同时提供 `bash` 和 `powershell`，`"bash"` 或 `"powershell"` 会隐藏另一个。其他平台只有 `bash`。`--shell` 优先。 |  |
 | `tools.disabled` | `string[]` | `[]` | 对模型隐藏的工具名。`--disable-tools` 在单次运行中替换这个列表，`/tools` 只修改当前会话。 |  |
@@ -341,7 +341,7 @@ Amira 没有内置 provider：每个条目都需要 `dialect` 和 `baseUrl`，�
 | --- | --- | --- | --- | --- |
 | `agents` | `Record<string, object>` | 无 | 按角色名配置的子 agent 设置。 |  |
 | `agents.<role>.model` | `string` | 取角色文件中的设置，否则沿用父 agent 的模型 | 该角色使用的模型，格式为 `"provider/model"`。任务中指定的模型优先。 |  |
-| `agents.<role>.thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | 取角色文件中的设置，否则取所用模型的 `thinking`，再否则取顶层 `thinking` | 该角色使用的推理强度，仅对 `caps.thinking` 为真的模型生效。`"default"` 不发送强度，沿用服务端默认值。任务中指定的强度优先。不继承父 agent 的强度。 |  |
+| `agents.<role>.thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | 取角色文件中的设置，否则取所用模型的 `thinking`，再否则取顶层 `thinking` | 该角色使用的推理强度，仅对 `caps.thinking` 为真的模型生效。`"default"` 不发送强度，沿用服务端默认值。任务中指定的强度优先。不继承父 agent 的强度（沿用同一模型的 `fork` 除外）。 |  |
 | `subagents.maxDepth` | `number` | `2` | 子 agent 的最大嵌套深度。 |  |
 | `subagents.maxConcurrent` | `number` | `4` | 整个 agent 树中同时运行的子 agent 数上限，其余的排队等待。必须是至少为 1 的整数；无效值会发出警告并使用默认值，即使优先级较低的文件中已有有效值。 |  |
 | `subagents.background` | `boolean` | `true` | 除非调用另有说明，主会话的 `agent` 工具在后台运行子 agent，结果以消息形式返回。 |  |

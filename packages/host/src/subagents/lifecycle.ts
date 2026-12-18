@@ -1,5 +1,6 @@
 import type { Ai, ModelInfo } from "@amira/ai"
 import type { SpawnOptions } from "@amira/api"
+import type { Agent } from "@amira/core"
 import type { AgentTreeHost } from "@amira/core/internal"
 
 /** spawn refused: too deep, budget spent, a group's limit reached or an unknown model. */
@@ -7,6 +8,18 @@ export class SpawnError extends Error {}
 
 /** What SpawnOptions.thinking accepts; extensions pass on what a model or a file said. */
 const SPAWN_THINKING: ReadonlySet<string> = new Set(["low", "medium", "high", "xhigh", "max", "default"])
+
+/**
+ * A child's effort is its own (D144): the one it was started with, else its model's setting,
+ * else the top-level one; its parent's /thinking choice stays the parent's. Only a fork left on
+ * its parent's model keeps the parent's effort, since a request with another effort misses the
+ * prompt cache the fork exists to reuse.
+ */
+export function childThinking(parent: Agent, model: ModelInfo, opts: SpawnOptions) {
+  const sameModel = model.provider === parent.model.provider && model.id === parent.model.id
+  if (!opts.thinking && opts.context === "fork" && sameModel) return parent.thinking.passOn(model)
+  return { ...(opts.thinking ? { thinking: opts.thinking } : {}), defaultThinking: parent.thinking.topLevel }
+}
 
 /** The model a child runs on: the one its spawn names, else its parent's. Refuses an unknown model or effort. */
 export function spawnModel(ai: Ai, parent: ModelInfo, opts: SpawnOptions): ModelInfo {

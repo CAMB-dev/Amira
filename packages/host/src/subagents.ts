@@ -41,7 +41,7 @@ import { Child, Group, type SpawnedSubagent } from "./subagents/child.ts"
 import { ParentConsultant, parseParentAnswers } from "./subagents/consult-parent.ts"
 import { followChild, metaOf, parentMeta } from "./subagents/events.ts"
 import { finalText, forkHistory } from "./subagents/fork.ts"
-import { SpawnError, scopeAdmission, spawnModel } from "./subagents/lifecycle.ts"
+import { childThinking, SpawnError, scopeAdmission, spawnModel } from "./subagents/lifecycle.ts"
 import { overlaps } from "./subagents/paths.ts"
 import { childQuestionRouting, hasHumanRouting } from "./subagents/question-routing.ts"
 import { runRoot, runSide } from "./subagents/root.ts"
@@ -413,10 +413,7 @@ export class AgentTree {
       model,
       cwd,
       providerSettings: parent.providerSettings,
-      // A child's effort is its own (D144): the one it was started with, else its model's
-      // setting, else the top-level one. The parent's /thinking choice stays the parent's.
-      ...(opts.thinking ? { thinking: opts.thinking } : {}),
-      ...(parent.thinking.topLevel ? { defaultThinking: parent.thinking.topLevel } : {}),
+      ...childThinking(parent, model, opts),
       fastMode: parent.fastMode && hasFastMode(model),
       fileRewindSettings: parent.fileRewindSettings,
       // A child whose directory overlaps the parent's writes the same files: one journal, one

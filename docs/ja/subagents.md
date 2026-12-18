@@ -22,7 +22,7 @@ explorer と reviewer のロールには、制限されたツール一覧と、�
 
 モデルの優先順位は、タスクの `model`、設定の `agents.<role>.model`、ロールファイルの `model`、親のモデルの順です。[設定](settings.md)を参照してください。
 
-推論の強度も同じ順序で決まり、親の強度は引き継ぎません。タスクの `thinking`、設定の `agents.<role>.thinking`、ロールファイルの `thinking` の順です。いずれも指定がない場合、子は使用するモデルの `thinking` 設定、次にトップレベルの `thinking` 設定を使います。指定できる値は `low`、`medium`、`high`、`xhigh`、`max`、`default` です。`default` では強度を送信せず、サーバーに任せます。`--thinking` や `/thinking` でメインセッションに選択した強度は、メインセッションにだけ適用されます。
+推論の強度も同じ順序で決まり、親の強度は引き継ぎません。タスクの `thinking`、設定の `agents.<role>.thinking`、ロールファイルの `thinking` の順です。いずれも指定がない場合、子は使用するモデルの `thinking` 設定、次にトップレベルの `thinking` 設定を使います。指定できる値は `low`、`medium`、`high`、`xhigh`、`max`、`default` です。`default` では強度を送信せず、サーバーに任せます。`--thinking` や `/thinking` でメインセッションに選択した強度は、メインセッションにだけ適用されます。例外が一つあります。親と同じモデルを使い、強度を指定していない `fork` の子は、親の現在の強度をそのまま使います。強度が異なるリクエストでは、fork が再利用するプロンプトキャッシュにヒットしないためです。
 
 ### カスタムロール
 

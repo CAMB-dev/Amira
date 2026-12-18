@@ -86,8 +86,9 @@ export class Thinking {
   readonly for: ThinkingFor = (model) => (this.#override ? this.#override.level : this.#configured(model))
 
   /**
-   * For a conversation run on this agent's behalf (not a sub-agent, which resolves its own):
-   * it keeps this agent's effort on `model`, and its sub-agents fall back as this agent's do.
+   * For a conversation that continues this agent's own (one run on its behalf, or a fork on its
+   * model; other sub-agents resolve their own): it keeps this agent's effort on `model`, and its
+   * sub-agents fall back as this agent's do.
    */
   passOn(model: ModelInfo): Required<Pick<AgentOptions, "thinking">> & Pick<AgentOptions, "defaultThinking"> {
     return { thinking: this.for(model) ?? "default", defaultThinking: this.topLevel }
