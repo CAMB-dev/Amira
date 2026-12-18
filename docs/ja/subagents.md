@@ -22,6 +22,8 @@ explorer と reviewer のロールには、制限されたツール一覧と、�
 
 モデルの優先順位は、タスクの `model`、設定の `agents.<role>.model`、ロールファイルの `model`、親のモデルの順です。[設定](settings.md)を参照してください。
 
+推論の強度も同じ順序で決まり、親の強度は引き継ぎません。タスクの `thinking`、設定の `agents.<role>.thinking`、ロールファイルの `thinking` の順です。いずれも指定がない場合、子は使用するモデルの `thinking` 設定、次にトップレベルの `thinking` 設定を使います。指定できる値は `low`、`medium`、`high`、`xhigh`、`max`、`default` です。`default` では強度を送信せず、サーバーに任せます。`--thinking` や `/thinking` でメインセッションに選択した強度は、メインセッションにだけ適用されます。
+
 ### カスタムロール
 
 ロールファイルは、ユーザーディレクトリの `agents/` フォルダー、またはプロジェクトの `.amira/agents/` フォルダーに置く Markdown ファイルです。同じ名前のロールでは、プロジェクトのロールがユーザーのロールを上書きし、ユーザーのロールが組み込みロールを上書きします。frontmatter が不正なファイルは、報告してスキップします。
@@ -38,7 +40,7 @@ Review the tests named in the task. Do not edit files.
 Report missing cases with file paths and concrete examples.
 ```
 
-frontmatter は `name`、`description`、`model`、`tools`、`isolation` に対応しています。名前のデフォルト値はファイル名です。`model` は provider/model の形式を使います。`tools` はリストまたはカンマ区切りの文字列にでき、`isolation` には `none` または `worktree` を指定できます。本文は、そのロールの指示になります。ロールによって、親セッションで無効になっているツールが有効になることはありません。
+frontmatter は `name`、`description`、`model`、`thinking`、`tools`、`isolation` に対応しています。名前のデフォルト値はファイル名です。`model` は provider/model の形式を使います。`thinking` には推論の強度または `default` を指定します。`tools` はリストまたはカンマ区切りの文字列にでき、`isolation` には `none` または `worktree` を指定できます。本文は、そのロールの指示になります。ロールによって、親セッションで無効になっているツールが有効になることはありません。
 
 ## バックグラウンド実行と制限
 

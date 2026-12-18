@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { BUILTIN_ROLES, loadRoles, parseRole, roleModel } from "../src/roles.ts"
+import { BUILTIN_ROLES, loadRoles, parseRole, roleModel, roleThinking } from "../src/roles.ts"
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "amira-roles-"))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -80,4 +80,21 @@ test("role model: the call, then settings agents.<role>.model, then the role fil
   expect(roleModel(role, undefined, { other: { model: "x/y" } })).toBe("file/m")
   expect(roleModel(BUILTIN_ROLES[0], undefined, undefined)).toBeUndefined()
   expect(roleModel(undefined, undefined, { r: { model: "x/y" } })).toBeUndefined()
+})
+
+test("a role file's thinking is one of the effort levels or default", () => {
+  expect(parseRole("---\nthinking: high\n---\n", "/x/a.md").thinking).toBe("high")
+  expect(parseRole("---\nthinking: default\n---\n", "/x/a.md").thinking).toBe("default")
+  expect(parseRole("---\nname: a\n---\n", "/x/a.md")).not.toHaveProperty("thinking")
+  expect(() => parseRole("---\nthinking: ultra\n---\n", "/x/a.md")).toThrow('"thinking" must be one of')
+  expect(() => parseRole("---\nthinking: 3\n---\n", "/x/a.md")).toThrow('"thinking" must be a string')
+})
+
+test("role thinking: the call, then settings agents.<role>.thinking, then the role file, else unset", () => {
+  const role = parseRole("---\nname: r\nthinking: low\n---\n", "/r.md")
+  expect(roleThinking(role, "max", { r: { thinking: "high" } })).toBe("max")
+  expect(roleThinking(role, undefined, { r: { thinking: "default" } })).toBe("default")
+  expect(roleThinking(role, undefined, { other: { thinking: "high" } })).toBe("low")
+  expect(roleThinking(BUILTIN_ROLES[0], undefined, undefined)).toBeUndefined()
+  expect(roleThinking(undefined, undefined, { r: { thinking: "high" } })).toBeUndefined()
 })
