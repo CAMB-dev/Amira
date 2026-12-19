@@ -1,48 +1,48 @@
 {
-  "version": "0.0.6-nightly.20261217",
+  "version": "0.0.6-nightly.20261219",
   "channel": "next",
   "artifacts": [
     {
       "target": "bun-darwin-arm64",
       "file": "amira-bun-darwin-arm64.tar.gz",
-      "size": 31979829,
-      "sha256": "73b62fc0db962dd494ce737515808e5143f38c901b90eb5e719f9123c4b773c2"
+      "size": 32027278,
+      "sha256": "f89835beac64263374a686a5b7aee2e219ca76719ac3980504930617fdd54996"
     },
     {
       "target": "bun-darwin-x64",
       "file": "amira-bun-darwin-x64.tar.gz",
-      "size": 34591919,
-      "sha256": "33dac551cb1389631baf53deb5b162a5d60922a0b980d3a6ad3a79dbc495a5e9"
+      "size": 34642535,
+      "sha256": "1bc26f3d58f8dfa74039527a2e549631d5d41dedff71c8c2ceaa25f8f0293311"
     },
     {
       "target": "bun-linux-arm64",
       "file": "amira-bun-linux-arm64.tar.gz",
-      "size": 42770328,
-      "sha256": "828b281b61a35ddde1e7cbb81d84862f198734b4480da1f5142d0439af815016"
+      "size": 42822760,
+      "sha256": "f9a83bc56d3457d90552e01d48a8ebf28c424d610db347aec1d84722e588cd93"
     },
     {
       "target": "bun-linux-x64",
       "file": "amira-bun-linux-x64.tar.gz",
-      "size": 42796905,
-      "sha256": "f27548dc213e738006aaf5d98d24f15c1a6d07cf9cd23bd714348ace2abfe645"
+      "size": 42845141,
+      "sha256": "3760cd31137129884077ef49f8d4d55b80d17d6e3eb1e159f9fd659922d34f6c"
     },
     {
       "target": "bun-linux-x64-baseline",
       "file": "amira-bun-linux-x64-baseline.tar.gz",
-      "size": 42796900,
-      "sha256": "38d9c55d7642deeae0d55c056ca751d9c59278723f6a86cf497070ffbd43bcd4"
+      "size": 42845873,
+      "sha256": "0b800e19632b501fbc7d8c12f210f0071f057cd19108457a5d833508969684c3"
     },
     {
       "target": "bun-windows-x64",
       "file": "amira-bun-windows-x64.zip",
-      "size": 45968214,
-      "sha256": "2dc5a898504d0810aa28b49614cdaf588e9c156c6e6a13c3101d7320cd84cd66"
+      "size": 46017354,
+      "sha256": "bf1d87209171b20b5745e9112c72c5ea5bdd08c2c0a3288b8a14c7373684acbe"
     },
     {
       "target": "bun-windows-x64-baseline",
       "file": "amira-bun-windows-x64-baseline.zip",
-      "size": 45969580,
-      "sha256": "3640fec87b62496a6ad42e2690fdf2de4fb124b9efc3af87aca6935804722001"
+      "size": 46017470,
+      "sha256": "b123473ce57a3b4e74609d2da4e6ec0405b3b4ee375f4efcc554869c7612f04a"
     }
   ]
 }
