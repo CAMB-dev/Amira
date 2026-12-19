@@ -97,7 +97,10 @@ export interface ToolSession {
   loadTools(names: string[]): string[]
   /** 0 for a top-level session, 1 for its sub-agents, and so on. */
   readonly depth: number
-  /** The deepest a sub-agent may be (D15); spawn fails beyond it. */
+  /**
+   * The deepest a sub-agent may be (D15); spawn fails beyond it. Read it when you spawn: ultra
+   * sub-agents mode changes it while on, and it is Infinity when that mode sets no limit.
+   */
   readonly maxDepth: number
   /** Host-bounded research scope: delegators must refuse shell/worktree preparation before spawning. */
   readonly restricted?: boolean
