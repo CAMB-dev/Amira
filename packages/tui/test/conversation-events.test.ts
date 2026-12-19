@@ -4,7 +4,7 @@ import type { AssistantMessage, EventEnvelope, EventMap, UserMessage } from "@am
 import type { TurnActivity } from "../src/app/activity.ts"
 import { createConversationEvents } from "../src/app/conversation-events.ts"
 import { compactionNotice } from "../src/format.ts"
-import { INTERRUPTED_NOTICE, modelErrorNotice } from "../src/transcript.ts"
+import { EMPTY_TURN_NOTICE, INTERRUPTED_NOTICE, modelErrorNotice } from "../src/transcript.ts"
 import type { CallEnd, TranscriptView } from "../src/view.ts"
 
 const prompt: UserMessage = { role: "user", content: [{ type: "text", text: "Hello" }] }
@@ -470,7 +470,7 @@ test("message end aborts unfinished streamed searches but does not start unseen 
 test("turn end shows empty, error, structured failure, and interrupted notices", () => {
   const { onEvent, view } = setup()
   onEvent(event("turn.end", { reason: "done", steps: 0 }))
-  expect(view.notice).toHaveBeenLastCalledWith("info", "No reply")
+  expect(view.notice).toHaveBeenLastCalledWith("warning", EMPTY_TURN_NOTICE)
   onEvent(event("turn.end", { reason: "error", steps: 0, error: "Unavailable" }))
   expect(view.notice).toHaveBeenLastCalledWith("error", modelErrorNotice("Unavailable"))
   onEvent(
@@ -490,14 +490,14 @@ test("turn end shows empty, error, structured failure, and interrupted notices",
   expect(view.notice).toHaveBeenLastCalledWith("interrupted", INTERRUPTED_NOTICE)
 })
 
-test("finished tool output suppresses No reply but the next turn starts empty", () => {
+test("finished tool output suppresses the empty-turn notice but the next turn starts empty", () => {
   const { onEvent, view } = setup()
   view.turnEnd.mockReturnValueOnce(true)
   onEvent(event("turn.end", { reason: "done", steps: 1 }))
   expect(view.notice).not.toHaveBeenCalled()
   onEvent(event("turn.start", { prompt }))
   onEvent(event("turn.end", { reason: "done", steps: 0 }))
-  expect(view.notice).toHaveBeenCalledWith("info", "No reply")
+  expect(view.notice).toHaveBeenCalledWith("warning", EMPTY_TURN_NOTICE)
 })
 
 test("retry and compaction events affect only owned activity and notices", () => {

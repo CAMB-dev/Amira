@@ -3,7 +3,7 @@ import type { AnyEvent, AssistantMessage, EventMap, Message, UserMessage } from 
 import { displayOutput } from "../display-history.ts"
 import { compactionNotice } from "../format.ts"
 import { replyCitations, serverToolCall } from "../server-tools.ts"
-import { INTERRUPTED_NOTICE, modelErrorNotice } from "../transcript.ts"
+import { EMPTY_TURN_NOTICE, INTERRUPTED_NOTICE, modelErrorNotice } from "../transcript.ts"
 import type { TranscriptView } from "../view.ts"
 import { statusRetryLabel, type TurnActivity } from "./activity.ts"
 
@@ -216,7 +216,7 @@ export function createConversationEvents(
         activity.setRetry(undefined)
         if (e.data.reason === "error") errorNotice(e.data)
         else if (e.data.reason === "aborted") view.notice("interrupted", INTERRUPTED_NOTICE)
-        else if (!turnShowedOutput) view.notice("info", "No reply")
+        else if (!turnShowedOutput) view.notice("warning", EMPTY_TURN_NOTICE)
         break
       case "status.changed":
         // Owner-invoked tools have no synthetic model turn to start/end the activity clock.
