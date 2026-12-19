@@ -303,6 +303,7 @@ async function run(argv: string[]): Promise<number> {
       bindOpenView: (openView) => host.bindOpenView(openView),
       agent,
       status: host.status,
+      ultraSubagents: () => session.ultra.state(),
       panels: host.panels,
       ui: host.ui,
       commands,

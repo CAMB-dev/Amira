@@ -159,7 +159,7 @@ export interface Session {
   /** Sub-agents and the budget they share with the top-level agent. */
   tree: AgentTree
   /** Ultra sub-agents mode (/ultra-subagents, --ultra-subagents, settings subagents.ultra). */
-  ultra?: UltraSubagents
+  ultra: UltraSubagents
   /**
    * A new agent on this session's bus, registries and settings, for another stored session
    * (rpc session.resume). It starts with `model`, by default the current model.
