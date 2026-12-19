@@ -44,6 +44,13 @@ export class UltraRun {
   #carriedTokens = 0
   #carriedCost = 0
   #paused = false
+  /** The tree's usage as last seen: what the run had spent when the mode turned off. */
+  #seen: Usage
+  /**
+   * Why the run was over its budget when it was last turned on or given new limits, if that
+   * call found it so (a continued run that had spent it, or a lowered budget).
+   */
+  overAtStart: string | undefined
 
   constructor(
     public limits: UltraLimits,
@@ -52,6 +59,7 @@ export class UltraRun {
   ) {
     this.#baseTokens = usageTokens(usage)
     this.#baseCost = knownUsageCost(usage) ?? 0
+    this.#seen = usage
   }
 
   /** Depth for new spawns; Infinity when unlimited. */
@@ -77,8 +85,9 @@ export class UltraRun {
   }
 
   /** The mode turned off: from here on the tree's spending is not this run's. */
-  pause(usage: Usage): void {
+  pause(): void {
     if (this.#paused) return
+    const usage = this.#seen
     this.#carriedTokens += usageTokens(usage) - this.#baseTokens
     this.#carriedCost += Math.max(0, (knownUsageCost(usage) ?? 0) - this.#baseCost)
     this.#paused = true
@@ -89,6 +98,7 @@ export class UltraRun {
     if (!this.#paused) return
     this.#baseTokens = usageTokens(usage)
     this.#baseCost = knownUsageCost(usage) ?? 0
+    this.#seen = usage
     this.#paused = false
   }
 
@@ -123,6 +133,7 @@ export class UltraRun {
     const was = this.exceeded
     this.limits = limits
     this.hooks = hooks
+    this.#seen = usage
     const spend = this.spend(usage)
     this.exceeded = overSpent(spend.tokens, spend.costUsd, limits.budget)
     return was ? undefined : this.exceeded
@@ -130,6 +141,7 @@ export class UltraRun {
 
   /** Checks what the tree used against its budget; returns why it just went over, if it did. */
   charge(usage: Usage): string | undefined {
+    this.#seen = usage
     this.hooks.usage?.()
     if (this.exceeded || !this.limits.budget) return undefined
     const spend = this.spend(usage)
@@ -140,6 +152,9 @@ export class UltraRun {
     return over
   }
 }
+
+/** The reason given to the sub-agents an ultra run started when its budget stops them. */
+export const ultraSpentReason = (over: string) => `the ultra sub-agents budget ran out (${over})`
 
 /** Limits every scope of a tree shares: the configured concurrency, and an ultra run while on. */
 export class TreeLimits {
@@ -157,26 +172,18 @@ export class TreeLimits {
     this.#apply()
   }
 
-  /**
-   * Turns a run on (continuing the last one with `resume`), or changes the limits of the one
-   * on. `over`: why the run is over its budget as of now, when this call found it so.
-   */
-  start(
-    limits: UltraLimits,
-    hooks: UltraHooks,
-    usage: Usage,
-    resume: boolean,
-  ): { run: UltraRun; over?: string } {
+  /** Turns a run on (continuing the last one with `resume`), or changes the limits of the one on. */
+  start(limits: UltraLimits, hooks: UltraHooks, usage: Usage, resume: boolean): UltraRun {
     const run = this.ultra ?? (resume ? this.#ended : undefined)
     run?.resume(usage)
-    const over = run?.relimit(limits, hooks, usage)
+    if (run) run.overAtStart = run.relimit(limits, hooks, usage)
     this.ultra = run ?? new UltraRun(limits, hooks, usage)
     this.#apply()
-    return { run: this.ultra, ...(over ? { over } : {}) }
+    return this.ultra
   }
 
-  end(usage: Usage): UltraRun | undefined {
-    this.ultra?.pause(usage)
+  end(): UltraRun | undefined {
+    this.ultra?.pause()
     this.#ended = this.ultra ?? this.#ended
     this.ultra = undefined
     this.#apply()

@@ -16,6 +16,7 @@ import {
   USER_STOP_REASON,
 } from "@amira/api"
 import type { EventBus } from "@amira/core"
+import { ultraSpentReason } from "./subagents/ultra.ts"
 import type { AgentTree, UltraRun, UltraSpend } from "./subagents.ts"
 
 /** Who turned the mode on or off from the user's side. */
@@ -284,6 +285,15 @@ export class UltraSubagents {
     this.#run = this.#opts.tree.setUltra(this.#treeLimits(), this.#hooks())
     this.#emitChanged(ULTRA_BY_SETTINGS)
     this.#notify(`Ultra sub-agents limits changed (by settings): ${this.#describe()}`)
+    this.#spentAtStart()
+  }
+
+  /** A run that comes on already over its budget (continued, or its budget lowered): say so and stop its own. */
+  #spentAtStart() {
+    const over = this.#run?.overAtStart
+    if (!over) return
+    this.#hooks().exceeded(over)
+    this.#opts.tree.stopAll(ultraSpentReason(over), true)
   }
 
   /** The extension-facing API, attributed to `extension`. */
@@ -360,6 +370,7 @@ export class UltraSubagents {
       `Ultra sub-agents mode is on (${ultraByText(by)}): ${this.#describe()} /ultra-subagents off turns it off; /ultra-subagents stop also stops running sub-agents.`,
       "warning",
     )
+    this.#spentAtStart()
   }
 
   #turnOff(by: UltraSubagentsBy) {
