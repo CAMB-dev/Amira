@@ -220,6 +220,8 @@ amira
 | `notify`, `reportError` | 通知を表示するか、バックグラウンドでの失敗を報告します |
 | `registerFileRestoration` | 巻き戻し時のファイル復元を引き継ぎます（チェックポイント拡張機能など）。選択画面には指定したラベルが表示され、コアは何も復元しません。所有者は一度に 1 つだけで、アンロード時に解放されます |
 
+`system.build` インターセプターには、システムプロンプトに含まれるセクションが `identity`、`personality`、`environment`、`project`、`skills`、`deferred-tools`、`mcp`、`role`、`append` の順で渡されます。ユーザーが変更できるセクションについては[システムプロンプトと個性](settings.md#システムプロンプトと個性)を参照してください。
+
 ### 入力候補
 
 - `api.ui.setInputSuggestion(text: string | undefined): void` は候補を設定します。ホストはテキストを 1 行のプレーンテキストに整え、前後の空白を除去し、500 Unicode コードポイント以内に制限します。最後に設定した拡張機能が候補を所有し、`undefined` は呼び出し元の拡張機能自身の候補だけを消去します。

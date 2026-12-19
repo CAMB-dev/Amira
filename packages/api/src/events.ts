@@ -459,8 +459,8 @@ export interface InterceptorMap {
   }
   /**
    * Runs before every model call, ahead of context.build, with the system prompt's sections
-   * in order ("identity", "environment", "project", "skills", "deferred-tools", "role").
-   * modify may edit, add or remove sections. Failures pass.
+   * in order ("identity", "personality", "environment", "project", "skills", "deferred-tools",
+   * "role", "append"). modify may edit, add or remove sections. Failures pass.
    */
   "system.build": { sections: SystemSection[] }
   /**

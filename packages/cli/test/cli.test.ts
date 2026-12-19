@@ -87,6 +87,23 @@ test("--model beats $AMIRA_MODEL, which is the fallback", () => {
   expect(parseCliArgs(["x"], here, {}).model).toBeUndefined()
 })
 
+test("prompt flags resolve the file from the launch directory, not --cwd", () => {
+  const args = parseCliArgs(
+    ["-C", "..", "--personality", "off", "--system-prompt-file", "voice.md", "--append-system-prompt", "Hi"],
+    here,
+    {},
+  )
+  expect(args).toMatchObject({
+    personality: "off",
+    systemPromptFile: path.join(here, "voice.md"),
+    appendSystemPrompt: "Hi",
+  })
+  for (const flag of ["--personality", "--system-prompt-file", "--append-system-prompt"]) {
+    expect(() => parseCliArgs([flag, ""], here, {})).toThrow(UsageError)
+    expect(USAGE).toContain(flag)
+  }
+})
+
 test("--max-steps parses nonnegative integers and leaves an omitted limit to settings", () => {
   expect(parseCliArgs([], here, {}).maxSteps).toBeUndefined()
   expect(parseCliArgs(["--max-steps", "12"], here, {}).maxSteps).toBe(12)

@@ -242,6 +242,8 @@ const settings = object({
   $schema: string,
   model: modelRef,
   thinking: oneOf("low", "medium", "high", "xhigh", "max", "default"),
+  personality: string,
+  systemPrompt: object({ file: string, append: string }),
   fastMode: boolean,
   providers: record(provider),
   shell: oneOf("auto", "bash", "powershell"),

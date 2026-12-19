@@ -50,6 +50,8 @@ export const sections: { title: Text; intro?: Text; keys: string[] }[] = [
     keys: [
       "model",
       "thinking",
+      "personality",
+      "systemPrompt",
       "fastMode",
       "shell",
       "tools",
@@ -188,6 +190,24 @@ export const annotations: Record<string, Annotation> = {
     en: 'Reasoning effort for main conversation requests on models with `caps.thinking`. Unset or `"default"` leaves effort to the server; it does not turn thinking off. `"default"` overrides earlier top-level layers. A model\'s `thinking` still overrides this; `--thinking` overrides both for one run. Interactive `/thinking` changes save the model and thinking choice; `/thinking default` saves `"default"`. Sub-agents do not inherit the effort chosen with `--thinking` or `/thinking`, except a `fork` on the same model: each uses its own (see `agents.<role>.thinking`), then its model\'s `thinking`, then this setting. Titles and compaction send none.',
     zh: '对 `caps.thinking` 为真的模型，设置主对话请求的推理强度。未设置或设为 `"default"` 时沿用服务端默认强度，不会关闭思考。`"default"` 覆盖之前各层的顶层设置。模型的 `thinking` 仍优先于此项，`--thinking` 在单次运行中优先于两者。交互式 `/thinking` 的更改会保存模型和思考设置；`/thinking default` 保存 `"default"`。子 agent 不继承通过 `--thinking` 或 `/thinking` 选中的档位（沿用同一模型的 `fork` 除外）：各自使用自己的设置（见 `agents.<role>.thinking`），其次是所用模型的 `thinking`，最后是此项。标题生成和上下文压缩不发送强度。',
     ja: '`caps.thinking` を持つモデルで、メインの会話リクエストに使う推論の強度です。未設定または `"default"` では強度をサーバーに任せます。思考を無効にするものではありません。`"default"` は、それより前のトップレベルの設定レイヤーを上書きします。モデルごとの `thinking` は引き続きこの設定より優先され、`--thinking` は 1 回の実行に限って両方を上書きします。対話中の `/thinking` による変更はモデルと思考設定を保存し、`/thinking default` は `"default"` を保存します。サブエージェントは `--thinking` や `/thinking` で選択した強度を引き継ぎません（同じモデルを使う `fork` を除く）。それぞれ自身の設定（`agents.<role>.thinking` を参照）、次に使用するモデルの `thinking`、最後にこの設定を使います。タイトル生成と圧縮では強度を送信しません。',
+  },
+  personality: {
+    default: documentedDefault("personality"),
+    en: 'The model\'s voice and how much of its own view it offers: a built-in preset (`"candid"`, `"pragmatic"` or `"friendly"`), `"off"` for no personality section, or the name of a file `<name>.md` in `<cwd>/.amira/personalities/` or `~/.amira/personalities/`, searched in that order before the presets. Every preset still points out problems. `--personality` overrides it for one run. Read once when Amira starts (see [System prompt and personality](#system-prompt-and-personality)).',
+    zh: '模型的语气，以及它在多大程度上给出自己的看法：内置预设（`"candid"`、`"pragmatic"` 或 `"friendly"`）；`"off"` 表示不加个性段；也可以是 `<cwd>/.amira/personalities/` 或 `~/.amira/personalities/` 中 `<name>.md` 文件的名字，按此顺序查找，先于内置预设。每个预设都仍会指出问题。`--personality` 只在单次运行中覆盖此项。Amira 启动时读取一次（见[系统提示词与个性](#系统提示词与个性)）。',
+    ja: 'モデルの口調と、自分の見解をどこまで述べるかを決めます。組み込みプリセット（`"candid"`、`"pragmatic"`、`"friendly"`）、個性のセクションを付けない `"off"`、または `<cwd>/.amira/personalities/` か `~/.amira/personalities/` にある `<name>.md` のファイル名を指定します。この順に探し、プリセットより優先します。どのプリセットでも問題点は指摘します。`--personality` は 1 回の実行に限って上書きします。Amira の起動時に 1 回だけ読み込みます（[システムプロンプトと個性](#システムプロンプトと個性)を参照）。',
+  },
+  "systemPrompt.file": {
+    default: none,
+    en: "Path of a text file that replaces the built-in identity section of the system prompt. The default personality is then left out unless `personality` is set. A relative path starts at the folder of the settings file that names it; `~/` is the OS home directory. In a project file the path must stay inside the project, following links; otherwise it is ignored with a warning. `--system-prompt-file` overrides it for one run.",
+    zh: "文本文件的路径，其内容替换系统提示词中内置的 identity 段。此时不再加入默认个性，除非设置了 `personality`。相对路径从写下它的设置文件所在目录算起；`~/` 表示操作系统的主目录。项目文件中的路径（解析链接后）必须位于项目目录内，否则忽略并给出警告。`--system-prompt-file` 只在单次运行中覆盖此项。",
+    ja: "システムプロンプトの組み込み identity セクションを置き換えるテキストファイルのパスです。この場合、`personality` を設定しない限りデフォルトの個性は付きません。相対パスは、その値を書いた設定ファイルのあるフォルダーを起点にします。`~/` は OS のホームディレクトリです。プロジェクトのファイルでは、リンクをたどった後のパスがプロジェクト内に収まっている必要があり、そうでなければ警告を出して無視します。`--system-prompt-file` は 1 回の実行に限って上書きします。",
+  },
+  "systemPrompt.append": {
+    default: none,
+    en: "Text added as the last built-in section of the system prompt. `--append-system-prompt` overrides it for one run. Read once when Amira starts, so the prompt does not change during a run.",
+    zh: "追加为系统提示词最后一个内置段的文本。`--append-system-prompt` 只在单次运行中覆盖此项。Amira 启动时读取一次，因此运行期间提示词不会变化。",
+    ja: "システムプロンプトの最後の組み込みセクションとして追加するテキストです。`--append-system-prompt` は 1 回の実行に限って上書きします。Amira の起動時に 1 回だけ読み込むため、実行中にプロンプトは変わりません。",
   },
   fastMode: {
     default: none,

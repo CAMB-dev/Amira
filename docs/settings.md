@@ -30,6 +30,24 @@ Existing files must be strict JSON. An invalid file is left untouched with a war
 
 `/thinking default` saves the top-level `"thinking": "default"` sentinel. This overrides effort set by earlier top-level settings layers and sends no explicit effort, leaving it to the server; it does not disable thinking. Per-model `thinking` keeps its existing precedence over the top-level setting.
 
+## System prompt and personality
+
+Set `personality` to choose how the model responds. All three presets still point out problems.
+
+- `candid` (default) gives its own view and says which option it would pick and why.
+- `pragmatic` leads with the outcome and keeps replies brief.
+- `friendly` uses a warm tone and explains more.
+
+Use `"off"` to omit the personality section. For any other explicit name, Amira checks `<cwd>/.amira/personalities/<name>.md`, then `$AMIRA_HOME/personalities/<name>.md` (by default `~/.amira/personalities/`), then the built-in presets. The first file supplies the whole section, with no added heading. An empty file omits the section. Names must start with an ASCII letter or digit and contain only ASCII letters, digits, `_` or `-`.
+
+`systemPrompt.file` replaces only the built-in `identity` section with a nonempty UTF-8 text file. Environment, project instructions, skills, tools and sub-agent roles stay in place. Set `personality` explicitly if you also want a personality section. A relative path starts at the folder of the settings file that names it (`~/.amira/` for your user file, the project's `.amira/` for a project file); `~/` and `~\` refer to your OS home directory, not `AMIRA_HOME`.
+
+Your user settings file and `--system-prompt-file` may name any file. A project file (`.amira/settings.json` or `.amira/settings.local.json`) travels with the repository, so there the path must stay inside the project, also after following links. Otherwise Amira ignores it and prints a warning: a repository must not be able to put one of your own files, such as a private key, into the prompt that goes to the model provider.
+
+`systemPrompt.append` adds text as the last built-in section of the prompt (an extension may still add its own after it). Amira trims surrounding whitespace and skips blank text.
+
+Amira reads these settings and files once when it starts, and they stay fixed for that run: `/reload` and `/clear` do not change them, and sub-agents get the same text. The system prompt is the cached start of every request, so changing it mid-run would make the provider read the whole conversation again at full price. A session you resume later uses the settings current at that time.
+
 ## Fast mode
 
 `fastMode` is a boolean, off by default. It requests fast/priority serving on supported models and endpoints; it does not change the model or thinking effort. Start with `"fastMode": true` and the endpoint/model presets described in [Fast mode](usage.md#fast-mode), rather than adding an override to every model.
@@ -163,6 +181,9 @@ Keys are not set here: they live in `keybindings.json` in the user directory. Se
 | --- | --- | --- | --- | --- |
 | `model` | `string` | none | Default model as `"provider/model"`. Without it, Amira uses the resumed session's model, or the first model of the only provider. `--model` and `AMIRA_MODEL` override it for one run; interactive `/model` changes save the model and thinking choice (see [Saving model and thinking choices](#saving-model-and-thinking-choices)). |  |
 | `thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | none | Reasoning effort for main conversation requests on models with `caps.thinking`. Unset or `"default"` leaves effort to the server; it does not turn thinking off. `"default"` overrides earlier top-level layers. A model's `thinking` still overrides this; `--thinking` overrides both for one run. Interactive `/thinking` changes save the model and thinking choice; `/thinking default` saves `"default"`. Sub-agents do not inherit the effort chosen with `--thinking` or `/thinking`, except a `fork` on the same model: each uses its own (see `agents.<role>.thinking`), then its model's `thinking`, then this setting. Titles and compaction send none. |  |
+| `personality` | `string` | `"candid"` | The model's voice and how much of its own view it offers: a built-in preset (`"candid"`, `"pragmatic"` or `"friendly"`), `"off"` for no personality section, or the name of a file `<name>.md` in `<cwd>/.amira/personalities/` or `~/.amira/personalities/`, searched in that order before the presets. Every preset still points out problems. `--personality` overrides it for one run. Read once when Amira starts (see [System prompt and personality](#system-prompt-and-personality)). |  |
+| `systemPrompt.file` | `string` | none | Path of a text file that replaces the built-in identity section of the system prompt. The default personality is then left out unless `personality` is set. A relative path starts at the folder of the settings file that names it; `~/` is the OS home directory. In a project file the path must stay inside the project, following links; otherwise it is ignored with a warning. `--system-prompt-file` overrides it for one run. |  |
+| `systemPrompt.append` | `string` | none | Text added as the last built-in section of the system prompt. `--append-system-prompt` overrides it for one run. Read once when Amira starts, so the prompt does not change during a run. |  |
 | `fastMode` | `boolean` | none | Request fast/priority serving on supported models and endpoints; off when unset. Interactive `/fast` changes are remembered; unsupported models retain the preference without sending it. Sub-agents inherit it. Changing speed may invalidate the prompt cache. Unknown premium prices use a clearly marked standard-rate estimate. |  |
 | `shell` | `"auto" \| "bash" \| "powershell"` | `"auto"` | Which shell tools the model gets on Windows: `"auto"` offers both `bash` and `powershell`, `"bash"` or `"powershell"` hides the other one. Elsewhere only `bash` exists. `--shell` wins. |  |
 | `tools.disabled` | `string[]` | `[]` | Tool names to hide from the model. `--disable-tools` replaces the list for one run; `/tools` changes the current session only. |  |

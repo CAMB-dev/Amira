@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { createAi, createMockDialect } from "@amira/ai"
 import { SessionStore } from "@amira/core"
 import { parseCliArgs, UsageError } from "../src/args.ts"
 import { resolveConfig } from "../src/config.ts"
@@ -49,6 +50,58 @@ test("the model comes from --model, then $AMIRA_MODEL, then settings", () => {
   expect(config([]).settings.model).toBe("project/m")
   expect(config([], { AMIRA_MODEL: "env/m" }).settings.model).toBe("env/m")
   expect(config(["-m", "flag/m"], { AMIRA_MODEL: "env/m" }).settings.model).toBe("flag/m")
+})
+
+test("prompt flags override only the settings they specify", () => {
+  put(projectSettingsFile(), { personality: "friendly", systemPrompt: { file: "project.md" } })
+  const { settings } = config(["--personality", "off", "--append-system-prompt", "Use examples."])
+  expect(settings.personality).toBe("off")
+  expect(settings.systemPrompt).toEqual({
+    file: path.join(path.dirname(projectSettingsFile()), "project.md"),
+    append: "Use examples.",
+  })
+})
+
+test("prompt flags reach the model and stay fixed for fresh sub-agents after reload", async () => {
+  const file = path.join(dir, "identity.md")
+  writeFileSync(file, "You are a reviewer.")
+  put(projectSettingsFile(), { personality: "friendly" })
+  const { settings } = config([
+    "--personality",
+    "off",
+    "--system-prompt-file",
+    "identity.md",
+    "--append-system-prompt",
+    "Report risks first.",
+  ])
+  const mock = createMockDialect([{ text: "ok" }, { text: "done" }])
+  const ai = createAi({ dialects: [mock], providers: [{ id: "mock", dialect: "mock", baseUrl: "" }] })
+  const session = await createSession({
+    cwd,
+    extensions: [],
+    noBuiltins: true,
+    model: "mock/m",
+    ai,
+    settings,
+    reloadSettings: () => ({ settings: config([]).settings, layers: {} }),
+  })
+  try {
+    await session.agent.prompt("Review")
+    rmSync(file)
+    await session.reload()
+    await session.tree.spawn(session.agent, { prompt: "Check", systemPrompt: "Check tests." }).result()
+    expect(mock.requests).toHaveLength(2)
+    for (const { systemPrompt } of mock.requests) {
+      expect(systemPrompt).toStartWith("You are a reviewer.\n\n# Environment")
+      expect(systemPrompt).not.toContain("You are Amira")
+      expect(systemPrompt).not.toContain("# Personality")
+      expect(systemPrompt).toEndWith("Report risks first.")
+    }
+    expect(mock.requests[1]?.systemPrompt).toContain("Check tests.")
+  } finally {
+    await session.agent.dispose("exit")
+    session.host.unloadAll()
+  }
 })
 
 test("the deprecated tui.mode setting remains valid for existing configurations", () => {

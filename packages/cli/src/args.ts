@@ -13,6 +13,9 @@ export interface CliArgs {
   jsonOut?: string
   model?: string
   thinking?: ReasoningEffort
+  personality?: string
+  systemPromptFile?: string
+  appendSystemPrompt?: string
   /** Model calls per turn; 0 means unlimited. Unset: from settings. */
   maxSteps?: number
   cwd: string
@@ -62,6 +65,13 @@ Options:
       --thinking <level>
                         Reasoning effort: low, medium, high, xhigh or max
                         (overrides settings; no configured effort sends none)
+      --personality <name>
+                        Choose candid, pragmatic, friendly, a custom name or off
+      --system-prompt-file <path>
+                        Replace the built-in identity with a text file
+                        (relative to where amira is run, not to --cwd)
+      --append-system-prompt <text>
+                        Add text at the end of the system prompt
       --max-steps <n>   Maximum model calls per turn; 0 means unlimited
                         (overrides "agent.maxSteps" in settings.json; default 500)
   -e, --extension <f>   Load an extension file (repeatable; relative to where
@@ -157,6 +167,12 @@ export function parseCliArgs(
   if (values.inline) args.mode = "inline"
   else if (values.fullscreen) args.mode = "fullscreen"
   if (values.shell !== undefined) args.shell = parseShell(values.shell)
+  for (const flag of ["personality", "system-prompt-file", "append-system-prompt"] as const) {
+    if (values[flag]?.trim() === "") throw new UsageError(`--${flag} requires a non-empty value`)
+  }
+  if (values.personality) args.personality = values.personality
+  if (values["system-prompt-file"]) args.systemPromptFile = path.resolve(cwd, values["system-prompt-file"])
+  if (values["append-system-prompt"]) args.appendSystemPrompt = values["append-system-prompt"]
   if (values["max-steps"] !== undefined) {
     const value = values["max-steps"]
     const maxSteps = Number(value)
@@ -269,6 +285,9 @@ function parse(argv: string[]) {
       "json-coalesce": { type: "boolean" },
       model: { type: "string", short: "m" },
       thinking: { type: "string" },
+      personality: { type: "string" },
+      "system-prompt-file": { type: "string" },
+      "append-system-prompt": { type: "string" },
       "max-steps": { type: "string" },
       extension: { type: "string", short: "e", multiple: true },
       "no-builtins": { type: "boolean" },

@@ -14,6 +14,14 @@
 
 Responses 和 Anthropic 自适应模式原样发送档位。Anthropic 预算模式将 `xhigh` 映射为 32,768 token，低于 `max` 的 64,000，并根据输出上限为回答预留空间。Gemini 将 `xhigh` 按 `high` 处理，保留 Gemini 2.5 Pro 在 `max` 下的更大预算。Chat Completions 当前不发送推理参数。
 
+## 系统提示词与个性
+
+以下参数仅在本次运行中覆盖[系统提示词设置](settings.md#系统提示词与个性)：
+
+- `--personality <name>` 选择预设、自定义个性或 `off`。
+- `--system-prompt-file <path>` 替换内置身份。相对路径以运行 `amira` 时所在的目录为准，而非 `--cwd`。
+- `--append-system-prompt <text>` 把文本作为系统提示词的最后一个内置部分。
+
 ## 快速模式
 
 `/fast` 切换请求的快速模式偏好；`/fast on` 和 `/fast off` 明确开启或关闭。`/fast status` 显示请求、当前模型/provider 是否应用，以及上次回复的实际服务档位或 Claude 速度（例如 `priority`、`default`、`fast` 或 `standard`），不会更改偏好。不支持的模型会保留请求，供之后切换到支持的模型使用，并显示未应用的原因。状态栏在快速模式生效时显示 `fast`；已请求但当前模型不支持时显示灰色的 `fast n/a`。

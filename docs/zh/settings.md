@@ -30,6 +30,24 @@ Amira 启动时从 JSON 文件读取设置。所有键都是可选的，没写�
 
 `/thinking default` 将顶层设置保存为 `"thinking": "default"`。这个标记会覆盖之前各层的顶层推理强度设置，不发送明确的强度，沿用服务端默认值；它不会关闭思考。模型单独设置的 `thinking` 仍按原有优先级覆盖顶层设置。
 
+## 系统提示词与个性
+
+用 `personality` 选择模型的回复风格。三种预设都会指出问题。
+
+- `candid`（默认）会表达自己的看法，说明会选哪个方案以及原因。
+- `pragmatic` 先说结果，回答简短。
+- `friendly` 语气温和，解释更详细。
+
+设为 `"off"` 可省略个性部分。显式指定其他名称时，Amira 依次查找 `<cwd>/.amira/personalities/<name>.md`、`$AMIRA_HOME/personalities/<name>.md`（默认目录为 `~/.amira/personalities/`）和内置预设。找到的第一个文件提供整个个性部分的内容，不另加标题。文件为空则省略此部分。名称必须以 ASCII 字母或数字开头，只能包含 ASCII 字母、数字、`_` 和 `-`。
+
+`systemPrompt.file` 用非空的 UTF-8 文本文件替换内置的 `identity` 部分。环境、项目指令、技能、工具和子 agent 角色均保留。如需同时使用个性部分，请显式设置 `personality`。相对路径从写下它的设置文件所在目录算起（用户文件是 `~/.amira/`，项目文件是项目的 `.amira/`）；`~/` 和 `~\` 指向操作系统的用户主目录，而非 `AMIRA_HOME`。
+
+用户设置文件和 `--system-prompt-file` 可以指向任何文件。项目文件（`.amira/settings.json` 或 `.amira/settings.local.json`）随仓库分发，因此其中的路径在解析链接后也必须位于项目目录内，否则 Amira 会忽略它并给出警告：不能让一个仓库把你自己的文件（例如私钥）放进发给模型服务商的提示词里。
+
+`systemPrompt.append` 把文本作为系统提示词的最后一个内置部分（扩展仍可在其后添加自己的内容）。Amira 会去除首尾空白，跳过空白文本。
+
+Amira 只在启动时读取一次这些设置和文件，本次运行期间保持不变：`/reload` 和 `/clear` 都不会改变它们，子 agent 使用相同的文本。系统提示词是每次请求中被缓存的开头部分，运行中途改动会让服务商按全价重新读取整段对话。之后恢复的会话使用恢复时的设置。
+
 ## 快速模式
 
 `fastMode` 为布尔值，默认关闭。在支持的模型和端点上请求快速/优先服务，不改变模型或思考强度。请先使用 `"fastMode": true` 和[快速模式](usage.md#快速模式)中说明的端点/模型预设，不必为每个模型添加覆盖。
@@ -163,6 +181,9 @@ Amira 启动时从 JSON 文件读取设置。所有键都是可选的，没写�
 | --- | --- | --- | --- | --- |
 | `model` | `string` | 无 | 默认模型，格式为 `"provider/model"`。未设置时，Amira 使用恢复的会话上次用的模型；只配置了一个 provider 时则用它的第一个模型。`--model` 和 `AMIRA_MODEL` 只在单次运行中覆盖；交互式 `/model` 的更改会保存模型和思考设置（见[保存模型与思考设置](#保存模型与思考设置)）。 |  |
 | `thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | 无 | 对 `caps.thinking` 为真的模型，设置主对话请求的推理强度。未设置或设为 `"default"` 时沿用服务端默认强度，不会关闭思考。`"default"` 覆盖之前各层的顶层设置。模型的 `thinking` 仍优先于此项，`--thinking` 在单次运行中优先于两者。交互式 `/thinking` 的更改会保存模型和思考设置；`/thinking default` 保存 `"default"`。子 agent 不继承通过 `--thinking` 或 `/thinking` 选中的档位（沿用同一模型的 `fork` 除外）：各自使用自己的设置（见 `agents.<role>.thinking`），其次是所用模型的 `thinking`，最后是此项。标题生成和上下文压缩不发送强度。 |  |
+| `personality` | `string` | `"candid"` | 模型的语气，以及它在多大程度上给出自己的看法：内置预设（`"candid"`、`"pragmatic"` 或 `"friendly"`）；`"off"` 表示不加个性段；也可以是 `<cwd>/.amira/personalities/` 或 `~/.amira/personalities/` 中 `<name>.md` 文件的名字，按此顺序查找，先于内置预设。每个预设都仍会指出问题。`--personality` 只在单次运行中覆盖此项。Amira 启动时读取一次（见[系统提示词与个性](#系统提示词与个性)）。 |  |
+| `systemPrompt.file` | `string` | 无 | 文本文件的路径，其内容替换系统提示词中内置的 identity 段。此时不再加入默认个性，除非设置了 `personality`。相对路径从写下它的设置文件所在目录算起；`~/` 表示操作系统的主目录。项目文件中的路径（解析链接后）必须位于项目目录内，否则忽略并给出警告。`--system-prompt-file` 只在单次运行中覆盖此项。 |  |
+| `systemPrompt.append` | `string` | 无 | 追加为系统提示词最后一个内置段的文本。`--append-system-prompt` 只在单次运行中覆盖此项。Amira 启动时读取一次，因此运行期间提示词不会变化。 |  |
 | `fastMode` | `boolean` | 无 | 在支持的模型和端点上请求快速/优先服务；未设置时关闭。交互式 `/fast` 更改会保存；不支持的模型保留偏好但不发送该参数。子 agent 会继承此设置。切换速度可能使提示缓存失效。溢价未知时使用明确标注的标准价格估算。 |  |
 | `shell` | `"auto" \| "bash" \| "powershell"` | `"auto"` | Windows 上模型可用的 shell 工具：`"auto"` 同时提供 `bash` 和 `powershell`，`"bash"` 或 `"powershell"` 会隐藏另一个。其他平台只有 `bash`。`--shell` 优先。 |  |
 | `tools.disabled` | `string[]` | `[]` | 对模型隐藏的工具名。`--disable-tools` 在单次运行中替换这个列表，`/tools` 只修改当前会话。 |  |
