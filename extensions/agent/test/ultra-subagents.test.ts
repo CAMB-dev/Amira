@@ -697,3 +697,63 @@ test("every notice says who switched the mode, and an extension named like a kin
   expect((await changes())[0]!.by).toEqual({ kind: "extension", name: "you" })
   await tree.waitForChildren()
 })
+
+test("what is spent while the mode is off does not count against a continued run", async () => {
+  let api: UltraSubagentsApi | undefined
+  const { root, tree, ultra, notices } = await setup(() => ({ text: "ok", usage: { input: 400 } }), {
+    extension: (a) => {
+      api = a
+    },
+    settings: { subagents: { background: false, ultra: { extensions: "allow", budget: { tokens: 1000 } } } },
+  })
+  ultra.set(true, USER)
+  await root.prompt("in the mode")
+  const spentOn = ultra.state().tokens
+  expect(spentOn).toBeGreaterThanOrEqual(400)
+  ultra.set(false, USER)
+  // Ordinary work with the mode off: well past the ultra budget, and none of it the run's.
+  await root.prompt("off 1")
+  await root.prompt("off 2")
+  await root.prompt("off 3")
+  expect(await api!.request(true, "continue")).toEqual({ on: true })
+  expect(ultra.state().tokens).toBe(spentOn)
+  expect(() => tree.spawn(root, { prompt: "still allowed" })).not.toThrow()
+  await tree.waitForChildren()
+  expect((await notices()).some((n) => n.includes("its budget is spent"))).toBe(false)
+})
+
+test("a continued run that had spent its budget says so at once and stops its own sub-agents", async () => {
+  let api: UltraSubagentsApi | undefined
+  const settings = {
+    subagents: { background: false, ultra: { extensions: "allow" as const, budget: { tokens: 5000 } } },
+  }
+  const { root, tree, ultra, notices } = await setup(() => ({ text: "ok", usage: { input: 900 } }), {
+    extension: (a) => {
+      api = a
+    },
+    settings,
+  })
+  ultra.set(true, USER)
+  await root.prompt("spend 900 in the mode")
+  ultra.set(false, USER)
+  // The user lowers the budget below what the run already spent, then an extension continues it.
+  settings.subagents.ultra.budget.tokens = 500
+  ultra.settingsChanged()
+  expect(await api!.request(true, "continue")).toEqual({ on: true })
+  expect((await notices()).some((n) => n.includes("its budget is spent"))).toBe(true)
+  expect(() => tree.spawn(root, { prompt: "x" })).toThrow("the ultra sub-agents budget is spent")
+})
+
+test("lowering the budget below what is spent while the mode is on is announced", async () => {
+  const settings = { subagents: { background: false, ultra: { budget: { tokens: 5000 } } } }
+  const { root, tree, ultra, notices } = await setup(() => ({ text: "ok", usage: { input: 900 } }), {
+    settings,
+  })
+  ultra.set(true, USER)
+  await root.prompt("spend")
+  expect((await notices()).some((n) => n.includes("its budget is spent"))).toBe(false)
+  settings.subagents.ultra.budget.tokens = 500
+  ultra.settingsChanged()
+  expect((await notices()).some((n) => n.includes("its budget is spent"))).toBe(true)
+  expect(() => tree.spawn(root, { prompt: "x" })).toThrow("the ultra sub-agents budget is spent")
+})

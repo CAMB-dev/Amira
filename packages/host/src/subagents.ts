@@ -210,7 +210,14 @@ export class AgentTree {
    * returns the run; without, it turns off and returns the run that ended.
    */
   setUltra(limits?: UltraLimits, hooks: UltraHooks = {}, resume = false): UltraRun | undefined {
-    return limits ? this.#limits.start(limits, hooks, this.#ledger.usage, resume) : this.#limits.end()
+    if (!limits) return this.#limits.end(this.#ledger.usage)
+    const { run, over } = this.#limits.start(limits, hooks, this.#ledger.usage, resume)
+    // A lowered budget, or a continued run that had already spent it: say so and stop its own.
+    if (over) {
+      hooks.exceeded?.(over)
+      this.stopAll(`the ultra sub-agents budget ran out (${over})`, true)
+    }
+    return run
   }
 
   /** Stops every live sub-agent of the tree and ends its groups; `ultra`: only the ultra run's. Returns how many. */
