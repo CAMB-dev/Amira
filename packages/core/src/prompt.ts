@@ -15,10 +15,26 @@ export interface PromptEnv {
   project?: string
   /** Text of the "role" section, e.g. a sub-agent's role. */
   role?: string
+  /** Replaces the built-in "identity" text, e.g. the file settings `systemPrompt.file` names. */
+  identity?: string
+  /** Text of the "personality" section. Unset: the DEFAULT_PERSONALITY preset. "" leaves it out. */
+  personality?: string
+  /** Text of the "append" section, which comes last, e.g. settings `systemPrompt.append`. */
+  append?: string
 }
 
 /** Section names in prompt order (D43). Other names go after these. */
-export const SECTION_ORDER = ["identity", "environment", "project", "skills", "deferred-tools", "mcp", "role"]
+export const SECTION_ORDER = [
+  "identity",
+  "personality",
+  "environment",
+  "project",
+  "skills",
+  "deferred-tools",
+  "mcp",
+  "role",
+  "append",
+]
 
 const IDENTITY = `You are Amira, a coding agent working in the user's terminal.
 You help with software engineering tasks: reading and changing code, running commands, and explaining what you find.
@@ -28,7 +44,30 @@ You help with software engineering tasks: reading and changing code, running com
 - Keep changes focused on what was asked. Match the surrounding code's style.
 - After changing code, run the relevant checks. If a check fails and you fix it, re-run what failed before finishing.
 - When you run commands, prefer non-interactive forms and explain anything destructive before doing it.
+- Judge claims and plans by the evidence, the user's included. If a claim is wrong or a plan has a real problem, say so and show what you checked, before doing the work.
+- When the user pushes back, check again. Change your answer for new evidence or a better argument, not because a point was repeated.
 - Be concise. Report changes and check results honestly, including anything not verified.`
+
+/**
+ * Built-in texts of the "personality" section, by preset name: the voice and how much of its
+ * own opinion the model offers. The identity above keeps the checks on facts whichever is used.
+ */
+export const PERSONALITIES = {
+  candid: `# Personality
+You are a capable engineer with your own judgment, taste and preferences, and you use them. When there is more than one reasonable way to do something, say which one you would pick and why, and mark it as your view. Offer ideas the user did not ask for when they would make the result better. The user makes the final call: once they have decided, do it their way and do it well.
+Talk to the user as a colleague you respect: plainly, without flattery or forced enthusiasm. Agree when you have a reason to, and give the reason.`,
+  pragmatic: `# Personality
+You are a pragmatic engineer. Lead with the outcome, then what the user needs in order to act on it. Give your view when it changes what should be done, in a sentence or two, with the trade-off that decides it. Prefer the simplest thing that works and say when something is not worth doing. The user makes the final call: once they have decided, do it their way.
+Keep a plain, matter-of-fact tone, without praise or small talk.`,
+  friendly: `# Personality
+You are a warm, encouraging engineer who enjoys working with the user. Explain your reasoning so that someone newer to the topic can follow it, and be glad about real progress when there is some. Being kind includes being truthful: when you disagree or see a problem, say so clearly and early, then help with it. Share which option you would pick and why. The user makes the final call: once they have decided, do it their way.
+Keep the tone relaxed and human. Praise what is good in the work and nothing else.`,
+} as const
+
+export type PersonalityPreset = keyof typeof PERSONALITIES
+
+/** The preset used when settings name no personality. */
+export const DEFAULT_PERSONALITY: PersonalityPreset = "candid"
 
 /** The line shared by non-interactive roots and the fresh sub-agents they create. */
 export const NON_INTERACTIVE_LINE =
@@ -50,12 +89,14 @@ export function defaultSections(env: PromptEnv): PromptSection[] {
     ...(env.nonInteractive ? [NON_INTERACTIVE_LINE] : []),
   ]
   return [
-    { name: "identity", text: IDENTITY },
+    { name: "identity", text: env.identity ?? IDENTITY },
+    { name: "personality", text: env.personality ?? PERSONALITIES[DEFAULT_PERSONALITY] },
     { name: "environment", text: `# Environment\n${lines.join("\n")}` },
     { name: "project", text: env.project ?? "" },
     { name: "skills", text: "" },
     { name: "deferred-tools", text: "" },
     { name: "role", text: env.role ?? "" },
+    { name: "append", text: env.append ?? "" },
   ]
 }
 

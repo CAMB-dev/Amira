@@ -2,7 +2,13 @@ import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { defaultSections, renderPrompt, setSection } from "../../core/src/prompt.ts"
+import {
+  DEFAULT_PERSONALITY,
+  defaultSections,
+  PERSONALITIES,
+  renderPrompt,
+  setSection,
+} from "../../core/src/prompt.ts"
 import { instructionsSection, loadInstructions } from "../src/instructions.ts"
 
 test("loads user, repo and nested instructions parent to child, with fallbacks", async () => {
@@ -31,11 +37,13 @@ test("sections keep a stable order; setSection replaces or inserts in place", ()
   const s = defaultSections({ cwd: "/x", project: "P", date: new Date("2026-01-02") })
   expect(s.map((x) => x.name)).toEqual([
     "identity",
+    "personality",
     "environment",
     "project",
     "skills",
     "deferred-tools",
     "role",
+    "append",
   ])
   const withSkills = setSection(s, "skills", "SK")
   expect(withSkills.find((x) => x.name === "skills")?.text).toBe("SK")
@@ -64,8 +72,37 @@ You help with software engineering tasks: reading and changing code, running com
 - Keep changes focused on what was asked. Match the surrounding code's style.
 - After changing code, run the relevant checks. If a check fails and you fix it, re-run what failed before finishing.
 - When you run commands, prefer non-interactive forms and explain anything destructive before doing it.
+- Judge claims and plans by the evidence, the user's included. If a claim is wrong or a plan has a real problem, say so and show what you checked, before doing the work.
+- When the user pushes back, check again. Change your answer for new evidence or a better argument, not because a point was repeated.
 - Be concise. Report changes and check results honestly, including anything not verified."
 `)
+})
+
+test("personality has a default preset, can be replaced or left out, and append comes last", () => {
+  const text = (sections: ReturnType<typeof defaultSections>, name: string) =>
+    sections.find((section) => section.name === name)?.text
+  const plain = defaultSections({ cwd: "/x" })
+  expect(text(plain, "personality")).toBe(PERSONALITIES[DEFAULT_PERSONALITY])
+  expect(DEFAULT_PERSONALITY).toBe("candid")
+  expect(Object.keys(PERSONALITIES).sort()).toEqual(["candid", "friendly", "pragmatic"])
+  for (const preset of Object.values(PERSONALITIES)) {
+    expect(preset.startsWith("# Personality\n")).toBe(true)
+    // Every preset leaves the decision with the user.
+    expect(preset).toContain("The user makes the final call")
+  }
+  const custom = defaultSections({
+    cwd: "/x",
+    identity: "ID",
+    personality: "",
+    append: "LAST",
+    role: "R",
+    date: new Date("2026-01-02"),
+  })
+  expect(text(custom, "identity")).toBe("ID")
+  expect(text(custom, "personality")).toBe("")
+  const rendered = renderPrompt(custom)
+  expect(rendered.startsWith("ID\n\n# Environment")).toBe(true)
+  expect(rendered.endsWith("R\n\nLAST")).toBe(true)
 })
 
 test("default prompt identifies a linked worktree and protects its main checkout", async () => {
