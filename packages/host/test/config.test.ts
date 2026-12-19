@@ -352,6 +352,19 @@ test("systemPrompt.file becomes absolute; a project file can only name a file in
   expect(r.settings.systemPrompt?.file).toBe(userPrompt)
   expect(r.warnings).toEqual([ignored(projectFile())])
 
+  // A project reached through a link (as /var is on macOS): a file that does not exist yet
+  // is still inside it, and the link out of the project is still outside.
+  const alias = path.join(dir, "alias")
+  symlinkSync(cwd, alias, "junction")
+  put(projectFile(), { systemPrompt: { file: "not-there-yet.md" } })
+  r = loadSettings({ cwd: alias, home })
+  expect(r.settings.systemPrompt?.file).toBe(path.join(alias, ".amira", "not-there-yet.md"))
+  expect(r.warnings).toEqual([])
+  put(projectFile(), { systemPrompt: { file: "../linked/missing/key.pem" } })
+  r = loadSettings({ cwd: alias, home })
+  expect(r.settings.systemPrompt?.file).toBe(userPrompt)
+  expect(r.warnings).toEqual([ignored(path.join(alias, ".amira", "settings.json"))])
+
   // settings.local.json is a project file too; the flag is the user's own and is left alone.
   put(projectFile(), {})
   put(localFile(), { systemPrompt: { file: path.join(secrets, "key.pem") } })

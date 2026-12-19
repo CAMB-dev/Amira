@@ -276,16 +276,29 @@ function resolvePromptFile(settings: Settings, file: string, userFile: string): 
 
 /** True when `target` is under `root` once symbolic links are followed. */
 function isInside(root: string, target: string): boolean {
-  const real = (p: string) => {
+  const relative = path.relative(realPath(root), realPath(target))
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+}
+
+/**
+ * The path with links and short names resolved. For a path that does not exist (yet), the
+ * deepest folder that does is resolved and the rest is appended: otherwise a missing file
+ * under a linked or aliased folder (/var on macOS, an 8.3 name on Windows) would compare as
+ * being somewhere else than its own project.
+ */
+function realPath(p: string): string {
+  const rest: string[] = []
+  let current = path.resolve(p)
+  for (;;) {
     try {
-      return realpathSync.native(p)
+      return path.join(realpathSync.native(current), ...rest)
     } catch {
-      // A missing file is reported when it is read; a link cannot hide in a path that does not exist.
-      return path.resolve(p)
+      const parent = path.dirname(current)
+      if (parent === current) return path.resolve(p)
+      rest.unshift(path.basename(current))
+      current = parent
     }
   }
-  const relative = path.relative(real(root), real(target))
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
 }
 
 /** Parses a JSON file; undefined if it does not exist. */
