@@ -220,6 +220,8 @@ Default-export a function, usually wrapped in `defineExtension`. Amira calls it 
 | `notify`, `reportError` | Show a notice or report a background failure |
 | `registerFileRestoration` | Take over rewind's file restoration (for example a checkpoints extension): the picker shows your label and the core restores nothing; one owner at a time, released on unload |
 
+The `system.build` interceptor sees system prompt sections in this order when present: `identity`, `personality`, `environment`, `project`, `skills`, `deferred-tools`, `mcp`, `role`, `append`. See [System prompt and personality](settings.md#system-prompt-and-personality) for the sections users can customize.
+
 ### Input suggestions
 
 - `api.ui.setInputSuggestion(text: string | undefined): void` sets a suggestion, sanitized to one line of plain text, trimmed and limited to 500 Unicode code points. The latest setter owns the suggestion; `undefined` only clears the calling extension's own suggestion.

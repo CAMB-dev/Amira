@@ -220,6 +220,8 @@ amira
 | `notify`、`reportError` | 显示提示或报告后台错误 |
 | `registerFileRestoration` | 接管回退时的文件恢复（例如 checkpoints 扩展）：选择器显示你提供的选项，core 不再恢复文件；同一时间只能有一个扩展接管，卸载时释放 |
 
+`system.build` 拦截器按以下顺序接收系统提示词中存在的各部分：`identity`、`personality`、`environment`、`project`、`skills`、`deferred-tools`、`mcp`、`role`、`append`。用户可自定义的部分见[系统提示词与个性](settings.md#系统提示词与个性)。
+
 ### 输入建议
 
 - `api.ui.setInputSuggestion(text: string | undefined): void` 设置建议，宿主会将其清理为单行纯文本，去除首尾空白，并限制在 500 个 Unicode 码点以内。最后设置的扩展拥有该建议；传入 `undefined` 只会清除调用扩展自己的建议。

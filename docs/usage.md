@@ -14,6 +14,14 @@ After you pick a thinking-capable model in the interactive `/model` picker, a se
 
 Responses and Anthropic adaptive mode send the level unchanged. Anthropic budget mode maps `xhigh` to 32,768 tokens, below `max` at 64,000, capped to leave room for the answer. Gemini maps `xhigh` like `high`, keeping its larger `max` budget for Gemini 2.5 Pro. Chat Completions currently does not send reasoning parameters.
 
+## System prompt and personality
+
+These flags override the [system prompt settings](settings.md#system-prompt-and-personality) for one run:
+
+- `--personality <name>` selects a preset, a custom personality or `off`.
+- `--system-prompt-file <path>` replaces the built-in identity. Relative paths start where you run `amira`, not at `--cwd`.
+- `--append-system-prompt <text>` adds text at the end of the system prompt.
+
 ## Fast mode
 
 `/fast` toggles the requested fast-mode preference. `/fast on` and `/fast off` set it explicitly; `/fast status` reports the request, whether it applies to the current model/provider, and the last reply's actual service tier or Claude speed (for example, `priority`, `default`, `fast` or `standard`). Status does not change the preference. Unsupported models keep the request for a supported one and show the reason it is not applied. The status bar shows `fast` while fast mode applies, and a muted `fast n/a` while it is requested but the current model does not support it.

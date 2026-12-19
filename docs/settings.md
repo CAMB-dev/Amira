@@ -30,6 +30,22 @@ Existing files must be strict JSON. An invalid file is left untouched with a war
 
 `/thinking default` saves the top-level `"thinking": "default"` sentinel. This overrides effort set by earlier top-level settings layers and sends no explicit effort, leaving it to the server; it does not disable thinking. Per-model `thinking` keeps its existing precedence over the top-level setting.
 
+## System prompt and personality
+
+Set `personality` to choose how the model responds. All three presets still point out problems.
+
+- `candid` (default) gives its own view and says which option it would pick and why.
+- `pragmatic` leads with the outcome and keeps replies brief.
+- `friendly` uses a warm tone and explains more.
+
+Use `"off"` to omit the personality section. For any other explicit name, Amira checks `<cwd>/.amira/personalities/<name>.md`, then `$AMIRA_HOME/personalities/<name>.md` (by default `~/.amira/personalities/`), then the built-in presets. The first file supplies the whole section, with no added heading. An empty file omits the section. Names must start with an ASCII letter or digit and contain only ASCII letters, digits, `_` or `-`.
+
+`systemPrompt.file` replaces only the built-in `identity` section with a nonempty UTF-8 text file. Environment, project instructions, skills, tools and sub-agent roles stay in place. Set `personality` explicitly if you also want a personality section. Relative paths start at the working directory (`--cwd`); `~/` and `~\` refer to your OS home directory, not `AMIRA_HOME`.
+
+`systemPrompt.append` adds text at the very end of the prompt. Amira trims surrounding whitespace and skips blank text.
+
+Amira reads these settings and files once at session start. `/reload` does not change them for the session or its sub-agents.
+
 ## Fast mode
 
 `fastMode` is a boolean, off by default. It requests fast/priority serving on supported models and endpoints; it does not change the model or thinking effort. Start with `"fastMode": true` and the endpoint/model presets described in [Fast mode](usage.md#fast-mode), rather than adding an override to every model.

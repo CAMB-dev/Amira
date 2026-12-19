@@ -30,6 +30,22 @@ Amira 启动时从 JSON 文件读取设置。所有键都是可选的，没写�
 
 `/thinking default` 将顶层设置保存为 `"thinking": "default"`。这个标记会覆盖之前各层的顶层推理强度设置，不发送明确的强度，沿用服务端默认值；它不会关闭思考。模型单独设置的 `thinking` 仍按原有优先级覆盖顶层设置。
 
+## 系统提示词与个性
+
+用 `personality` 选择模型的回复风格。三种预设都会指出问题。
+
+- `candid`（默认）会表达自己的看法，说明会选哪个方案以及原因。
+- `pragmatic` 先说结果，回答简短。
+- `friendly` 语气温和，解释更详细。
+
+设为 `"off"` 可省略个性部分。显式指定其他名称时，Amira 依次查找 `<cwd>/.amira/personalities/<name>.md`、`$AMIRA_HOME/personalities/<name>.md`（默认目录为 `~/.amira/personalities/`）和内置预设。找到的第一个文件提供整个个性部分的内容，不另加标题。文件为空则省略此部分。名称必须以 ASCII 字母或数字开头，只能包含 ASCII 字母、数字、`_` 和 `-`。
+
+`systemPrompt.file` 用非空的 UTF-8 文本文件替换内置的 `identity` 部分。环境、项目指令、技能、工具和子 agent 角色均保留。如需同时使用个性部分，请显式设置 `personality`。相对路径以工作目录（`--cwd`）为准；`~/` 和 `~\` 指向操作系统的用户主目录，而非 `AMIRA_HOME`。
+
+`systemPrompt.append` 在系统提示词末尾添加文本。Amira 会去除首尾空白，跳过空白文本。
+
+Amira 只在会话开始时读取一次这些设置和文件。`/reload` 不会改变当前会话或其子 agent 使用的这些内容。
+
 ## 快速模式
 
 `fastMode` 为布尔值，默认关闭。在支持的模型和端点上请求快速/优先服务，不改变模型或思考强度。请先使用 `"fastMode": true` 和[快速模式](usage.md#快速模式)中说明的端点/模型预设，不必为每个模型添加覆盖。
