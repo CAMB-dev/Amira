@@ -919,7 +919,7 @@ test("only the user file configures ultra sub-agents mode", () => {
     `${projectFile()}: "subagents.ultra.enabled" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
     `${projectFile()}: "subagents.ultra.extensions" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
     `${projectFile()}: "subagents.ultra.maxAgents" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
-    `${localFile()}: "subagents.ultra.budget" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+    `${localFile()}: "subagents.ultra.budget.tokens" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
   ])
   // The flag still turns it on.
   const flagged = loadSettings({ cwd, home, flags: { subagents: { ultra: { enabled: true } } } })

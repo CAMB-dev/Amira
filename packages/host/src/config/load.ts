@@ -208,7 +208,12 @@ function dropUltraSettings(settings: Settings, file: string, userFile: string): 
   const ultra = settings.subagents?.ultra
   if (!ultra) return []
   delete settings.subagents!.ultra
-  return Object.keys(ultra).map(
+  const keys = Object.entries(ultra).flatMap(([key, value]) =>
+    key === "budget" && value && typeof value === "object"
+      ? Object.keys(value).map((leaf) => `budget.${leaf}`)
+      : [key],
+  )
+  return keys.map(
     (key) =>
       `${file}: "subagents.ultra.${key}" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile} instead`,
   )
