@@ -44,6 +44,7 @@ import {
   instructionsSection,
   loadInstructions,
   normalizeShimmer,
+  resolveSystemPrompt,
   TraceRecorder,
   validateSettings,
 } from "@amira/host"
@@ -186,6 +187,8 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
   let packages = readPackages()
   const concurrency = normalizeConcurrencySettings(opts.settings)
   const settings = withPackageSkills(concurrency.settings, packages)
+  // Keep the cached prompt prefix stable across reloads, including for new children.
+  const systemPrompt = resolveSystemPrompt(settings, { cwd: opts.cwd, home: amiraHome() })
   const extensionSettings = (value: Settings): Settings => ({
     ...value,
     shell: opts.shell ?? value.shell ?? DEFAULT_SHELL,
@@ -242,6 +245,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     ai,
     sections: (cwd) =>
       defaultSections({
+        ...systemPrompt,
         cwd,
         nonInteractive: opts.nonInteractive,
         project: instructionsSection(loadInstructions(cwd)),
@@ -373,6 +377,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
       fileRewindSettings: settings.fileRewind,
       cwd: opts.cwd,
       sections: defaultSections({
+        ...systemPrompt,
         cwd: opts.cwd,
         nonInteractive: opts.nonInteractive,
         project: instructionsSection(loadInstructions(opts.cwd)),

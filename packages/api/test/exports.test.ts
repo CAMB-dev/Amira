@@ -97,6 +97,22 @@ test("self-update settings are additive without a version bump", async () => {
   expect((await import("../src/index.ts")).API_VERSION).toBe("0.1.80")
 })
 
+test("public settings accept a personality and system prompt overrides", () => {
+  const settings: Pick<Settings, "personality" | "systemPrompt"> = {
+    personality: "friendly",
+    systemPrompt: { file: "identity.md", append: "Use examples." },
+  }
+  expect(settings).toMatchInlineSnapshot(`
+    {
+      "personality": "friendly",
+      "systemPrompt": {
+        "append": "Use examples.",
+        "file": "identity.md",
+      },
+    }
+  `)
+})
+
 test("the public agent settings allow an unlimited model-call limit", () => {
   const settings: Pick<Settings, "agent"> = { agent: { maxSteps: 0 } }
   expect(settings).toMatchInlineSnapshot(`

@@ -39,10 +39,17 @@ export function resolveConfig(
   const flags: Settings = {
     ...(args.model ? { model: args.model } : {}),
     ...(args.thinking ? { thinking: args.thinking } : {}),
+    ...(args.personality ? { personality: args.personality } : {}),
     ...(args.maxSteps !== undefined ? { agent: { maxSteps: args.maxSteps } } : {}),
     ...(args.shell ? { shell: args.shell } : {}),
     ...(args.disabledTools ? { tools: { disabled: args.disabledTools } } : {}),
     ...(args.permissionMode ? { permissions: { mode: args.permissionMode } } : {}),
+  }
+  if (args.systemPromptFile || args.appendSystemPrompt) {
+    flags.systemPrompt = {
+      ...(args.systemPromptFile ? { file: args.systemPromptFile } : {}),
+      ...(args.appendSystemPrompt ? { append: args.appendSystemPrompt } : {}),
+    }
   }
   const {
     settings,

@@ -6,9 +6,25 @@ import {
   type ListOptions,
   listProjectFiles,
   MAX_FILES,
+  type ResolvedSystemPrompt,
+  resolveSystemPrompt,
+  SystemPromptError,
   streamProjectFiles,
   UiRequests,
 } from "../src/index.ts"
+
+test("system prompt resolution and errors are host-library exports", () => {
+  const prompt: ResolvedSystemPrompt = resolveSystemPrompt({ personality: "off" }, { cwd: ".", home: "." })
+  expect({ prompt, error: SystemPromptError.name }).toMatchInlineSnapshot(`
+    {
+      "error": "SystemPromptError",
+      "prompt": {
+        "append": "",
+        "personality": "",
+      },
+    }
+  `)
+})
 
 test("local suggestion attachment is a host-only composer seam", () => {
   const ui = new UiRequests(new EventBus())

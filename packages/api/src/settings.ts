@@ -77,6 +77,15 @@ export interface Settings {
   model?: string
   /** Reasoning effort for thinking models; "default" explicitly leaves effort to the server. */
   thinking?: ReasoningEffort | "default"
+  /** Preset (candid by default, pragmatic or friendly), personality file name, or "off". */
+  personality?: string
+  /** System prompt changes applied when the session starts. */
+  systemPrompt?: {
+    /** Text file replacing the built-in identity. Omits the default personality unless explicitly set. */
+    file?: string
+    /** Text added as the last section of the system prompt. */
+    append?: string
+  }
   /** Prefer each supported model's faster serving tier. Default false. */
   fastMode?: boolean
   /** baseUrl, apiKeyEnv, apiKeyEnvFallbacks, keySource and headers are only taken from the user file. */

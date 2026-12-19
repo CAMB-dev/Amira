@@ -45,6 +45,24 @@ const userFile = () => path.join(home, "settings.json")
 const projectFile = () => path.join(cwd, ".amira", "settings.json")
 const localFile = () => path.join(cwd, ".amira", "settings.local.json")
 
+test("personality and system prompt settings merge by key across all layers", () => {
+  put(userFile(), { personality: "friendly", systemPrompt: { file: "user.md" } })
+  put(projectFile(), { systemPrompt: { file: "project.md" } })
+  put(localFile(), { personality: "pragmatic" })
+  const flags = { systemPrompt: { append: "Use examples." } }
+  const { settings, warnings } = loadSettings({ cwd, home, flags })
+  expect(warnings).toEqual([])
+  expect(settings).toMatchObject({
+    personality: "pragmatic",
+    systemPrompt: { file: "project.md", append: "Use examples." },
+  })
+  const invalid = { personality: false, systemPrompt: { file: 1, append: [] } }
+  for (const key of ["personality", "systemPrompt.file", "systemPrompt.append"]) {
+    expect(() => validateSettings(invalid, "settings.json")).toThrow(`"${key}" must be a string`)
+  }
+  expect(() => validateSettings({ systemPrompt: "text" }, "settings.json")).toThrow('"systemPrompt"')
+})
+
 test("agent.maxSteps accepts non-negative integers, including unlimited", () => {
   for (const maxSteps of [0, 1, 200, 500]) {
     expect(validateSettings({ agent: { maxSteps } }, "settings.json")).toEqual({
