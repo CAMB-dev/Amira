@@ -235,7 +235,7 @@ checkpoints 扩展可以通过 `api.registerFileRestoration({ label, restore: as
 
 ## Ultra sub-agents 模式
 
-`/ultra-subagents on` 为当前工作开启大范围并行委派，限制取自用户设置中的 `subagents.ultra`；`off` 恢复常规，`stop` 还会停止正在运行的子 agent。`--ultra-subagents` 让会话一开始就处于开启状态，交互、打印和 RPC 模式均适用，并优先于 `subagents.ultra.enabled`。详见[子 agent](subagents.md#ultra-sub-agents-模式)。
+`/ultra-subagents on` 为当前工作开启大范围并行委派，限制取自用户设置中的 `subagents.ultra`；`off` 恢复常规，`stop` 还会停止正在运行的子 agent。`--ultra-subagents` 让会话一开始就处于开启状态，交互、打印和 RPC 模式均适用，并优先于 `subagents.ultra.enabled`。详见[子 agent](subagents.md#ultra-sub-agents-模式)。 开启期间，输入框下边框会在模型和权限模式之后显示 `ultra sub-agents` 及已启动的数量；会话中途开启时，shimmer 会沿这条边框扫过一次。
 
 ## 后台任务与监控
 

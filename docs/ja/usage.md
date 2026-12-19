@@ -235,7 +235,7 @@ checkpoints 拡張機能は `api.registerFileRestoration({ label, restore: async
 
 ## Ultra sub-agents モード
 
-`/ultra-subagents on` は、ユーザー設定の `subagents.ultra` の上限の範囲で、目の前の作業を広く並列に委任するモードをオンにします。`off` で通常に戻り、`stop` は実行中のサブエージェントも停止します。`--ultra-subagents` を付けると、対話モード、プリントモード、RPC モードのいずれでもオンの状態でセッションを開始し、`subagents.ultra.enabled` より優先されます。[サブエージェント](subagents.md#ultra-sub-agents-モード)を参照してください。
+`/ultra-subagents on` は、ユーザー設定の `subagents.ultra` の上限の範囲で、目の前の作業を広く並列に委任するモードをオンにします。`off` で通常に戻り、`stop` は実行中のサブエージェントも停止します。`--ultra-subagents` を付けると、対話モード、プリントモード、RPC モードのいずれでもオンの状態でセッションを開始し、`subagents.ultra.enabled` より優先されます。[サブエージェント](subagents.md#ultra-sub-agents-モード)を参照してください。 オンの間は入力ボックスの下枠のモデルと権限モードの後ろに `ultra sub-agents` と起動した数が表示され、セッションの途中でオンにするとシマーがその枠に沿って一度流れます。
 
 ## バックグラウンドタスクと監視
 
