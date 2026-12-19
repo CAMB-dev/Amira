@@ -639,6 +639,19 @@ Import `subagentTranscriptText(info, messages, all, now?)` from `@amira/api` to 
 
 RPC clients use `subagent.message` with `{ sessionId, text }`, `subagent.pause` and `subagent.resume` with `{ sessionId }`; responses carry the booleans `delivered`, `paused` and `resumed`, respectively. Delivery means accepted, not necessarily already seen by the model. These additions do not change `API_VERSION`.
 
+### Ultra sub-agents mode
+
+`api.ultraSubagents` (absent where the host has no agent tree) reads [ultra sub-agents mode](subagents.md#ultra-sub-agents-mode) and asks for it on or off:
+
+```ts
+const ultra = api.ultraSubagents
+ultra?.state() // { on, by?, maxDepth, maxConcurrent, maxAgents, budget?, started, tokens, costUsd? }
+const r = await ultra?.request(true, "fan out the audit across packages")
+if (r && !r.on) api.notify(`ultra sub-agents not turned on: ${r.refused}`)
+```
+
+`request(on, reason)` settles with `{ on, refused? }`. Turning it off always works. Turning it on follows the user's `subagents.ultra.extensions`: `"ask"` (default) asks the user, naming your extension, your reason and the limits in force, and is refused where nobody can answer (print mode, RPC without a UI client); `"allow"` turns it on; `"deny"` refuses. The limits always come from the user's settings: an extension cannot pass or raise them. In `state()` and in the `subagents.ultra.changed` event (`{ on, by, maxDepth, maxConcurrent, maxAgents, budget? }`, where `0` means unlimited), `by` is `"you"`, `"--ultra-subagents"`, `"settings"` or the name of the extension that switched it. Sub-agents you start, in groups too, count toward the mode's limits while it is on.
+
 ### Declarative view widgets (Experimental)
 
 D104 L3 adds an experimental `ui(data, ctx): UiNode` path to `ViewDefinition`, without changing `API_VERSION`. Import its types only from `@amira/api`; no TUI or tui-kit dependency is needed. Supply `ui` or the existing `render`. When `ui` is present it replaces the title, header and line-rendered screen content; `title` is still required for window/fallback presentation. Existing line-only views, including the sub-agent and job views, keep their current behavior.

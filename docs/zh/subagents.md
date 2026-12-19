@@ -50,9 +50,24 @@ frontmatter 支持 `name`、`description`、`model`、`thinking`、`tools` 和 `
 
 Esc 只打断主轮次，其后台子 agent 会继续运行。可在[任务中心](usage.md#任务中心)中停止它们：`x` 停止选中的子 agent，`X` 停止当前标签页中所有未结束的任务。手动停止的子 agent 的报告会等待下一条用户消息，不会主动启动新的模型轮次。`/clear`、切换会话和退出会停止已关闭对话的子 agent 及其后台任务；切换会话时，该对话自己的顶层后台任务会转到新会话。[打印和 RPC 模式](usage.md#打印模式)在正常退出前会等待后台结果及其触发的轮次。
 
-默认允许主 agent 下面嵌套两层子 agent，**整个 agent 树**最多同时有四个工作中的子 agent，其余任务排队。用 `subagents.maxDepth` 与 `subagents.maxConcurrent` 修改限制。等待子任务的父 agent 不占工作名额。`budget.tokens` 与 `budget.costUsd` 限制整个 agent 树，包括主 agent；默认不设预算。token 预算包含输入、输出、缓存读取和写入；费用预算依赖上报费用。预算超限会停止仍在运行的子 agent，并拒绝启动新的子 agent。
+默认允许主 agent 下面嵌套两层子 agent，**整个 agent 树**最多同时有四个工作中的子 agent，其余任务排队。用 `subagents.maxDepth` 与 `subagents.maxConcurrent` 修改限制。等待子任务的父 agent 不占工作名额。`budget.tokens` 与 `budget.costUsd` 限制整个 agent 树，包括主 agent；默认不设预算。token 预算包含输入、输出、缓存读取和写入；费用预算依赖上报费用。预算超限会停止仍在运行的子 agent，并拒绝启动新的子 agent。需要更大范围的扇出时，见 [Ultra sub-agents 模式](#ultra-sub-agents-模式)。
 
 子 agent 与父 agent 使用相同的权限模式和规则，并共享你通过“Don't ask again”给出的批准。[权限策略](usage.md#权限)对子 agent 的工具调用提出询问时，问题直接交给你，而不是父 agent 的模型，因此任何 agent 都无法放宽其子 agent 的权限。扩展为子 agent 提出的审批请求仍交给父 agent 的模型决定；问题也先由父 agent 回答，父 agent 可以转交给用户。主会话审批界面见[使用说明](usage.md#工具与审批)。
+
+## Ultra sub-agents 模式
+
+想把一项工作尽可能拆开并行时，用 `/ultra-subagents on` 开启 ultra sub-agents 模式，或用 `--ultra-subagents` 启动 Amira（打印与 RPC 模式同样适用），或在用户设置中设置 `subagents.ultra.enabled`。它默认关闭，以免会话意外花掉大量额度。
+
+开启期间：
+
+- 新启动的子 agent 使用 `subagents.ultra` 的限制而非常规限制：嵌套深度 `maxDepth`（默认 3）、整个树同时工作的 `maxConcurrent`（默认 16），以及自开启时起最多启动 `maxAgents` 个子 agent（默认 50）。各项中 `0` 表示不限。这些是硬上限：无论提示词怎么说，模型都无法突破。扩展启动的子 agent（例如 workflow 或 swarm 成员）同样计入；组自身的上限仍然有效，以更严格的为准。已在运行的子 agent 不受影响。
+- `subagents.ultra.budget`（`tokens` 和/或 `costUsd`）限制自开启起整个树的花费。用完后拒绝启动新的子 agent，并停止正在运行的。顶层 `budget` 仍然生效，以更严格的为准。未设置 `subagents.ultra.budget` 时，该模式没有自己的上限。
+- 通过在对话末尾追加一条消息告知模型，绝不修改系统提示词或工具描述，因此提示缓存保持有效。压缩之后，以及 `/clear` 或 `/resume` 切换到的对话中，会再次发送这条消息。可以再启动子 agent 的子 agent 也会被告知它可以继续委派。
+- Amira 会随时提醒你：模式开启时（限制和预算，或说明未设预算以及用哪个键设置），启动的子 agent 数达到 10、25、50、100 及此后每 100 个时，预算用到 80% 时，预算或 `maxAgents` 用尽时，以及模式关闭时（总计）。每条提醒都说明是谁切换的：你、`--ultra-subagents`、设置或某个扩展。打印模式下这些提醒输出到 stderr。
+
+不带参数的 `/ultra-subagents` 显示状态：开或关以及由谁切换、各项限制、自开启以来启动的子 agent 数和花费的 token，以及预算。`/ultra-subagents off` 恢复常规委派，正在运行的子 agent 会正常结束。`/ultra-subagents stop` 关闭模式，并停止所有仍在运行或排队的子 agent，同时报告停止了多少个。
+
+模型无法开启该模式：`/ultra-subagents` 是 Amira 自己的命令，没有任何模型工具能执行斜杠命令。扩展可以请求开启（见[扩展](extensions.md#ultra-sub-agents-模式)）；由 `subagents.ultra.extensions` 决定是询问你（`"ask"`，默认）、直接允许还是拒绝。`subagents.ultra` 的各项只从你的用户设置文件读取，因此项目无法开启无人值守的大范围扇出，也无法放宽其限制。
 
 ## 列表与查看器
 

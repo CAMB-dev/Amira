@@ -564,6 +564,19 @@ api.registerCommand({
 
 RPC クライアントは、`{ sessionId, text }` を渡して `subagent.message` を使い、`{ sessionId }` を渡して `subagent.pause` と `subagent.resume` を使います。応答には、それぞれ boolean の `delivered`、`paused`、`resumed` が含まれます。配信は受け付けられたことを意味し、モデルがすでに見たとは限りません。これらの追加で `API_VERSION` は変わりません。
 
+### Ultra sub-agents モード
+
+`api.ultraSubagents`（ホストにエージェントツリーがない場合はありません）で [ultra sub-agents モード](subagents.md#ultra-sub-agents-モード)の状態を読み、オンやオフを求めます。
+
+```ts
+const ultra = api.ultraSubagents
+ultra?.state() // { on, by?, maxDepth, maxConcurrent, maxAgents, budget?, started, tokens, costUsd? }
+const r = await ultra?.request(true, "fan out the audit across packages")
+if (r && !r.on) api.notify(`ultra sub-agents not turned on: ${r.refused}`)
+```
+
+`request(on, reason)` は `{ on, refused? }` で完了します。オフにする要求は常に通ります。オンにする要求はユーザーの `subagents.ultra.extensions` に従います。`"ask"`（デフォルト）はユーザーに確認し、その質問には拡張機能の名前、理由、適用される上限を示します。誰も答えられない場合（プリントモード、UI クライアントのない RPC）は拒否します。`"allow"` はそのままオンにし、`"deny"` は拒否します。上限は常にユーザーの設定から取り、拡張機能が指定したり緩めたりすることはできません。`state()` と `subagents.ultra.changed` イベント（`{ on, by, maxDepth, maxConcurrent, maxAgents, budget? }`、`0` は無制限）の `by` は、`"you"`、`"--ultra-subagents"`、`"settings"`、または切り替えた拡張機能の名前です。モードがオンの間は、あなたが起動したサブエージェント（グループ内のものを含む）もモードの上限に数えます。
+
 ### 宣言的なビューウィジェット（実験的）
 
 D104 L3 では、`API_VERSION` を変更せずに、実験的な `ui(data, ctx): UiNode` の仕組みを `ViewDefinition` に追加しています。型は `@amira/api` からのみインポートしてください。TUI や tui-kit への依存は不要です。`ui` または既存の `render` を指定します。`ui` がある場合、タイトル、ヘッダー、行形式で描画する画面コンテンツを置き換えます。ウィンドウ表示・フォールバック表示用に `title` は引き続き必要です。サブエージェントやジョブのビューを含め、既存の行のみのビューは現在の動作を維持します。

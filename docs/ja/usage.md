@@ -233,6 +233,10 @@ checkpoints 拡張機能は `api.registerFileRestoration({ label, restore: async
 
 `saveAbove` は 4000 以上、`previewChars` は 500 以上です（`saveAbove` を超えることはありません）。`start` と `target` は、0〜1 のコンテキストウィンドウに対する割合です。`dedupeReads` または `aging.enabled` を `false` にすると、それぞれを無効にできます。
 
+## Ultra sub-agents モード
+
+`/ultra-subagents on` は、ユーザー設定の `subagents.ultra` の上限の範囲で、目の前の作業を広く並列に委任するモードをオンにします。`off` で通常に戻り、`stop` は実行中のサブエージェントも停止します。`--ultra-subagents` を付けると、対話モード、プリントモード、RPC モードのいずれでもオンの状態でセッションを開始し、`subagents.ultra.enabled` より優先されます。[サブエージェント](subagents.md#ultra-sub-agents-モード)を参照してください。
+
 ## バックグラウンドタスクと監視
 
 コマンドの出力を継続的に確認し、一致する行に反応する必要がある場合、モデルはポーリングせずに `monitor` を使えます。通常のバックグラウンドシェルジョブと異なり、監視は新しい出力でモデルを起動できます。

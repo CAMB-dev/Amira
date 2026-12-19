@@ -586,6 +586,19 @@ api.registerCommand({
 
 RPC 客户端使用 `subagent.message` 携带 `{ sessionId, text }`，使用 `subagent.pause` 和 `subagent.resume` 携带 `{ sessionId }`；响应分别包含布尔值 delivered、paused、resumed。delivered 表示已接受，不保证模型已经看到消息。这些新增能力不改变 `API_VERSION`。
 
+### Ultra sub-agents 模式
+
+`api.ultraSubagents`（宿主没有 agent 树时不存在）用于读取 [ultra sub-agents 模式](subagents.md#ultra-sub-agents-模式)的状态，并请求开启或关闭：
+
+```ts
+const ultra = api.ultraSubagents
+ultra?.state() // { on, by?, maxDepth, maxConcurrent, maxAgents, budget?, started, tokens, costUsd? }
+const r = await ultra?.request(true, "fan out the audit across packages")
+if (r && !r.on) api.notify(`ultra sub-agents not turned on: ${r.refused}`)
+```
+
+`request(on, reason)` 返回 `{ on, refused? }`。关闭总是成功。开启则按用户的 `subagents.ultra.extensions` 处理：`"ask"`（默认）询问用户，问题中写明你的扩展、理由以及生效的限制，无人可回答时（打印模式、没有 UI 客户端的 RPC）拒绝；`"allow"` 直接开启；`"deny"` 拒绝。限制始终取自用户设置：扩展无法传入或放宽它们。在 `state()` 和 `subagents.ultra.changed` 事件（`{ on, by, maxDepth, maxConcurrent, maxAgents, budget? }`，`0` 表示不限）中，`by` 为 `"you"`、`"--ultra-subagents"`、`"settings"` 或切换它的扩展名。模式开启期间，你启动的子 agent（包括组内的）都计入该模式的限制。
+
 ### 声明式视图组件（Experimental，实验功能）
 
 D104 L3 为 `ViewDefinition` 增加实验性的 `ui(data, ctx): UiNode`，不改变 `API_VERSION`。所有类型均从 `@amira/api` 导入，无需依赖 TUI 或 tui-kit。视图提供 `ui` 或原有的 `render`；提供 `ui` 后，它会替代标题、页眉和逐行渲染的屏幕内容，但仍必须提供 `title`，供窗口或错误回退使用。原有纯 `ViewLine` 视图（包括子 agent 视图和后台任务视图）的行为不变。
