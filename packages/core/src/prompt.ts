@@ -23,7 +23,7 @@ export interface PromptEnv {
   append?: string
 }
 
-/** Section names in prompt order (D43). Other names go after these. */
+/** Section names in prompt order (D43). Other names go before "append". */
 export const SECTION_ORDER = [
   "identity",
   "personality",
@@ -140,13 +140,16 @@ export function addNonInteractive(sections: PromptSection[]): PromptSection[] {
   )
 }
 
-/** Replaces the named section, or inserts it at its place in SECTION_ORDER. */
+/**
+ * Replaces the named section, or inserts it at its place in SECTION_ORDER. Other names go
+ * after the known ones but before "append", which stays last.
+ */
 export function setSection(sections: PromptSection[], name: string, text: string): PromptSection[] {
   if (sections.some((s) => s.name === name))
     return sections.map((s) => (s.name === name ? { name, text } : s))
   const rank = (n: string) => {
     const i = SECTION_ORDER.indexOf(n)
-    return i === -1 ? SECTION_ORDER.length : i
+    return i === -1 ? SECTION_ORDER.indexOf("append") - 0.5 : i
   }
   const at = sections.findIndex((s) => rank(s.name) > rank(name))
   const out = [...sections]

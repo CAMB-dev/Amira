@@ -103,6 +103,9 @@ test("personality has a default preset, can be replaced or left out, and append 
   const rendered = renderPrompt(custom)
   expect(rendered.startsWith("ID\n\n# Environment")).toBe(true)
   expect(rendered.endsWith("R\n\nLAST")).toBe(true)
+  // A section the order does not know, such as a sub-agent's "result", still comes before it.
+  const withResult = setSection(setSection(custom, "result", "RESULT"), "other", "OTHER")
+  expect(withResult.map((section) => section.name).slice(-4)).toEqual(["role", "result", "other", "append"])
 })
 
 test("default prompt identifies a linked worktree and protects its main checkout", async () => {
