@@ -884,6 +884,48 @@ test("sub-agent settings: role models, limits, budget and the merge review thres
   expect(() => validateSettings({ budget: { costUsd: "1" } }, "f")).toThrow('"budget.costUsd"')
 })
 
+test("ultra sub-agents settings: limits where 0 means unlimited, a budget and the extension policy", () => {
+  const raw = {
+    subagents: {
+      ultra: {
+        enabled: true,
+        maxDepth: 0,
+        maxConcurrent: 0,
+        maxAgents: 0,
+        budget: { tokens: 2_000_000, costUsd: 20 },
+        extensions: "allow",
+      },
+    },
+  }
+  expect(validateSettings(raw, "f")).toEqual({ settings: raw, warnings: [] })
+  const bad = (ultra: unknown) => () => validateSettings({ subagents: { ultra } }, "f")
+  expect(bad({ enabled: "yes" })).toThrow('"subagents.ultra.enabled" must be true or false')
+  expect(bad({ maxDepth: -1 })).toThrow('"subagents.ultra.maxDepth" must be a whole number of at least 0')
+  expect(bad({ maxConcurrent: 1.5 })).toThrow('"subagents.ultra.maxConcurrent"')
+  expect(bad({ maxAgents: -3 })).toThrow('"subagents.ultra.maxAgents"')
+  expect(bad({ budget: { tokens: 0 } })).toThrow('"subagents.ultra.budget.tokens"')
+  expect(bad({ extensions: "always" })).toThrow('"subagents.ultra.extensions" must be one of')
+})
+
+test("only the user file configures ultra sub-agents mode", () => {
+  put(userFile(), { subagents: { ultra: { maxAgents: 20, extensions: "deny" } } })
+  put(projectFile(), {
+    subagents: { maxDepth: 3, ultra: { enabled: true, extensions: "allow", maxAgents: 0 } },
+  })
+  put(localFile(), { subagents: { ultra: { budget: { tokens: 1 } } } })
+  const loaded = loadSettings({ cwd, home })
+  expect(loaded.settings.subagents).toEqual({ maxDepth: 3, ultra: { maxAgents: 20, extensions: "deny" } })
+  expect(loaded.warnings).toEqual([
+    `${projectFile()}: "subagents.ultra.enabled" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+    `${projectFile()}: "subagents.ultra.extensions" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+    `${projectFile()}: "subagents.ultra.maxAgents" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+    `${localFile()}: "subagents.ultra.budget" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+  ])
+  // The flag still turns it on.
+  const flagged = loadSettings({ cwd, home, flags: { subagents: { ultra: { enabled: true } } } })
+  expect(flagged.settings.subagents?.ultra?.enabled).toBe(true)
+})
+
 test("background job settings: how many run at once, and how much output is kept", () => {
   const raw = { backgroundJobs: { maxRunning: 3, bufferChars: 200_000, maxLogBytes: 0, printWaitMs: 1000 } }
   expect(validateSettings(raw, "f")).toEqual({ settings: raw, warnings: [] })

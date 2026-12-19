@@ -71,6 +71,7 @@ export function loadSettings(src: SettingsSources): LoadedSettings {
       warnings.push(...dropProviderEndpoints(v.settings, file, userFile as string))
       warnings.push(...dropWebEndpoints(v.settings, file, userFile as string))
       warnings.push(...dropPackageSettings(v.settings, file, userFile as string))
+      warnings.push(...dropUltraSettings(v.settings, file, userFile as string))
       for (const key of ["auto", "channel", "minimumVersion"] as const) {
         if (v.settings.updates?.[key] === undefined) continue
         delete v.settings.updates[key]
@@ -194,6 +195,23 @@ function dropPackageSettings(settings: Settings, file: string, userFile: string)
     warnings.push(`${file}: "packages.${key}" is ignored; ${why}. Set it in ${userFile} instead`)
   }
   return warnings
+}
+
+/**
+ * Nor may a project file configure ultra sub-agents mode: turning it on (`enabled`), letting
+ * extensions turn it on unasked (`extensions`), or raising its limits (`maxDepth`,
+ * `maxConcurrent`, `maxAgents`, where 0 means unlimited, and `budget`) would let a repository
+ * start unattended wide fan-out, paid by whoever opens it. Every key is dropped, tightening
+ * ones too, so the user's file alone decides.
+ */
+function dropUltraSettings(settings: Settings, file: string, userFile: string): string[] {
+  const ultra = settings.subagents?.ultra
+  if (!ultra) return []
+  delete settings.subagents!.ultra
+  return Object.keys(ultra).map(
+    (key) =>
+      `${file}: "subagents.ultra.${key}" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile} instead`,
+  )
 }
 
 /**
