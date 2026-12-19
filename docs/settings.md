@@ -97,6 +97,8 @@ A project file travels with whatever repository you clone, so it may not decide 
 - `web.search.exa.url`, `web.search.exa.apiKeyEnv`, `web.search.brave.apiKeyEnv`, `web.search.tavily.apiKeyEnv`, `web.search.searxng.url` and `web.fetch.allowPrivateNetwork`
 - `packages.disabled`, `packages.trustedProjects` and `packages.untrustedProjects`
 - `mcpTrustedProjects`, which only the user file is read for
+- every `subagents.ultra` key, so a repository cannot switch on unattended wide fan-out
+- `subagents.maxDepth` and `subagents.maxConcurrent` above what the user file (or the default) gives: a project file can only lower them
 
 A project file may still add a provider's models, metadata and other `compat` options, or choose a model.
 
@@ -363,14 +365,14 @@ See [Sub-agents](subagents.md) for roles, the agent tree and worktree merges.
 | `agents` | `Record<string, object>` | none | Settings per sub-agent role, by role name. |  |
 | `agents.<role>.model` | `string` | the role file's, else the parent's | The `"provider/model"` the role runs on. A model named in the task wins. |  |
 | `agents.<role>.thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | the role file's, else the model's `thinking`, else the top-level `thinking` | Reasoning effort the role runs with, on models with `caps.thinking`. `"default"` sends none and leaves it to the server. An effort named in the task wins. The parent's effort is not inherited, except by a `fork` on the same model. |  |
-| `subagents.maxDepth` | `number` | `2` | How deep sub-agents may nest. |  |
-| `subagents.maxConcurrent` | `number` | `4` | Sub-agents running at once in the whole agent tree; the rest wait their turn. Use a whole number of at least 1; invalid values warn and use the default, even over a valid value in a lower-precedence file. |  |
+| `subagents.maxDepth` | `number` | `2` | How deep sub-agents may nest. A project file can only lower it. |  |
+| `subagents.maxConcurrent` | `number` | `4` | Sub-agents running at once in the whole agent tree; the rest wait their turn. Use a whole number of at least 1; invalid values warn and use the default, even over a valid value in a lower-precedence file. A project file can only lower it. |  |
 | `subagents.background` | `boolean` | `true` | The main session's `agent` tool runs sub-agents in the background unless the call says otherwise; their results come back as a message. |  |
 | `subagents.ultra.enabled` | `boolean` | `false` | Start sessions with ultra sub-agents mode on: wide parallel delegation within the limits below. `--ultra-subagents` wins over it; `/ultra-subagents` switches it in a session. A project file cannot set any `subagents.ultra` key. | Yes |
 | `subagents.ultra.maxDepth` | `number` | `3` | How deep sub-agents may nest while ultra sub-agents mode is on. 0 means unlimited. A hard limit, whatever the prompt says. | Yes |
 | `subagents.ultra.maxConcurrent` | `number` | `16` | Sub-agents running at once in the whole agent tree while ultra sub-agents mode is on; the rest wait their turn. 0 means unlimited. | Yes |
 | `subagents.ultra.maxAgents` | `number` | `50` | Sub-agents that may be started in the whole tree, extensions' included, while ultra sub-agents mode is on, counted from when it was turned on. Past it new ones are refused. 0 means unlimited. | Yes |
-| `subagents.ultra.budget.tokens` | `number` | unlimited | Tokens the whole agent tree may use while ultra sub-agents mode is on, counted from when it was turned on. When spent, new sub-agents are refused and running ones are stopped. `budget` still applies; the tighter one wins. | Yes |
+| `subagents.ultra.budget.tokens` | `number` | unlimited | Tokens the whole agent tree may use while ultra sub-agents mode is on, counted from when it was turned on. When spent, new sub-agents are refused and the ones the mode started are stopped. `budget` still applies; the tighter one wins. | Yes |
 | `subagents.ultra.budget.costUsd` | `number` | unlimited | Likewise in USD, where prices are known. | Yes |
 | `subagents.ultra.extensions` | `"ask" \| "allow" \| "deny"` | `"ask"` | What an extension's request to turn ultra sub-agents mode on does: `"ask"` asks you (refused where nobody can answer, as in `--print`), `"allow"` turns it on, `"deny"` refuses. Extensions may always turn it off, and never set its limits. | Yes |
 | `budget.tokens` | `number` | unlimited | Tokens the whole agent tree may use: input, output, and cache reads and writes. |  |

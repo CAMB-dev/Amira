@@ -575,7 +575,7 @@ const r = await ultra?.request(true, "fan out the audit across packages")
 if (r && !r.on) api.notify(`ultra sub-agents not turned on: ${r.refused}`)
 ```
 
-`request(on, reason)` は `{ on, refused? }` で完了します。オフにする要求は常に通ります。オンにする要求はユーザーの `subagents.ultra.extensions` に従います。`"ask"`（デフォルト）はユーザーに確認し、その質問には拡張機能の名前、理由、適用される上限を示します。誰も答えられない場合（プリントモード、UI クライアントのない RPC）は拒否します。`"allow"` はそのままオンにし、`"deny"` は拒否します。上限は常にユーザーの設定から取り、拡張機能が指定したり緩めたりすることはできません。`state()` と `subagents.ultra.changed` イベント（`{ on, by, maxDepth, maxConcurrent, maxAgents, budget? }`、`0` は無制限）の `by` は、`"you"`、`"--ultra-subagents"`、`"settings"`、または切り替えた拡張機能の名前です。モードがオンの間は、あなたが起動したサブエージェント（グループ内のものを含む）もモードの上限に数えます。
+`request(on, reason)` は `{ on, refused? }` で完了します。オフにする要求は常に通ります。オンにする要求はユーザーの `subagents.ultra.extensions` に従います。`"ask"`（デフォルト）はユーザーに確認し、その質問には拡張機能の名前、理由、適用される上限を示します。誰も答えられない場合（プリントモード、UI クライアントのない RPC）は拒否します。`"allow"` はそのままオンにし、`"deny"` は拒否します。上限は常にユーザーの設定から取り、拡張機能が指定したり緩めたりすることはできません。`state()` と `subagents.ultra.changed` イベント（`{ on, by, maxDepth, maxConcurrent, maxAgents, budget? }`、`0` は無制限）の `by` は `{ kind: "user" | "flag" | "settings" | "extension", name? }` で、`name` は切り替えた拡張機能です。`started` と `tokens` はユーザーが最後にオンにした時点から数え、拡張機能がオフにして再びオンにしても、その数と予算を引き継ぎます。RPC の `state` スナップショットは同じオブジェクトを `ultra` として含みます。モードがオンの間は、あなたが起動したサブエージェント（グループ内のものや一時的なものを含む）もモードの上限に数えます。
 
 ### 宣言的なビューウィジェット（実験的）
 
