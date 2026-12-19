@@ -224,6 +224,13 @@ export interface AgentOptions {
    * model call (a sub-agent that handed back its structured result).
    */
   endTurn?: () => boolean
+  /**
+   * Asked before each model call with the conversation so far: a message it returns joins the
+   * conversation there, at its tail, before the request. It only ever rides along with a call
+   * that happens anyway: it never starts or prolongs a turn, and a turn that fails with it is
+   * not sent again by itself. E.g. telling the model about a mode the user switched.
+   */
+  rider?: (messages: readonly Message[]) => UserMessage | undefined
 }
 
 export interface TurnResult {
