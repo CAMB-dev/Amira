@@ -174,3 +174,29 @@ test("an extension asking while extensions load in print mode is refused at once
   expect(session.ultra?.on).toBe(false)
   await session.agent.dispose("exit")
 })
+
+test("an extension asking while extensions load is refused even where a user could answer later", async () => {
+  let asked: Promise<{ on: boolean; refused?: string }> | undefined
+  const asker: Extension = (api) => {
+    asked = api.ultraSubagents?.request(true, "at load")
+  }
+  const session = await createSession({
+    model: "mock/m",
+    cwd: dir,
+    extensions: [],
+    noBuiltins: false,
+    // Interactive or rpc: no frontend is attached while extensions load, so nobody can answer yet.
+    nonInteractive: false,
+    ai: createAi({
+      dialects: [createMockDialect([])],
+      providers: [{ id: "mock", dialect: "mock", baseUrl: "" }],
+    }),
+    builtins: async () => [{ source: "asker", extension: asker }],
+  })
+  expect(await asked).toEqual({
+    on: false,
+    refused: "nobody can confirm it here (extensions are still loading)",
+  })
+  expect(session.ultra?.on).toBe(false)
+  await session.agent.dispose("exit")
+})

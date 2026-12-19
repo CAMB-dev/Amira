@@ -421,13 +421,18 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
   }
   const agent = await newAgent(model, opts.store, undefined, { signal: opts.signal })
   capabilityLog = (line) => traceRecorder.diagnostic(agent.sessionId, line)
+  let extensionsLoading = true
   const ultra = new UltraSubagents({
     tree,
     bus,
     settings: () => currentSettings,
     sessionId: () => (host.currentAgent() ?? agent).sessionId,
     confirm: (title, message) => host.ui.api("ultra-subagents").confirm(title, message),
-    unavailable: () => (opts.nonInteractive ? "nobody can answer in this session" : host.ui.unavailable),
+    // While extensions load no frontend is attached yet: a question then would block startup.
+    unavailable: () =>
+      opts.nonInteractive
+        ? "nobody can answer in this session"
+        : (host.ui.unavailable ?? (extensionsLoading ? "extensions are still loading" : undefined)),
   })
   host.setUltraSubagents(ultra)
   // The host's own command: what it does is the user's choice, never an extension's.
@@ -437,6 +442,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     void refreshChatgptModels(ai, amiraHome()).catch(() => {})
   }
   await loadExtensions()
+  extensionsLoading = false
   const noticeThemeSettings = (value: Settings) => {
     const warn = (text: string) =>
       bus.emit("extension.notice", { source: "themes", text, level: "warning" }, { sessionId: "host" })
