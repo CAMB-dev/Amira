@@ -17,7 +17,6 @@ import {
   type SpawnGroupInfo,
   type SpawnGroupOptions,
   type SpawnOptions,
-  type SubagentInfo,
   type SubagentResult,
   type SubagentStatus,
 } from "@amira/api"
@@ -37,7 +36,7 @@ import { emitBudgetUpdate, intersectWriteRoots } from "@amira/core/internal"
 import { recordConversationUsage } from "./conversation-usage.ts"
 import { registerSessionScope } from "./session-routing.ts"
 import { addUsage, BudgetLedger, overBudget, usageTokens } from "./subagents/budget.ts"
-import { Child, Group, type SpawnedSubagent } from "./subagents/child.ts"
+import { Child, Group, type SpawnedSubagent, spawnedSnapshot } from "./subagents/child.ts"
 import { ParentConsultant, parseParentAnswers } from "./subagents/consult-parent.ts"
 import { followChild, metaOf, parentMeta } from "./subagents/events.ts"
 import { finalText, forkHistory } from "./subagents/fork.ts"
@@ -56,7 +55,9 @@ import {
   returnResultTool,
 } from "./subagents/structured-result.ts"
 import { abortNetworkDrain, drainNetworkChildren } from "./subagents/transport-drain.ts"
+import { TreeLimits, type UltraHooks, type UltraLimits, type UltraRun } from "./subagents/ultra.ts"
 
+export type { UltraHooks, UltraLimits, UltraRun, UltraSpend } from "./subagents/ultra.ts"
 export type { SpawnedSubagent }
 export { forkHistory, parseParentAnswers, SpawnError, usageTokens }
 
@@ -114,7 +115,6 @@ interface SpawnSetup {
  */
 export class AgentTree {
   readonly restricted: boolean
-  readonly maxDepth: number
   readonly budget: Budget | undefined
   readonly resultRetries: number
   #opts: AgentTreeOptions
@@ -127,6 +127,8 @@ export class AgentTree {
   /** Every child this tree started, finished ones too, in spawn order. */
   #spawned = new Map<string, Child | SpawnedSubagent>()
   #admission: Admission
+  #baseDepth: number // configured; ultra sub-agents mode replaces it while on
+  #limits: TreeLimits
   #consultant: ParentConsultant
   #directHuman: boolean
   #groups = new Map<string, Group>()
@@ -145,10 +147,12 @@ export class AgentTree {
     this.restricted = opts.restricted === true || opts.shared?.restricted === true
     this.#directHuman =
       this.restricted || (opts.shared ? opts.shared.#directHuman || hasHumanRouting(opts.shared) : false)
-    this.maxDepth = Math.max(0, opts.maxDepth ?? opts.shared?.maxDepth ?? DEFAULT_SUBAGENT_MAX_DEPTH)
+    const depth = opts.maxDepth ?? (opts.shared ? opts.shared.#baseDepth : DEFAULT_SUBAGENT_MAX_DEPTH)
+    this.#baseDepth = Math.max(0, depth)
     this.#admission = opts.shared
       ? opts.shared.#admission
       : new Admission({ maxConcurrent: Math.max(1, opts.maxConcurrent ?? DEFAULT_SUBAGENT_MAX_CONCURRENT) })
+    this.#limits = opts.shared ? opts.shared.#limits : new TreeLimits(this.#admission)
     this.budget = opts.shared ? opts.shared.budget : opts.budget
     this.#ledger = opts.shared ? opts.shared.#ledger : new BudgetLedger(opts.budget)
     this.#scopes = opts.shared ? opts.shared.#scopes : new Set()
@@ -190,8 +194,36 @@ export class AgentTree {
     return this.#admission.maxConcurrent
   }
 
+  /** The configured limit (settings); while ultra sub-agents mode is on its own limit applies. */
   setMaxConcurrent(max: number): void {
-    this.#admission.setMaxConcurrent(max)
+    this.#limits.setBase(max)
+  }
+
+  /** Deepest a sub-agent may be (D15): the configured depth, or the ultra one while that mode is on (Infinity: unlimited). */
+  get maxDepth(): number {
+    return this.#limits.ultra?.maxDepth ?? this.#baseDepth
+  }
+
+  /**
+   * Ultra sub-agents mode for the whole tree (new spawns get its limits; running ones are left
+   * alone): with limits it turns on (`resume`: continuing the last run) or changes them, and
+   * returns the run; without, it turns off and returns the run that ended.
+   */
+  setUltra(limits?: UltraLimits, hooks: UltraHooks = {}, resume = false): UltraRun | undefined {
+    return limits ? this.#limits.start(limits, hooks, this.#ledger.usage, resume) : this.#limits.end()
+  }
+
+  /** Stops every live sub-agent of the tree and ends its groups; `ultra`: only the ultra run's. Returns how many. */
+  stopAll(reason: string, ultra = false): number {
+    let stopped = 0
+    for (const scope of this.#scopes) {
+      const mine = (id: string) => !ultra || this.#limits.ultra?.ids.has(id)
+      const live = [...scope.#live.values()].filter((c) => !c.abortReason && mine(c.id))
+      if (!ultra) for (const g of scope.#groups.values()) scope.endGroup(g, reason)
+      // Stopping one may stop its own children first: each counts once.
+      for (const c of live) if (scope.stop(c.id, reason) || c.abortReason !== undefined) stopped++
+    }
+    return stopped
   }
 
   /** A physical side request shares admission without taking over its agent's active turn. */
@@ -235,38 +267,7 @@ export class AgentTree {
    */
   subagent(id: string): SpawnedSubagent | undefined {
     const c = this.#spawned.get(id)
-    if (!c) return undefined
-    if (!(c instanceof Child)) return { ...c }
-    const r = c.ended
-    const liveState = agentStatusState({
-      startedAt: c.startedAt,
-      queued: c.state === "queued",
-      idle: c.state === "idle",
-      paused: c.agent.execution.paused,
-    })
-    // Keep lifecycle status names in the public listing; presentation uses the same mapper.
-    const status =
-      r?.status ??
-      (liveState === "paused" || liveState === "idle" || liveState === "queued" ? liveState : "running")
-    const info: SubagentInfo = {
-      id: c.id,
-      parentSessionId: c.parentSessionId,
-      depth: c.depth,
-      role: c.role ?? "agent",
-      title: c.title,
-      ...(c.toolCallId ? { toolCallId: c.toolCallId } : {}),
-      task: c.prompt,
-      status,
-      model: c.model,
-      ...(c.startedAt !== undefined ? { startedAt: c.startedAt } : {}),
-      ...(r ? { durationMs: r.durationMs } : {}),
-      usage: { ...c.usage },
-      ...(r?.error !== undefined ? { error: r.error } : {}),
-      ...(r?.note !== undefined ? { note: r.note } : {}),
-      ...(c.persistent ? { persistent: true, turns: c.turns } : {}),
-      ...(c.groupId ? { groupId: c.groupId } : {}),
-    }
-    return { info, messages: c.agent.messages, ...(c.agent.session ? { session: c.agent.session } : {}) }
+    return c && spawnedSnapshot(c)
   }
 
   /** The tree's spawn groups, active and ended, oldest first. */
@@ -288,6 +289,7 @@ export class AgentTree {
     scopeAdmission(this).check(parent.sessionId)
     if (this.#ledger.exceeded)
       throw new SpawnError(`the agent tree's budget is spent (${this.#ledger.exceeded})`)
+    if (this.#limits.ultra?.exceeded) this.#limits.ultra.check()
     const outer = this.#live.get(parent.sessionId)?.groups[0]
     if (outer && outer.state !== "active") throw new SpawnError(`the group "${outer.name}" has ended`)
     const limits: Omit<SpawnGroupOptions, "name" | "compact"> = {}
@@ -325,6 +327,7 @@ export class AgentTree {
       )
     }
     const ephemeral = opts.ephemeral === true || this.#live.get(parent.sessionId)?.ephemeral === true
+    this.#limits.ultra?.check()
     if (opts.schema && (opts.persistent || ephemeral)) {
       throw new SpawnError("a persistent sub-agent cannot have a result schema")
     }
@@ -508,6 +511,7 @@ export class AgentTree {
     }
     this.#live.set(child.id, child)
     if (!ephemeral) this.#spawned.set(child.id, child)
+    const ultra = this.#limits.ultra?.count(child.id)
     for (const g of groups) {
       g.total++
       g.live.add(child)
@@ -533,6 +537,7 @@ export class AgentTree {
       metaOf(parent),
     )
     this.#groupsChanged(child)
+    ultra?.hooks.spawned?.(ultra.started)
     return child
   }
 
@@ -556,6 +561,8 @@ export class AgentTree {
     emitBudgetUpdate(owner, this.#ledger.usage, limit)
     child?.chargeGroups(usage, (group, reason) => this.endGroup(group, reason))
     if (child) this.#groupsChanged(child)
+    const ultraOver = this.#limits.ultra?.charge(this.#ledger.usage)
+    if (ultraOver) this.stopAll(`the ultra sub-agents budget ran out (${ultraOver})`, true)
     if (this.#ledger.exceeded || !limit) return
     const over = overBudget(this.#ledger.usage, limit)
     if (!over) return

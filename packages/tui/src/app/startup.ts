@@ -7,6 +7,7 @@ import type {
   ShimmerEffect,
   TerminalApi,
   TuiSettings,
+  UltraSubagentsState,
 } from "@amira/api"
 import type { Agent } from "@amira/core"
 import type { CommandHost, PanelRegistry, StatusRegistry, ThemeRegistry, UiRequests } from "@amira/host"
@@ -53,6 +54,11 @@ export interface InteractiveOptions {
   toolRenderers?: PresenterSource
   /** Full-screen view kinds registered by extensions, which commands open with openView. */
   views?: ViewSource
+  /**
+   * Ultra sub-agents mode as it is now (the host's controller): the composer shows it while it
+   * is on, with the sub-agents started since. Without it the UI follows subagents.ultra.changed.
+   */
+  ultraSubagents?: () => UltraSubagentsState
   /** Events emitted before the UI subscribed, such as extension load errors. */
   startupEvents?: AnyEvent[]
   /** Sent as the first message once the UI is up. */

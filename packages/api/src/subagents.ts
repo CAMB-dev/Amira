@@ -220,6 +220,57 @@ export interface Budget {
   costUsd?: number
 }
 
+/**
+ * Limits of ultra sub-agents mode, always the user's settings (`subagents.ultra`); for the
+ * numbers 0 means unlimited.
+ */
+export interface UltraSubagentsLimits {
+  maxDepth: number
+  maxConcurrent: number
+  /** Sub-agents that may be started while the mode is on. */
+  maxAgents: number
+  /** What may be spent while the mode is on; unset: no cap. */
+  budget?: Budget
+}
+
+/**
+ * Who switched ultra sub-agents mode: the user's /ultra-subagents command ("user"), the
+ * --ultra-subagents flag, settings `subagents.ultra.enabled`, or an extension (`name`).
+ */
+export interface UltraSubagentsBy {
+  kind: "user" | "flag" | "settings" | "extension"
+  /** The extension's name; only for kind "extension". */
+  name?: string
+}
+
+/** Ultra sub-agents mode as it is now (ExtensionAPI.ultraSubagents). */
+export interface UltraSubagentsState extends UltraSubagentsLimits {
+  on: boolean
+  /** Who last turned it on or off; unset while it was never on. */
+  by?: UltraSubagentsBy
+  /**
+   * Since the user last turned it on (an extension switching it continues the same count), the
+   * totals staying once it is off: sub-agents started and what the tree spent.
+   */
+  started: number
+  tokens: number
+  costUsd?: number
+}
+
+/**
+ * Ultra sub-agents mode for extensions: read it, and ask for it on or off. Turning it on is
+ * up to the user (settings `subagents.ultra.extensions`: asked by default); its limits are
+ * always the user's settings.
+ */
+export interface UltraSubagentsApi {
+  state(): UltraSubagentsState
+  /**
+   * Asks for the mode on or off; `reason` is shown to the user. Settles with whether it is on
+   * now, and why a request was refused.
+   */
+  request(on: boolean, reason: string): Promise<{ on: boolean; refused?: string }>
+}
+
 /** Limits of a spawn group; unset fields are unlimited (within the tree's own limits). */
 export interface SpawnGroupOptions {
   /** A few words naming it, shown by frontends, e.g. a workflow's name. */

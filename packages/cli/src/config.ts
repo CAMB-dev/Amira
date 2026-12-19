@@ -44,6 +44,7 @@ export function resolveConfig(
     ...(args.shell ? { shell: args.shell } : {}),
     ...(args.disabledTools ? { tools: { disabled: args.disabledTools } } : {}),
     ...(args.permissionMode ? { permissions: { mode: args.permissionMode } } : {}),
+    ...(args.ultraSubagents ? { subagents: { ultra: { enabled: true } } } : {}),
   }
   if (args.systemPromptFile || args.appendSystemPrompt) {
     flags.systemPrompt = {

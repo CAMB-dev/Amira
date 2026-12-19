@@ -380,3 +380,57 @@ test("a reply that still ends done after an abort ends the turn aborted and drop
   expect(steer.map((e) => e.type === "turn.steer" && e.data.state)).toEqual(["queued", "dropped"])
   expect(agent.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" })
 })
+
+test("a rider joins a model call that happens anyway, once, and never starts a turn", async () => {
+  const mock = createMockDialect([{ text: "one" }, { text: "two" }])
+  const ai = createAi({ dialects: [mock], providers: [{ id: "mock", dialect: "mock", baseUrl: "" }] })
+  let pending: string | undefined
+  const agent = new Agent({
+    ai,
+    model: ai.model("mock/test"),
+    cwd: process.cwd(),
+    systemPrompt: "S",
+    bus: new EventBus(),
+    // Says it once: it sees the conversation, so it can tell what was already said.
+    rider: (messages) =>
+      pending && !messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes(pending!))
+        ? userMessage(pending)
+        : undefined,
+  })
+  await agent.prompt("first")
+  expect(mock.requests).toHaveLength(1)
+  // Nothing to say yet, and having something to say starts nothing.
+  pending = "MODE ON"
+  await new Promise((r) => setTimeout(r, 30))
+  expect(mock.requests).toHaveLength(1)
+  await agent.prompt("second")
+  expect(mock.requests).toHaveLength(2)
+  const texts = mock.requests[1]!.messages.filter((m) => m.role === "user").map((m) =>
+    JSON.stringify(m.content),
+  )
+  // After the user's own message, at the tail, and stored in the history.
+  expect(texts.at(-2)).toContain("second")
+  expect(texts.at(-1)).toContain("MODE ON")
+  expect(agent.messages.filter((m) => JSON.stringify(m.content).includes("MODE ON"))).toHaveLength(1)
+  expect(mock.requests[1]!.systemPrompt).toBe(mock.requests[0]!.systemPrompt)
+  await agent.dispose("exit")
+})
+
+test("a rider that throws is skipped and the turn goes on", async () => {
+  const mock = createMockDialect([{ text: "fine" }])
+  const ai = createAi({ dialects: [mock], providers: [{ id: "mock", dialect: "mock", baseUrl: "" }] })
+  const agent = new Agent({
+    ai,
+    model: ai.model("mock/test"),
+    cwd: process.cwd(),
+    systemPrompt: "",
+    bus: new EventBus(),
+    rider: () => {
+      throw new Error("broken hook")
+    },
+  })
+  const result = await agent.prompt("hello")
+  expect(result.reason).toBe("done")
+  expect(mock.requests).toHaveLength(1)
+  await agent.dispose("exit")
+})

@@ -1,5 +1,5 @@
 import type { Ai } from "@amira/ai"
-import type { AnyEvent } from "@amira/api"
+import type { AnyEvent, UltraSubagentsState } from "@amira/api"
 import { type Agent, newTurnId } from "@amira/core"
 import { type CommandHost, UiRequests } from "@amira/host"
 import { safeJson } from "./json-output.ts"
@@ -49,6 +49,8 @@ export interface RpcSession {
    * the active agent: session.resume goes through it, and this frontend follows its switches.
    */
   commands?: CommandHost
+  /** Ultra sub-agents mode as it is now, for the state snapshot. */
+  ultraState?: () => UltraSubagentsState
 }
 
 /**
@@ -139,6 +141,7 @@ export async function runRpc(session: RpcSession, opts: RpcOptions = {}): Promis
       ai,
       ui,
       commands,
+      ...(session.ultraState ? { ultra: session.ultraState } : {}),
       lastTurn: () => lastTurn,
       newTurnId,
       resume: opts.resume,

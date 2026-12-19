@@ -11,6 +11,7 @@ import {
   type Message,
   type PanelDefinition,
   type SessionControl,
+  type Settings,
   type SkillDefinition,
   type TuiSettings,
   textResult,
@@ -18,7 +19,7 @@ import {
 } from "@amira/api"
 import type { SessionStore } from "@amira/core"
 import { Agent, EventBus, InterceptorRegistry, ToolRegistry } from "@amira/core"
-import { AgentTree, CommandHost, ExtensionHost } from "@amira/host"
+import { AgentTree, CommandHost, ExtensionHost, UltraSubagents } from "@amira/host"
 import { FakeTerminal, type GraphicsReplies } from "@amira/tui-kit"
 import { builtinPresenters } from "../../../extensions/builtin-tools/src/index.ts"
 import statusExtension from "../../../extensions/commands/src/status.ts"
@@ -116,6 +117,11 @@ export interface SetupOptions {
   /** Background jobs running, as the CLI tells the UI. */
   runningJobs?: () => number
   noBuiltins?: boolean
+  /**
+   * Ultra sub-agents mode as the CLI wires it: a controller on the agent's tree (one is made)
+   * with these user settings, whose state the UI reads. `on` starts it on, as the flag does.
+   */
+  ultra?: { settings?: NonNullable<Settings["subagents"]>["ultra"]; on?: boolean }
 }
 
 export async function setup(steps: MockStep[], o: SetupOptions = {}) {
@@ -139,15 +145,16 @@ export async function setup(steps: MockStep[], o: SetupOptions = {}) {
             },
           ],
   })
-  const tree = o.tree
-    ? {
-        tree: new AgentTree({
-          ai,
-          sections: () => [],
-          ...(o.maxConcurrent ? { maxConcurrent: o.maxConcurrent } : {}),
-        }),
-      }
-    : {}
+  const tree =
+    o.tree || o.ultra
+      ? {
+          tree: new AgentTree({
+            ai,
+            sections: () => [],
+            ...(o.maxConcurrent ? { maxConcurrent: o.maxConcurrent } : {}),
+          }),
+        }
+      : {}
   const agent = new Agent({
     ai,
     model: o.noModel ? NO_MODEL : ai.model("mock/m1"),
@@ -213,12 +220,22 @@ export async function setup(steps: MockStep[], o: SetupOptions = {}) {
   }
   if (o.history) agent.messages.push(...o.history)
   await o.prepare?.(agent)
+  const ultra = o.ultra
+    ? new UltraSubagents({
+        tree: tree.tree!,
+        bus,
+        settings: () => ({ subagents: { ultra: { ...o.ultra!.settings } } }),
+        sessionId: () => agent.sessionId,
+      })
+    : undefined
+  if (o.ultra?.on) ultra!.set(true, { kind: "flag" })
   const exited = runInteractive({
     ...(o.requests ? { requests: o.requests } : {}),
     bindTerminal: (terminal) => host.bindTerminal(terminal),
     bindOpenView: (openView) => host.bindOpenView(openView),
     agent,
     status: host.status,
+    ...(ultra ? { ultraSubagents: () => ultra.state() } : {}),
     theme: o.theme,
     themes: o.themes,
     saveTheme: o.saveTheme,
@@ -261,7 +278,7 @@ export async function setup(steps: MockStep[], o: SetupOptions = {}) {
     await Bun.sleep(30)
   }
   await shows("Amira")
-  return { agent, ai, mock, bus, host, commands, terminal, screen, all, live, shows, idle, exited }
+  return { agent, ai, mock, bus, host, commands, terminal, screen, all, live, shows, idle, exited, ultra }
 }
 
 export const INPUT_PNG =

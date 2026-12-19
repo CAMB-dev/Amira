@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { SessionControl } from "@amira/api"
 import { Agent, SessionStore } from "@amira/core"
-import { AgentTree } from "@amira/host"
+import { AgentTree, UltraSubagents } from "@amira/host"
 import { createCommandHost } from "../../cli/src/control.ts"
 import { closeImageApp, exchange, waitFor } from "./app-harness.ts"
 import { focusFixture } from "./conversation-focus-fixture.ts"
@@ -46,13 +46,20 @@ for (const mode of ["fullscreen"] as const) {
           }),
         "test:files",
       )
+      const tree = new AgentTree({ ai: s.ai, sections: () => [] })
       const cli = createCommandHost({
         cwd: dir,
         session: {
           agent: s.agent,
           ai: s.ai,
           host: s.host,
-          tree: new AgentTree({ ai: s.ai, sections: () => [] }),
+          tree,
+          ultra: new UltraSubagents({
+            tree,
+            bus: s.bus,
+            settings: () => ({}),
+            sessionId: () => s.agent.sessionId,
+          }),
           startupEvents: [],
           catalogRefresh: Promise.resolve(),
           resume: (selected, model, acquired, options) =>

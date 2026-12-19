@@ -28,6 +28,7 @@ import { conversationFiles } from "./app/conversation-files.ts"
 import { createHintNote } from "./app/hint-note.ts"
 import { interactiveImages } from "./app/image-store.ts"
 import { createPromptInput, suggestionAgentBlocked } from "./app/input-suggestion.ts"
+import { mainHeader } from "./app/main-header.ts"
 import { createMainRewind } from "./app/main-rewind.ts"
 import { createNativeFocus, focusHistory } from "./app/native-focus.ts"
 import { createNoticeStrip, createOutbox, otherWay, type WhileWorking } from "./app/outbox.ts"
@@ -54,6 +55,7 @@ import {
 import { createSubmission } from "./app/submission.ts"
 import { createTerminalStatus, interactiveBanner, withFullscreenTerminal } from "./app/terminal.ts"
 import { RuntimeThemes } from "./app/themes.ts"
+import { createUltraIndicator } from "./app/ultra-indicator.ts"
 import { createViewInput } from "./app/view-input.ts"
 import { copyLastReply } from "./clipboard.ts"
 import { displayHistory, displayOutput } from "./display-history.ts"
@@ -61,7 +63,6 @@ import { openExtensionManager } from "./ext-manager/open.ts"
 import { compactionNotice } from "./format.ts"
 import { createFullscreenView } from "./fullscreen-view.ts"
 import { glyphs } from "./glyphs.ts"
-import { headerContextTokens, headerLimit, headerLine } from "./header.ts"
 import { defaultKeys, Keybindings, keyLabel } from "./keybindings.ts"
 import { ReplyRenderers } from "./markdown-nodes.ts"
 import { PromptHistory } from "./prompt-history.ts"
@@ -183,24 +184,13 @@ async function runFullscreen(
   })
   const reaches = keyReaches(capabilities)
   let workspace: EventMap["workspace.changed"] | undefined
-  const header: NonNullable<ViewHost["header"]> = (width, ctx) => [
-    headerLine(
-      focus.conversation
-        ? { cwd: tildePath(focus.conversation.cwd, env), title: focus.conversation.name }
-        : {
-            cwd: tildePath(agent.cwd, env),
-            ...(workspace?.cwd === agent.cwd
-              ? { branch: workspace.branch ?? workspace.head, dirty: workspace.dirty }
-              : {}),
-            title: agent.session?.title,
-            cost: opts.status.snapshot().find((i) => i.id === "cost")?.text,
-            used: headerContextTokens(agent.contextTokens, agent),
-            ...headerLimit(agent.model.contextWindow, agent.model),
-          },
-      width,
-      ctx,
-    ),
-  ]
+  const header = mainHeader({
+    agent: () => agent,
+    conversation: () => focus.conversation,
+    workspace: () => workspace,
+    status: opts.status,
+    env,
+  })
   const bottomArea = createBottomArea({
     agent: () => agent,
     activity: () => focus.activity ?? activity,
@@ -246,6 +236,7 @@ async function runFullscreen(
     commandActivity: () => commandRunner,
     canRewind: () => rewind.canRewind(),
     status: opts.status,
+    ultra: () => ultra,
     panels: opts.panels,
     panelLayout: () => settings.panelLayout ?? DEFAULT_TUI_PANEL_LAYOUT,
     panelStyle: () => settings.panelStyle ?? DEFAULT_TUI_PANEL_STYLE,
@@ -373,6 +364,14 @@ async function runFullscreen(
     overlays,
     () => view.requestRender(),
   )
+  const ultra = createUltraIndicator({
+    state: opts.ultraSubagents,
+    bus: agent.bus,
+    startupEvents: opts.startupEvents,
+    terminal,
+    covered: () => overlays.hasFullscreen,
+    requestRender: () => view.requestRender(),
+  })
   const noticeStrip = createNoticeStrip({ theme, requestRender: () => view.requestRender() })
   const outbox = createOutbox({
     agent: () => agent,
@@ -707,6 +706,7 @@ async function runFullscreen(
     for (const d of overlays.dialogs.splice(0)) opts.ui?.cancel(d.request.requestId)
     overlays.waitingChanged("resolved")
     spinner.stop()
+    ultra.dispose() // before shimmerClock: each restores the terminal suspend it wrapped
     shimmerClock.dispose()
     noticeStrip.dispose()
     reader.stop()

@@ -33,6 +33,8 @@ export interface CliArgs {
   disabledTools?: string[]
   /** The permission mode to start in (--permission-mode). Unset: from settings, else auto. */
   permissionMode?: PermissionMode
+  /** Start with ultra sub-agents mode on (--ultra-subagents), whatever settings say. */
+  ultraSubagents?: boolean
   help: boolean
   version: boolean
   /** Legacy UI mode request: --inline shows a removal notice; --fullscreen is a no-op. */
@@ -93,6 +95,10 @@ Options:
                         (read-only: no file changes, no shell commands). Wins
                         over "permissions.mode" in settings.json; shift+tab
                         cycles it in the UI
+      --ultra-subagents Start with ultra sub-agents mode on: wide parallel
+                        delegation within "subagents.ultra" limits from
+                        settings.json (wins over "subagents.ultra.enabled";
+                        /ultra-subagents switches it in a session)
       --fullscreen      Accepted for compatibility; the UI always runs fullscreen
       --inline          Deprecated: runs fullscreen with a notice; use -p for
                         plain output
@@ -167,6 +173,7 @@ export function parseCliArgs(
   if (values.inline) args.mode = "inline"
   else if (values.fullscreen) args.mode = "fullscreen"
   if (values.shell !== undefined) args.shell = parseShell(values.shell)
+  if (values["ultra-subagents"]) args.ultraSubagents = true
   for (const flag of ["personality", "system-prompt-file", "append-system-prompt"] as const) {
     if (values[flag]?.trim() === "") throw new UsageError(`--${flag} requires a non-empty value`)
   }
@@ -295,6 +302,7 @@ function parse(argv: string[]) {
       shell: { type: "string" },
       "disable-tools": { type: "string", multiple: true },
       "permission-mode": { type: "string" },
+      "ultra-subagents": { type: "boolean" },
       cwd: { type: "string", short: "C" },
       continue: { type: "boolean", short: "c" },
       resume: { type: "string", short: "r" },

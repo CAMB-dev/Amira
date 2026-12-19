@@ -404,6 +404,7 @@ export class Agent {
         disposed: () => this.#disposed,
         ownsIdleNotices: () => !!this.#onIdleNotice,
         endTurn: () => this.#endTurn?.(),
+        rider: () => opts.rider?.(this.#history.messages),
         recordTreeUsage: (usage) => this.#recordUsage(usage),
         budgetExceeded: () => this.tree?.budgetExceeded !== undefined,
         sessionId: this.sessionId,

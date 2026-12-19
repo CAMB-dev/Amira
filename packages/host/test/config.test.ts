@@ -173,10 +173,12 @@ test("invalid higher-precedence concurrency settings reset to defaults instead o
   put(projectFile(), { maxParallelTools: 0, subagents: { maxConcurrent: -1 } })
   const result = loadSettings({ cwd, home })
   expect(result.settings.maxParallelTools).toBe(8)
-  expect(result.settings.subagents).toEqual({ maxConcurrent: 4, background: false })
+  // The project's reset value (the default 4) is above the user's 2, so the user's stays.
+  expect(result.settings.subagents).toEqual({ maxConcurrent: 2, background: false })
   expect(result.warnings).toEqual([
     `${projectFile()}: "maxParallelTools" must be a whole number of at least 1, got 0; using default 8`,
     `${projectFile()}: "subagents.maxConcurrent" must be a whole number of at least 1, got -1; using default 4`,
+    `${projectFile()}: "subagents.maxConcurrent" is ignored; a project file can only lower it (to at most 2). Set it in ${userFile()} instead`,
   ])
   expect(result.layers.maxParallelTools).toEqual([
     { scope: "user", file: userFile(), value: 3 },
@@ -895,6 +897,68 @@ test("sub-agent settings: role models, limits, budget and the merge review thres
     warnings: ['f: "subagents.maxConcurrent" must be a whole number of at least 1, got 0; using default 4'],
   })
   expect(() => validateSettings({ budget: { costUsd: "1" } }, "f")).toThrow('"budget.costUsd"')
+})
+
+test("ultra sub-agents settings: limits where 0 means unlimited, a budget and the extension policy", () => {
+  const raw = {
+    subagents: {
+      ultra: {
+        enabled: true,
+        maxDepth: 0,
+        maxConcurrent: 0,
+        maxAgents: 0,
+        budget: { tokens: 2_000_000, costUsd: 20 },
+        extensions: "allow" as const,
+      },
+    },
+  }
+  expect(validateSettings(raw, "f")).toEqual({ settings: raw, warnings: [] })
+  const bad = (ultra: unknown) => () => validateSettings({ subagents: { ultra } }, "f")
+  expect(bad({ enabled: "yes" })).toThrow('"subagents.ultra.enabled" must be true or false')
+  expect(bad({ maxDepth: -1 })).toThrow('"subagents.ultra.maxDepth" must be a whole number of at least 0')
+  expect(bad({ maxConcurrent: 1.5 })).toThrow('"subagents.ultra.maxConcurrent"')
+  expect(bad({ maxAgents: -3 })).toThrow('"subagents.ultra.maxAgents"')
+  expect(bad({ budget: { tokens: 0 } })).toThrow('"subagents.ultra.budget.tokens"')
+  expect(bad({ extensions: "always" })).toThrow('"subagents.ultra.extensions" must be one of')
+})
+
+test("only the user file configures ultra sub-agents mode", () => {
+  put(userFile(), { subagents: { ultra: { maxAgents: 20, extensions: "deny" } } })
+  put(projectFile(), {
+    subagents: { maxDepth: 1, ultra: { enabled: true, extensions: "allow", maxAgents: 0 } },
+  })
+  put(localFile(), { subagents: { ultra: { budget: { tokens: 1 } } } })
+  const loaded = loadSettings({ cwd, home })
+  expect(loaded.settings.subagents).toEqual({ maxDepth: 1, ultra: { maxAgents: 20, extensions: "deny" } })
+  expect(loaded.warnings).toEqual([
+    `${projectFile()}: "subagents.ultra.enabled" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+    `${projectFile()}: "subagents.ultra.extensions" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+    `${projectFile()}: "subagents.ultra.maxAgents" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+    `${localFile()}: "subagents.ultra.budget.tokens" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile()} instead`,
+  ])
+  // The flag still turns it on.
+  const flagged = loadSettings({ cwd, home, flags: { subagents: { ultra: { enabled: true } } } })
+  expect(flagged.settings.subagents?.ultra?.enabled).toBe(true)
+})
+
+test("a project file may only lower subagents.maxDepth and maxConcurrent", () => {
+  put(userFile(), { subagents: { maxConcurrent: 8 } })
+  put(projectFile(), { subagents: { maxDepth: 5, maxConcurrent: 32 } })
+  const loose = loadSettings({ cwd, home })
+  expect(loose.settings.subagents).toEqual({ maxConcurrent: 8 })
+  expect(loose.warnings).toEqual([
+    `${projectFile()}: "subagents.maxDepth" is ignored; a project file can only lower it (to at most 2). Set it in ${userFile()} instead`,
+    `${projectFile()}: "subagents.maxConcurrent" is ignored; a project file can only lower it (to at most 8). Set it in ${userFile()} instead`,
+  ])
+  put(projectFile(), { subagents: { maxDepth: 1, maxConcurrent: 3 } })
+  put(localFile(), { subagents: { maxConcurrent: 6 } })
+  const tight = loadSettings({ cwd, home })
+  expect(tight.settings.subagents).toEqual({ maxDepth: 1, maxConcurrent: 3 })
+  expect(tight.warnings).toHaveLength(1)
+  // Flags are the user's own.
+  expect(
+    loadSettings({ cwd, home, flags: { subagents: { maxDepth: 6 } } }).settings.subagents?.maxDepth,
+  ).toBe(6)
 })
 
 test("background job settings: how many run at once, and how much output is kept", () => {

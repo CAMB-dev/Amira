@@ -1029,3 +1029,29 @@ test("print mode cancels dialogs with a note on stderr", async () => {
   const result = s.agent.messages.find((m) => m.role === "toolResult")
   expect(result?.content[0]).toEqual({ type: "text", text: "answer: nobody answered" })
 })
+
+test(
+  "amira --rpc --ultra-subagents starts with the mode on and /ultra-subagents switches it",
+  withRpcCleanup(async () => {
+    const rpc = spawnRpc([{ text: "ok" }], undefined, ["--ultra-subagents"])
+    const changed = await rpc.event("subagents.ultra.changed")
+    expect(changed.data).toMatchObject({ on: true, by: { kind: "flag" }, maxDepth: 3 })
+    rpc.send({ id: "s", cmd: "state" })
+    expect((await rpc.response("s")).ultra).toMatchObject({
+      on: true,
+      by: { kind: "flag" },
+      maxConcurrent: 16,
+      started: 0,
+      tokens: 0,
+    })
+    rpc.send({ id: 1, cmd: "command.run", text: "/ultra-subagents off" })
+    expect((await rpc.response(1)).ok).toBe(true)
+    const off = await rpc.waitFor(
+      (l) => l.type === "subagents.ultra.changed" && l.data.on === false,
+      "ultra off",
+    )
+    expect(off.data.by).toEqual({ kind: "user" })
+    expect((await rpc.close()).code).toBe(0)
+  }),
+  SPAWN_TEST_TIMEOUT_MS,
+)

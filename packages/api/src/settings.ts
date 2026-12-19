@@ -70,6 +70,26 @@ export interface ProviderSettings {
  * <cwd>/.amira/settings.json and ~/.amira/settings.json. Objects merge key by key; arrays
  * are replaced.
  */
+/**
+ * Ultra sub-agents mode: wide fan-out the user switches on (`/ultra-subagents`,
+ * `--ultra-subagents`). Its limits are hard limits; for the numbers 0 means unlimited. Only the
+ * user file sets these keys: a project file's are ignored.
+ */
+export interface UltraSubagentSettings {
+  /** Start sessions with the mode on. Default false. */
+  enabled?: boolean
+  /** Nesting depth while the mode is on (DEFAULT_ULTRA_SUBAGENT_MAX_DEPTH). */
+  maxDepth?: number
+  /** Sub-agents of the whole tree running at once while it is on (DEFAULT_ULTRA_SUBAGENT_MAX_CONCURRENT). */
+  maxConcurrent?: number
+  /** Sub-agents that may be started while it is on, counted from when it was turned on (DEFAULT_ULTRA_SUBAGENT_MAX_AGENTS). */
+  maxAgents?: number
+  /** What may be spent while it is on, counted from when it was turned on. Unset: no cap. */
+  budget?: Budget
+  /** What an extension's request to turn it on does (DEFAULT_ULTRA_SUBAGENT_EXTENSIONS). */
+  extensions?: "ask" | "allow" | "deny"
+}
+
 export interface Settings {
   /** File-tool rewind; see DEFAULT_FILE_REWIND_* in settings-defaults.ts. */
   fileRewind?: { enabled?: boolean; maxFileBytes?: number; quotaBytes?: number }
@@ -161,8 +181,14 @@ export interface Settings {
    * whole agent tree (D63, DEFAULT_SUBAGENT_MAX_CONCURRENT).
    * `background` (DEFAULT_SUBAGENT_BACKGROUND): the main session's `agent` tool runs sub-agents in the
    * background unless the call says otherwise; their results come back as a message.
+   * `ultra`: ultra sub-agents mode (UltraSubagentSettings).
    */
-  subagents?: { maxDepth?: number; maxConcurrent?: number; background?: boolean }
+  subagents?: {
+    maxDepth?: number
+    maxConcurrent?: number
+    background?: boolean
+    ultra?: UltraSubagentSettings
+  }
   /**
    * Commands the shell tools run in the background (`background: true`), such as dev servers
    * and watchers. `maxRunning`: jobs running at once. `bufferChars`: output each job keeps in

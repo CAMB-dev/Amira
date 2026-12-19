@@ -233,6 +233,10 @@ The defaults can be changed under `context` in settings:
 
 `saveAbove` is at least 4000 and `previewChars` at least 500 (it is never larger than `saveAbove`); `start` and `target` are shares of the context window between 0 and 1. Set `dedupeReads` or `aging.enabled` to `false` to turn those off.
 
+## Ultra sub-agents mode
+
+`/ultra-subagents on` turns on wide parallel delegation for the work at hand, within the `subagents.ultra` limits from your user settings; `off` returns to normal and `stop` also stops the running sub-agents. `--ultra-subagents` starts a session with it on, in interactive, print and RPC modes alike, and wins over `subagents.ultra.enabled`. See [Sub-agents](subagents.md#ultra-sub-agents-mode). While it is on, the input box's bottom border says so (`ultra sub-agents` with the count started, after the model and mode), and turning it on during a session sweeps a shimmer once along that border.
+
 ## Background tasks and monitors
 
 Use `monitor` when the model needs to watch a command's output and react to matching lines without polling. Unlike a normal background shell job, a monitor can wake the model with new output.

@@ -76,6 +76,8 @@ interface TurnRunnerDeps {
   disposed: () => boolean
   ownsIdleNotices: () => boolean
   endTurn: () => boolean | undefined
+  /** A message to join the conversation before a model call that happens anyway (AgentOptions.rider). */
+  rider: () => UserMessage | undefined
   recordTreeUsage: (usage: Usage) => void
   /** Live shared state: a child may exhaust the budget while this session runs tools. */
   budgetExceeded: () => boolean
@@ -380,12 +382,24 @@ export class TurnRunner {
     }
   }
 
+  /** A hook that throws is skipped: it must not cost the user their turn. */
+  #rider(): UserMessage | undefined {
+    try {
+      return this.#deps.rider()
+    } catch {
+      return undefined
+    }
+  }
+
   #injectSteering(turn: Turn) {
     const notices = this.#deps.inbox.take()
     if (notices.length) turn.unanswered = true
     // The steers reach the model now: later waits in this turn wait again.
     if (this.#state.steerAbort?.signal.aborted) this.#state.steerAbort = new AbortController()
+    // Not a notice: it never makes the turn count as unanswered, so it is never resent alone.
+    const rider = this.#rider()
     for (const message of [
+      ...(rider ? [rider] : []),
       ...this.#state.steering.splice(0),
       ...(notices.length ? [joinMessages(notices)] : []),
     ]) {

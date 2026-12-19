@@ -323,6 +323,14 @@ const settings = object({
     maxDepth: integer(1),
     maxConcurrent: concurrency(DEFAULT_SUBAGENT_MAX_CONCURRENT),
     background: boolean,
+    ultra: object({
+      enabled: boolean,
+      maxDepth: integer(0),
+      maxConcurrent: integer(0),
+      maxAgents: integer(0),
+      budget: object({ tokens: integer(1), costUsd: number }),
+      extensions: oneOf("ask", "allow", "deny"),
+    }),
   }),
   backgroundJobs: object({
     maxRunning: integer(1),

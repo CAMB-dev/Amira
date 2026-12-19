@@ -340,3 +340,41 @@ export class Group implements SpawnGroup {
     return this.#ended
   }
 }
+
+/**
+ * A sub-agent a tree started, running or finished: what it is doing and its conversation so
+ * far (the live array while it runs).
+ */
+export function spawnedSnapshot(c: Child | SpawnedSubagent): SpawnedSubagent {
+  if (!(c instanceof Child)) return { ...c }
+  const r = c.ended
+  const liveState = agentStatusState({
+    startedAt: c.startedAt,
+    queued: c.state === "queued",
+    idle: c.state === "idle",
+    paused: c.agent.execution.paused,
+  })
+  // Keep lifecycle status names in the public listing; presentation uses the same mapper.
+  const status =
+    r?.status ??
+    (liveState === "paused" || liveState === "idle" || liveState === "queued" ? liveState : "running")
+  const info: SubagentInfo = {
+    id: c.id,
+    parentSessionId: c.parentSessionId,
+    depth: c.depth,
+    role: c.role ?? "agent",
+    title: c.title,
+    ...(c.toolCallId ? { toolCallId: c.toolCallId } : {}),
+    task: c.prompt,
+    status,
+    model: c.model,
+    ...(c.startedAt !== undefined ? { startedAt: c.startedAt } : {}),
+    ...(r ? { durationMs: r.durationMs } : {}),
+    usage: { ...c.usage },
+    ...(r?.error !== undefined ? { error: r.error } : {}),
+    ...(r?.note !== undefined ? { note: r.note } : {}),
+    ...(c.persistent ? { persistent: true, turns: c.turns } : {}),
+    ...(c.groupId ? { groupId: c.groupId } : {}),
+  }
+  return { info, messages: c.agent.messages, ...(c.agent.session ? { session: c.agent.session } : {}) }
+}

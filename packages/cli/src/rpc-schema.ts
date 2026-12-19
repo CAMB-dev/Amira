@@ -1,4 +1,5 @@
 import type { EventMap } from "@amira/api"
+import { ULTRA_CHANGED_SCHEMA, ULTRA_STATE_SCHEMA } from "./rpc/ultra-schema.ts"
 
 type Schema = Record<string, unknown>
 
@@ -198,6 +199,7 @@ const RESULTS: Record<keyof typeof COMMAND_PARAMS, Record<string, Schema>> = {
     messages: { ...num, description: "Number of messages in the history." },
     "lastAssistantText?": str,
     uiRequests: { ...arrayOf(ref("UiRequest")), description: "Dialogs still waiting for ui.respond." },
+    "ultra?": ULTRA_STATE_SCHEMA,
   },
   "session.resume": { sessionId: str },
   "session.rename": { sessionId: str, title: str },
@@ -507,6 +509,7 @@ const EVENT_DATA: Partial<Record<keyof EventMap, Schema>> = {
   "group.end": obj({ group: spawnGroup }),
   "budget.update": obj({ tokens: num, "costUsd?": num, "pricingUnknown?": bool, "limit?": budget }),
   "budget.exceeded": obj({ tokens: num, "costUsd?": num, limit: budget }),
+  "subagents.ultra.changed": ULTRA_CHANGED_SCHEMA,
   "notice.retry": obj(
     { attempt: num, attempts: num, delayMs: num, "error?": str },
     "A turn carrying background sub-agents' results failed: they are sent again in delayMs, starting a turn (attempt of attempts). Sending a message first takes them along instead.",

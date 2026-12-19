@@ -17,13 +17,20 @@ export function addUsage(to: Usage, u: Usage) {
 
 /** Why `used` is over `limit`, if it is. */
 export function overBudget(used: Usage, limit: Budget | undefined): string | undefined {
+  return overSpent(usageTokens(used), knownUsageCost(used), limit)
+}
+
+/** Why `tokens` and `costUsd` (undefined: unknown) are over `limit`, if they are. */
+export function overSpent(
+  tokens: number,
+  costUsd: number | undefined,
+  limit: Budget | undefined,
+): string | undefined {
   if (!limit) return undefined
-  const tokens = usageTokens(used)
   if (limit.tokens !== undefined && tokens > limit.tokens)
     return `${tokens} tokens used, limit ${limit.tokens}`
-  const knownCost = knownUsageCost(used)
-  if (limit.costUsd !== undefined && knownCost !== undefined && knownCost > limit.costUsd) {
-    return `$${knownCost.toFixed(4)} spent, limit $${limit.costUsd}`
+  if (limit.costUsd !== undefined && costUsd !== undefined && costUsd > limit.costUsd) {
+    return `$${costUsd.toFixed(4)} spent, limit $${limit.costUsd}`
   }
   return undefined
 }

@@ -74,6 +74,14 @@ export const DEFAULT_WEB_FETCH_ALLOW_PRIVATE_NETWORK = false
 export const DEFAULT_SUBAGENT_MAX_DEPTH = 2
 export const DEFAULT_SUBAGENT_MAX_CONCURRENT = 4
 export const DEFAULT_SUBAGENT_BACKGROUND = true
+/** Nesting depth while ultra sub-agents mode is on; 0 means unlimited. */
+export const DEFAULT_ULTRA_SUBAGENT_MAX_DEPTH = 3
+/** Sub-agents of the whole tree working at once while ultra sub-agents mode is on; 0 means unlimited. */
+export const DEFAULT_ULTRA_SUBAGENT_MAX_CONCURRENT = 16
+/** Sub-agents that may be started while ultra sub-agents mode is on, counted from when it was turned on; 0 means unlimited. */
+export const DEFAULT_ULTRA_SUBAGENT_MAX_AGENTS = 50
+/** What an extension's request to turn ultra sub-agents mode on does. */
+export const DEFAULT_ULTRA_SUBAGENT_EXTENSIONS = "ask"
 export const DEFAULT_TUI_MODE = "fullscreen"
 export const DEFAULT_TUI_MARGIN = 1
 export const DEFAULT_TUI_MARGIN_ROWS = 0

@@ -46,6 +46,9 @@ import {
   normalizeShimmer,
   resolveSystemPrompt,
   TraceRecorder,
+  UltraSubagents,
+  ultraAtStart,
+  ultraSubagentsCommand,
   validateSettings,
 } from "@amira/host"
 import { UsageError } from "./args.ts"
@@ -155,6 +158,8 @@ export interface Session {
   ai: Ai
   /** Sub-agents and the budget they share with the top-level agent. */
   tree: AgentTree
+  /** Ultra sub-agents mode (/ultra-subagents, --ultra-subagents, settings subagents.ultra). */
+  ultra: UltraSubagents
   /**
    * A new agent on this session's bus, registries and settings, for another stored session
    * (rpc session.resume). It starts with `model`, by default the current model.
@@ -259,9 +264,13 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     ...(context ? { context } : {}),
     ...(settings.maxParallelTools !== undefined ? { maxParallelTools: settings.maxParallelTools } : {}),
   })
+  let currentSettings = settings
   /** A reload changes how many agents may work at once, for the queued ones too, not only new trees. */
-  const applyTreeLimits = (next: Settings) =>
+  const applyTreeLimits = (next: Settings) => {
+    currentSettings = next
     tree.setMaxConcurrent(next.subagents?.maxConcurrent ?? DEFAULT_SUBAGENT_MAX_CONCURRENT)
+    ultra.settingsChanged()
+  }
   // Initializers may open conversations, but cannot execute before tool policy is finalized.
   let conversationsReady = false
   const host = new ExtensionHost({
@@ -297,7 +306,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
   })
   const startupEvents: AnyEvent[] = []
   const stopCapture = bus.subscribe((e) => void startupEvents.push(e), {
-    types: ["extension.error", "extension.loaded", "extension.notice"],
+    types: ["extension.error", "extension.loaded", "extension.notice", "subagents.ultra.changed"],
   })
   if (missingProvider) {
     bus.emit(
@@ -391,6 +400,8 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
       ...(context ? { context } : {}),
       ...(settings.maxParallelTools !== undefined ? { maxParallelTools: settings.maxParallelTools } : {}),
       ...(opts.noticeRetryMs ? { noticeRetryMs: opts.noticeRetryMs } : {}),
+      // Every top-level conversation is told the ultra sub-agents state it lacks, riding along.
+      rider: (messages) => ultra.rider(messages),
     })
   }
   const newAgent = (
@@ -410,11 +421,28 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
   }
   const agent = await newAgent(model, opts.store, undefined, { signal: opts.signal })
   capabilityLog = (line) => traceRecorder.diagnostic(agent.sessionId, line)
+  let extensionsLoading = true
+  const ultra = new UltraSubagents({
+    tree,
+    bus,
+    settings: () => currentSettings,
+    sessionId: () => (host.currentAgent() ?? agent).sessionId,
+    confirm: (title, message) => host.ui.api("ultra-subagents").confirm(title, message),
+    // While extensions load no frontend is attached yet: a question then would block startup.
+    unavailable: () =>
+      opts.nonInteractive
+        ? "nobody can answer in this session"
+        : (host.ui.unavailable ?? (extensionsLoading ? "extensions are still loading" : undefined)),
+  })
+  host.setUltraSubagents(ultra)
+  // The host's own command: what it does is the user's choice, never an extension's.
+  host.commands.register(ultraSubagentsCommand(ultra), "builtin:host")
   // The signed-in ChatGPT account's models, fetched again in the background for /model.
   if (!opts.ai && !mock.providers && chatgptAccountsOf(ai) && ai.hasKey(CHATGPT_PROVIDER)) {
     void refreshChatgptModels(ai, amiraHome()).catch(() => {})
   }
   await loadExtensions()
+  extensionsLoading = false
   const noticeThemeSettings = (value: Settings) => {
     const warn = (text: string) =>
       bus.emit("extension.notice", { source: "themes", text, level: "warning" }, { sessionId: "host" })
@@ -452,6 +480,9 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     conversationsReady = true
   }
   initializeTools(settings)
+  // The flag or settings start it on: the model is told with the first turn.
+  const ultraBy = ultraAtStart(settings, opts.settingsLayers)
+  if (ultraBy) ultra.set(true, ultraBy)
   await bus.flush()
   stopCapture()
 
@@ -478,6 +509,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     catalogRefresh,
     ai,
     tree,
+    ultra,
     resume: (store, m, continueAfterAcquisition, options) =>
       newAgent(m ?? agent.model, store, continueAfterAcquisition, options),
     reload: async (current = agent, reconcileTools) => {

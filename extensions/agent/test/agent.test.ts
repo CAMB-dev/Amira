@@ -462,7 +462,7 @@ test("project role files are offered and used", async () => {
     "- scribe: Writes notes",
   )
   expect(mock.requests[0]!.tools?.find((t) => t.name === "agent")?.description).toContain(
-    "Reviewer: large/risky changes only",
+    "One call can start several: they run in parallel, and when all slots are busy the rest wait their turn.",
   )
   expect(mock.requests.find((q) => q.systemPrompt.includes("scribe"))?.tools?.map((t) => t.name)).toEqual([
     "read",

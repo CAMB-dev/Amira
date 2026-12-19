@@ -47,6 +47,7 @@ import {
   renderPendingRows,
   type WhileWorking,
 } from "./outbox.ts"
+import { ULTRA_STATUS_ID, type UltraIndicator } from "./ultra-indicator.ts"
 
 /** The input box, its hint and list, the status, live panels and pending messages under the transcript. */
 export interface BottomArea {
@@ -96,6 +97,8 @@ export interface BottomAreaDeps {
   commandActivity: () => Pick<CommandRunner, "spinner" | "render" | "hasCancellable">
   canRewind: () => boolean
   status: StatusRegistry
+  /** Ultra sub-agents mode: its item after the model label, and its shimmer along the border. */
+  ultra?: () => Pick<UltraIndicator, "item" | "highlight">
   panels?: PanelRegistry
   panelLayout?: () => TuiPanelLayout
   /** "frame" draws the panels; "collapsed" folds them to one summary line until the fold key. */
@@ -213,6 +216,7 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       ? `${activeModel.id}${thinking ? ` (${thinking})` : ""}`
       : "(no model)"
     const mode = agent.permissions.mode
+    const ultra = deps.ultra?.().item()
     const fastRequested = agent.fastMode
     const fastApplied = agent.fastModeApplied
     // What Enter does while working is in the key hint ("enter steer"), not the border too.
@@ -242,6 +246,8 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
         : fastRequested
           ? [{ id: "fast", align: "right", tone: "muted", priority: 40, text: "fast n/a" } as const]
           : []),
+      // The whole session's mode, so it shows on the main composer only, as model and mode do.
+      ...(ultra ? [ultra] : []),
     ]
   }
   const workingPlaceholder = () => {
@@ -254,6 +260,11 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
       : `Queue next message${viewEllipsis()}`
   }
   const inputBox = new InputBox(editor, statusItems, deps.suggestion, workingPlaceholder)
+  // The shimmer passes along the border that carries the mode's item, never along a view's.
+  inputBox.borderHighlight = (width, ctx) =>
+    deps.ultra && statusItems().some((item) => item.id === ULTRA_STATUS_ID)
+      ? deps.ultra().highlight(width, ctx)
+      : undefined
   /** Lists supply their own two-cell gutter; the frame adds two more before the text. */
   const listLines = (
     list: NonNullable<ReturnType<typeof inputList>>,
@@ -825,7 +836,9 @@ export function createBottomArea(deps: BottomAreaDeps): BottomArea {
     },
     overlayStatus(width, ctx) {
       if (width < 4) return ""
-      const right = statusItems().filter((item) => ["model", "mode", "fast"].includes(item.id))
+      const right = statusItems().filter((item) =>
+        ["model", "mode", "fast", ULTRA_STATUS_ID].includes(item.id),
+      )
       // Only right items: the layout pads them against the right edge, after its 2-cell gutter.
       const line = statusLineLayout(right, width + 2, ctx).lines[0] ?? ""
       return line.replace(/^ +/, "")

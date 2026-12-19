@@ -273,7 +273,13 @@ async function run(argv: string[]): Promise<number> {
   try {
     if (args.rpc) {
       return await runRpc(
-        { agent, ai, ui: host.ui, commands },
+        {
+          agent,
+          ai,
+          ui: host.ui,
+          commands,
+          ...(session.ultra ? { ultraState: () => session.ultra!.state() } : {}),
+        },
         { pending: startupEvents, onReady, forceExit },
       )
     }
@@ -303,6 +309,7 @@ async function run(argv: string[]): Promise<number> {
       bindOpenView: (openView) => host.bindOpenView(openView),
       agent,
       status: host.status,
+      ultraSubagents: () => session.ultra.state(),
       panels: host.panels,
       ui: host.ui,
       commands,

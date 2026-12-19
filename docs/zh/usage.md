@@ -233,6 +233,10 @@ checkpoints 扩展可以通过 `api.registerFileRestoration({ label, restore: as
 
 `saveAbove` 至少为 4000，`previewChars` 至少为 500（且不会大于 `saveAbove`）；`start` 和 `target` 是上下文窗口的比例，取值在 0 和 1 之间。把 `dedupeReads` 或 `aging.enabled` 设为 `false` 即可关闭对应功能。
 
+## Ultra sub-agents 模式
+
+`/ultra-subagents on` 为当前工作开启大范围并行委派，限制取自用户设置中的 `subagents.ultra`；`off` 恢复常规，`stop` 还会停止正在运行的子 agent。`--ultra-subagents` 让会话一开始就处于开启状态，交互、打印和 RPC 模式均适用，并优先于 `subagents.ultra.enabled`。详见[子 agent](subagents.md#ultra-sub-agents-模式)。 开启期间，输入框下边框会在模型和权限模式之后显示 `ultra sub-agents` 及已启动的数量；会话中途开启时，shimmer 会沿这条边框扫过一次。
+
 ## 后台任务与监控
 
 当模型需要持续查看命令输出并对匹配的行作出反应时，可以使用 `monitor`，无需轮询。与普通 shell 后台任务不同，监控任务可以通过新输出唤醒模型。
