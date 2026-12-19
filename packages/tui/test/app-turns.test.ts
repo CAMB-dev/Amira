@@ -11,6 +11,7 @@ import {
   tildePath,
 } from "../src/app.ts"
 import { defaultKeys, Keybindings } from "../src/keybindings.ts"
+import { EMPTY_TURN_NOTICE } from "../src/transcript.ts"
 import {
   ALT_ENTER,
   exchange,
@@ -811,6 +812,17 @@ test("a long draft scrolls inside the input box instead of growing past the scre
   await exited
 })
 
+test("a turn with no output shows a warning notice from Amira, not text that reads as the model's", async () => {
+  const { terminal, idle, all, exited } = await setup([{}])
+  terminal.send("go\r")
+  await waitFor(() => all().includes(EMPTY_TURN_NOTICE), "empty-turn notice")
+  await idle()
+  expect(all()).toMatch(new RegExp(`^⚠\\uFE0F ?${EMPTY_TURN_NOTICE}$`, "m"))
+  terminal.send("\x03")
+  terminal.send("\x03")
+  await exited
+})
+
 test("a reply with only thinking shows that it thought, not that there was no reply", async () => {
   const { terminal, idle, all, exited } = await setup([{ thinking: "hmm" }])
   terminal.send("go\r")
@@ -820,7 +832,7 @@ test("a reply with only thinking shows that it thought, not that there was no re
     "thinking summary with a timestamp",
   )
   await idle()
-  expect(all()).not.toContain("No reply")
+  expect(all()).not.toContain(EMPTY_TURN_NOTICE)
   // Folded: the thinking itself is not shown at the summary level.
   expect(all()).not.toContain("hmm")
   terminal.send("\x03")

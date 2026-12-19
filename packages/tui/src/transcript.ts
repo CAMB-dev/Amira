@@ -83,6 +83,9 @@ export type NoticeLevel = "info" | "success" | "warning" | "error" | "interrupte
 /** The notice after a turn the user interrupted. */
 export const INTERRUPTED_NOTICE = "Interrupted"
 
+/** The notice after a turn that ended with nothing to show: Amira says so, not the model. */
+export const EMPTY_TURN_NOTICE = "The model returned no text"
+
 /**
  * The notice after a turn that failed: what went wrong, then what to do next. The error says
  * itself what failed (a request, a missing model), so nothing is put in front of it.
