@@ -128,13 +128,13 @@ export function agentTool(deps: AgentToolDeps) {
       const list = [...deps.roles().values()].map(
         (r) => `- ${r.name}: ${r.description || "(no description)"}`,
       )
-      return `Delegate self-contained tasks to sub-agents in parallel (limited slots). Results include final answers and changes. Reviewer: large/risky changes only.
+      return `Delegate self-contained tasks to sub-agents. One call can start several: they run in parallel, and when all slots are busy the rest wait their turn. Split independent work this way. Results include final answers and changes. Reviewers suit larger or riskier changes.
 Fresh (default) sees only prompt: give complete goal, paths, constraints and report requirements. Fork also sees this conversation.
-Worktree isolates edits in a git worktree and auto-merges into your working tree; conflicts go to user for review. Choose it for concurrent coders touching the same files.
+Worktree: edits in a git worktree, auto-merged into your tree; conflicts go to the user. Use it for concurrent coders on the same files.
 ${
   (deps.api.settings.subagents?.background ?? DEFAULT_SUBAGENT_BACKGROUND) === false
     ? `Calls wait by default. background:true returns ids immediately; main results arrive automatically as messages; children must collect ${AGENT_RESULT_TOOL} before finishing.`
-    : `Main always backgrounds, ignoring background, returning ids immediately. Results arrive automatically as messages in a new turn: do other work or end your turn, never wait; summarize/follow up then. ${AGENT_RESULT_TOOL} only reports progress. Child calls wait by default; background:true returns ids and requires collecting ${AGENT_RESULT_TOOL} before finishing.`
+    : `Main always backgrounds (ignoring background), getting ids at once; results arrive as messages in a new turn: do other work or end your turn, never wait. ${AGENT_RESULT_TOOL} only reports progress. Child calls wait unless background:true, which returns ids; then collect ${AGENT_RESULT_TOOL} before finishing.`
 }
 Roles:
 ${list.join("\n")}`
