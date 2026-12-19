@@ -273,7 +273,13 @@ async function run(argv: string[]): Promise<number> {
   try {
     if (args.rpc) {
       return await runRpc(
-        { agent, ai, ui: host.ui, commands },
+        {
+          agent,
+          ai,
+          ui: host.ui,
+          commands,
+          ...(session.ultra ? { ultraState: () => session.ultra!.state() } : {}),
+        },
         { pending: startupEvents, onReady, forceExit },
       )
     }

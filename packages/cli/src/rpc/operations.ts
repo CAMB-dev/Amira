@@ -1,5 +1,5 @@
 import { type Ai, type Message, type UserContent, type UserMessage, userMessage } from "@amira/ai"
-import { type EventMap, modelLabel, type TurnEndReason } from "@amira/api"
+import { type EventMap, modelLabel, type TurnEndReason, type UltraSubagentsState } from "@amira/api"
 import type { Agent } from "@amira/core"
 import type { CommandHost, UiRequests } from "@amira/host"
 import type { COMMAND_PARAMS } from "../rpc-schema.ts"
@@ -33,6 +33,8 @@ export interface RpcOperationDeps {
   ai: Pick<Ai, "model">
   ui: UiRequests
   commands?: CommandHost
+  /** Ultra sub-agents mode as it is now; absent where the host has none. */
+  ultra?: () => UltraSubagentsState
   lastTurn(): LastTurn | undefined
   newTurnId(): string
   resume?: (sessionId: string) => Promise<Agent | undefined>
@@ -164,6 +166,7 @@ export function createRpcOperations(deps: RpcOperationDeps): RpcHandlers {
         busy: agent().busy,
         ...agent().thinking.state(agent().model),
         uiRequests: ui.pending.map(rpcUiRequest),
+        ...(deps.ultra ? { ultra: deps.ultra() } : {}),
       }
     },
     "session.rename": (p) => {
