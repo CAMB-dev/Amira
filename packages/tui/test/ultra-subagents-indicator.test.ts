@@ -157,7 +157,7 @@ test("on from the start (the flag), the item is there with no animation", async 
       startupEvents: [
         {
           type: "subagents.ultra.changed",
-          data: { on: true, by: "--ultra-subagents", maxDepth: 3, maxConcurrent: 16, maxAgents: 50 },
+          data: { on: true, by: { kind: "flag" } as const, maxDepth: 3, maxConcurrent: 16, maxAgents: 50 },
           sessionId: "s",
           ts: Date.now(),
         } as never,
@@ -189,7 +189,7 @@ test("turned on mid-session: one pass along the border, about a second, then the
       const before = app.terminal.output.length
       const wakes = probe.sample().wakes
       const started = Date.now()
-      app.ultra!.set(true, "you")
+      app.ultra!.set(true, { kind: "user" })
       await waitFor(() => shimmerTimers(probe) === 1, "the pass starts")
       await waitFor(() => border(app.screen.lines)?.includes("ultra sub-agents 0/50") === true, "the item")
       await waitFor(() => shimmerTimers(probe) === 0, "the pass ends", ULTRA_SWEEP_MS + 1000)
@@ -212,7 +212,7 @@ test("turned on mid-session: one pass along the border, about a second, then the
       app.terminal.send("hi")
       await waitFor(() => app.live().includes("│ › hi"), "typed text")
       // Off: the item goes at once.
-      app.ultra!.set(false, "you")
+      app.ultra!.set(false, { kind: "user" })
       await waitFor(() => border(app.screen.lines) === right(80, "m1 · auto"), "the item goes")
     } finally {
       await closeImageApp(app)
@@ -234,7 +234,7 @@ test("with the shimmer off, turning it on shows the item and nothing moves", asy
     })
     try {
       await waitFor(() => app.live().includes("shift+tab mode"), "idle hint")
-      app.ultra!.set(true, "you")
+      app.ultra!.set(true, { kind: "user" })
       await waitFor(() => border(app.screen.lines)?.includes("ultra sub-agents 0/50") === true, "the item")
       await Bun.sleep(SHIMMER_INTERVAL_MS * 4)
       expect(shimmerTimers(probe)).toBe(0)
@@ -251,12 +251,12 @@ test("stop turns it off at once; quitting mid-pass leaves no timer", async () =>
   try {
     const app = await setup([], { cols: 80, rows: 20, commands: testCommands([]), ultra: {} })
     await waitFor(() => app.live().includes("shift+tab mode"), "idle hint")
-    app.ultra!.set(true, "you")
+    app.ultra!.set(true, { kind: "user" })
     await waitFor(() => shimmerTimers(probe) === 1, "the pass starts")
-    app.ultra!.stop("you")
+    app.ultra!.stop({ kind: "user" })
     await waitFor(() => !border(app.screen.lines)?.includes("ultra"), "the item goes")
     await waitFor(() => shimmerTimers(probe) === 0, "the pass ends with it")
-    app.ultra!.set(true, "you")
+    app.ultra!.set(true, { kind: "user" })
     await waitFor(() => shimmerTimers(probe) === 1, "a second pass")
     await closeImageApp(app)
     expect(shimmerTimers(probe)).toBe(0)
@@ -287,7 +287,7 @@ test("the count follows sub-agents started since it was turned on", async () => 
       "test",
     )
     await waitFor(() => app.live().includes("shift+tab mode"), "idle hint")
-    app.ultra!.set(true, "you")
+    app.ultra!.set(true, { kind: "user" })
     await waitFor(
       () => border(app.screen.lines)?.includes("ultra sub-agents 0 ─╯") === true,
       "no cap: count only",
@@ -323,7 +323,7 @@ test("main session only: a focused conversation's border has none; back on main,
     await Bun.sleep(SHIMMER_INTERVAL_MS * 2)
     expect(border(s.screen.lines)).toBe(right(80, "m1 · auto · ultra sub-agents 0/50"))
     // Turned off in the new one, it goes.
-    s.ultra!.set(false, "you")
+    s.ultra!.set(false, { kind: "user" })
     await waitFor(() => border(s.screen.lines) === right(80, "m1 · auto"), "off after the switch")
   } finally {
     s.context()?.unfocusConversation?.()
@@ -333,7 +333,7 @@ test("main session only: a focused conversation's border has none; back on main,
 })
 
 test("without the controller's state, the item follows the events and has no count", async () => {
-  const changed = (on: boolean) => ({ on, by: "you", maxDepth: 3, maxConcurrent: 16, maxAgents: 50 })
+  const changed = (on: boolean) => ({ on, by: { kind: "user" } as const, maxDepth: 3, maxConcurrent: 16, maxAgents: 50 })
   const app = await setup([], {
     cols: 80,
     rows: 20,

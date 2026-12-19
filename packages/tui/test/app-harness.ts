@@ -225,10 +225,10 @@ export async function setup(steps: MockStep[], o: SetupOptions = {}) {
         tree: tree.tree!,
         bus,
         settings: () => ({ subagents: { ultra: { ...o.ultra!.settings } } }),
-        agent: () => agent,
+        sessionId: () => agent.sessionId,
       })
     : undefined
-  if (o.ultra?.on) ultra!.set(true, "--ultra-subagents")
+  if (o.ultra?.on) ultra!.set(true, { kind: "flag" })
   const exited = runInteractive({
     ...(o.requests ? { requests: o.requests } : {}),
     bindTerminal: (terminal) => host.bindTerminal(terminal),

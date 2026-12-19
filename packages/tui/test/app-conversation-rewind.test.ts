@@ -54,7 +54,7 @@ for (const mode of ["fullscreen"] as const) {
           ai: s.ai,
           host: s.host,
           tree,
-          ultra: new UltraSubagents({ tree, bus: s.bus, settings: () => ({}), agent: () => s.agent }),
+          ultra: new UltraSubagents({ tree, bus: s.bus, settings: () => ({}), sessionId: () => s.agent.sessionId }),
           startupEvents: [],
           catalogRefresh: Promise.resolve(),
           resume: (selected, model, acquired, options) =>
