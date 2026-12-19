@@ -67,6 +67,7 @@ import { ReplyRenderers } from "./markdown-nodes.ts"
 import { PromptHistory } from "./prompt-history.ts"
 import { replyCitations } from "./server-tools.ts"
 import { tasksHubOpener } from "./tasks-hub/open.ts"
+import { EMPTY_TURN_NOTICE } from "./transcript.ts"
 import { detailCommand, toggleDetail } from "./verbose.ts"
 import { type TranscriptView, View, type ViewHost } from "./view.ts"
 
@@ -583,7 +584,7 @@ async function runFullscreen(
         if (e.data.reason === "error") turnFailureNotice(mainView, e.data)
         else if (e.data.reason === "aborted")
           view.notice("interrupted", interruptedText(agent.tree?.children.length ?? 0))
-        else if (!turnShowedOutput) view.notice("info", "No reply")
+        else if (!turnShowedOutput) view.notice("warning", EMPTY_TURN_NOTICE)
         outbox.turnEnded()
         break
       case "notice.retry":
