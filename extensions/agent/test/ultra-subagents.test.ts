@@ -47,7 +47,7 @@ async function tempDir(prefix: string) {
 }
 
 /** No repository here: the workspace provider's git calls just fail. */
-const noGit: RunGit = async () => ({ code: 1, stdout: "", stderr: "not a repository" })
+const noGit: RunGit = async () => ({ ok: false, output: "not a repository" })
 
 const textOf = (m: ModelRequest["messages"][number] | undefined) =>
   m?.content.map((b) => (b.type === "text" ? b.text : "")).join("") ?? ""

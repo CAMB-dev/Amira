@@ -893,7 +893,7 @@ test("ultra sub-agents settings: limits where 0 means unlimited, a budget and th
         maxConcurrent: 0,
         maxAgents: 0,
         budget: { tokens: 2_000_000, costUsd: 20 },
-        extensions: "allow",
+        extensions: "allow" as const,
       },
     },
   }
