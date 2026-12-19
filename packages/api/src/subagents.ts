@@ -220,6 +220,47 @@ export interface Budget {
   costUsd?: number
 }
 
+/**
+ * Limits of ultra sub-agents mode, always the user's settings (`subagents.ultra`); for the
+ * numbers 0 means unlimited.
+ */
+export interface UltraSubagentsLimits {
+  maxDepth: number
+  maxConcurrent: number
+  /** Sub-agents that may be started while the mode is on. */
+  maxAgents: number
+  /** What may be spent while the mode is on; unset: no cap. */
+  budget?: Budget
+}
+
+/** Ultra sub-agents mode as it is now (ExtensionAPI.ultraSubagents). */
+export interface UltraSubagentsState extends UltraSubagentsLimits {
+  on: boolean
+  /**
+   * Who last turned it on or off: "you" (the /ultra-subagents command), "--ultra-subagents",
+   * "settings" or an extension's name. Unset while it was never on.
+   */
+  by?: string
+  /** Since it was last turned on (the totals stay once it is off): sub-agents started and what the tree spent. */
+  started: number
+  tokens: number
+  costUsd?: number
+}
+
+/**
+ * Ultra sub-agents mode for extensions: read it, and ask for it on or off. Turning it on is
+ * up to the user (settings `subagents.ultra.extensions`: asked by default); its limits are
+ * always the user's settings.
+ */
+export interface UltraSubagentsApi {
+  state(): UltraSubagentsState
+  /**
+   * Asks for the mode on or off; `reason` is shown to the user. Settles with whether it is on
+   * now, and why a request was refused.
+   */
+  request(on: boolean, reason: string): Promise<{ on: boolean; refused?: string }>
+}
+
 /** Limits of a spawn group; unset fields are unlimited (within the tree's own limits). */
 export interface SpawnGroupOptions {
   /** A few words naming it, shown by frontends, e.g. a workflow's name. */

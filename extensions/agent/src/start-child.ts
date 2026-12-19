@@ -68,7 +68,7 @@ export interface Job {
 }
 
 export interface StartChildDeps {
-  api: Pick<ExtensionAPI, "home" | "settings" | "ui" | "reportError">
+  api: Pick<ExtensionAPI, "home" | "settings" | "ui" | "reportError" | "ultraSubagents">
   git: RunGit
   roles: () => Map<string, Role>
   /** Worktrees currently owned by this process. */
@@ -90,7 +90,11 @@ export function titleOf(task: AgentTask): string {
   return typeof task.title === "string" ? task.title.replace(/\s+/g, " ").trim() : ""
 }
 
-function childInstructions(role: Role | undefined, wt: Worktree | undefined): string {
+/** Told to a child that may start sub-agents of its own while ultra sub-agents mode is on. */
+export const ULTRA_CHILD_INSTRUCTIONS =
+  "Ultra sub-agents mode is on: you may delegate parts of your task to sub-agents of your own, in parallel where the parts are independent. Have them report back a summary rather than raw output, and give each one a complete brief: goal, paths, constraints and what to report."
+
+function childInstructions(role: Role | undefined, wt: Worktree | undefined, delegate: boolean): string {
   const parts = [
     "# Sub-agent",
     "You are a sub-agent: a commander agent gave you the task in the user message. Work on your own; nobody will answer questions, so make reasonable assumptions and state them. Your final reply is returned to the commander as your result and is all it sees of your work, so make it complete and self-contained.",
@@ -100,6 +104,7 @@ function childInstructions(role: Role | undefined, wt: Worktree | undefined): st
       `You work in your own git worktree (${wt.cwd}). When you finish, everything you changed there is merged into the commander's working tree. Do not push, switch branches or remove the worktree.`,
     )
   }
+  if (delegate) parts.push(ULTRA_CHILD_INSTRUCTIONS)
   if (role?.prompt) parts.push(role.prompt)
   return parts.join("\n\n")
 }
@@ -215,6 +220,9 @@ export async function startChild(
   }
   // A child that could not spawn further hides the tools that would try (D15).
   const deep = session.depth + 1 >= session.maxDepth
+  // In ultra sub-agents mode a child that can spawn is told it may: it never saw the parent's notice.
+  const delegate =
+    !deep && deps.api.ultraSubagents?.state().on === true && (!role?.tools || role.tools.includes("agent"))
   const model = roleModel(role, task.model, deps.api.settings.agents)
   const thinking = roleThinking(role, task.thinking, deps.api.settings.agents)
   let child: ChildSession
@@ -229,7 +237,7 @@ export async function startChild(
       ...(wt ? { cwd: wt.cwd } : {}),
       ...(role?.tools ? { tools: role.tools } : {}),
       ...(deep ? { excludeTools: [...deps.excludeTools] } : {}),
-      systemPrompt: childInstructions(role, wt),
+      systemPrompt: childInstructions(role, wt, delegate),
     })
   } catch (err) {
     if (wt) {

@@ -13,7 +13,14 @@ import type {
 } from "@amira/ai"
 import type { CommandOutputLevel, PrintOptions } from "./commands.ts"
 import type { FormActionResult } from "./form.ts"
-import type { Budget, ChildState, SpawnContext, SpawnGroupInfo, SubagentStatus } from "./subagents.ts"
+import type {
+  Budget,
+  ChildState,
+  SpawnContext,
+  SpawnGroupInfo,
+  SubagentStatus,
+  UltraSubagentsLimits,
+} from "./subagents.ts"
 import type { ToolResult, ToolTraits } from "./tools.ts"
 import type { UiRequest } from "./ui.ts"
 
@@ -385,6 +392,11 @@ export interface EventMap {
   }
   /** The tree went over its budget: running sub-agents are aborted and no new ones start. */
   "budget.exceeded": { tokens: number; costUsd?: number; limit: Budget }
+  /**
+   * Ultra sub-agents mode was turned on or off (UltraSubagentsState), or its limits changed
+   * while on. `by`: "you", "--ultra-subagents", "settings" or an extension's name.
+   */
+  "subagents.ultra.changed": UltraSubagentsLimits & { on: boolean; by: string }
   /**
    * A turn carrying notices (background sub-agents' results) failed: in `delayMs` they are
    * sent again, starting turn number `attempt` of at most `attempts` retries (after the last

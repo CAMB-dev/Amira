@@ -24,6 +24,7 @@ import type { ImageProvider, MarkdownRendererDefinition } from "./render.ts"
 import type { ServiceName, ServiceOf } from "./services.ts"
 import type { SettingsView } from "./settings.ts"
 import type { SkillDefinition } from "./skills.ts"
+import type { UltraSubagentsApi } from "./subagents.ts"
 import type { TerminalApi } from "./terminal.ts"
 import type { ThemeDefinition } from "./themes.ts"
 import type { ToolPresenter } from "./tool-renderers.ts"
@@ -192,6 +193,8 @@ export interface ExtensionAPI {
   readonly conversations?: OwnedConversations
   /** The current top-level session, when the host has injected session control. */
   session(): SessionControl | undefined
+  /** Ultra sub-agents mode: read it, ask for it on or off. Absent where the host has no agent tree. */
+  readonly ultraSubagents?: UltraSubagentsApi
   /** Background jobs started by this extension; host-wide jobs are available only to host code. */
   readonly backgroundJobs: BackgroundJobExtension
   /**

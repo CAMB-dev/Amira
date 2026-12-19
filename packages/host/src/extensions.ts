@@ -69,6 +69,7 @@ import { StatusRegistry } from "./status-registry.ts"
 import { ThemeRegistry } from "./theme-registry.ts"
 import { ToolRendererRegistry } from "./tool-renderers.ts"
 import { UiRequests } from "./ui-requests.ts"
+import type { UltraSubagents } from "./ultra-subagents.ts"
 import { ViewRegistry } from "./view-registry.ts"
 import { workspaceFor } from "./workspace.ts"
 
@@ -180,6 +181,7 @@ export class ExtensionHost {
   #conversations: OwnedConversationManager | undefined
   #cleanup = new ExtensionCleanup((source, message) => void this.#fail(source, message))
   #session: SessionControl | undefined
+  #ultra: UltraSubagents | undefined
   #terminal: TerminalApi | undefined
   #openView: ((view: FrontendView) => boolean) | undefined
   readonly status: StatusRegistry
@@ -346,6 +348,16 @@ export class ExtensionHost {
       this.markdown.invalidate()
       this.#requestRender()
     }
+  }
+
+  /** The top-level agent a frontend made current (setSessionControl); undefined before one did. */
+  currentAgent(): Agent | undefined {
+    return this.#agent?.()
+  }
+
+  /** Gives extensions ultra sub-agents mode (ExtensionAPI.ultraSubagents), each request attributed to it. */
+  setUltraSubagents(ultra: UltraSubagents | undefined): void {
+    this.#ultra = ultra
   }
 
   /** Injects the active session control after the CLI has built its command surface. */
@@ -785,6 +797,7 @@ export class ExtensionHost {
       }),
       complete: (request) => this.#complete(request, source, disposers),
       session: () => this.#session,
+      ...(this.#ultra ? { ultraSubagents: this.#ultra.apiFor(name) } : {}),
       registerStatusItem: (item) => {
         const off = this.status.register(item)
         this.#requestRender()

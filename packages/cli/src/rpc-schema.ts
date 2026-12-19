@@ -507,6 +507,10 @@ const EVENT_DATA: Partial<Record<keyof EventMap, Schema>> = {
   "group.end": obj({ group: spawnGroup }),
   "budget.update": obj({ tokens: num, "costUsd?": num, "pricingUnknown?": bool, "limit?": budget }),
   "budget.exceeded": obj({ tokens: num, "costUsd?": num, limit: budget }),
+  "subagents.ultra.changed": obj(
+    { on: bool, by: str, maxDepth: num, maxConcurrent: num, maxAgents: num, "budget?": budget },
+    "Ultra sub-agents mode was turned on or off, or its limits changed. by: you, --ultra-subagents, settings or an extension's name. For the numbers 0 means unlimited.",
+  ),
   "notice.retry": obj(
     { attempt: num, attempts: num, delayMs: num, "error?": str },
     "A turn carrying background sub-agents' results failed: they are sent again in delayMs, starting a turn (attempt of attempts). Sending a message first takes them along instead.",

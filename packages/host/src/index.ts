@@ -36,4 +36,12 @@ export * from "./theme-registry.ts"
 export * from "./tool-renderers.ts"
 export * from "./trace.ts"
 export * from "./ui-requests.ts"
+export {
+  ULTRA_OFF_MESSAGE,
+  UltraSubagents,
+  type UltraSubagentsOptions,
+  ultraAtStart,
+  ultraOnMessage,
+  ultraSubagentsCommand,
+} from "./ultra-subagents.ts"
 export * from "./view-registry.ts"
