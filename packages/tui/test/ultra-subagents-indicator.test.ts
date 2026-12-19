@@ -333,7 +333,13 @@ test("main session only: a focused conversation's border has none; back on main,
 })
 
 test("without the controller's state, the item follows the events and has no count", async () => {
-  const changed = (on: boolean) => ({ on, by: { kind: "user" } as const, maxDepth: 3, maxConcurrent: 16, maxAgents: 50 })
+  const changed = (on: boolean) => ({
+    on,
+    by: { kind: "user" } as const,
+    maxDepth: 3,
+    maxConcurrent: 16,
+    maxAgents: 50,
+  })
   const app = await setup([], {
     cols: 80,
     rows: 20,
