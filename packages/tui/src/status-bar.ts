@@ -1,6 +1,7 @@
 import type { StatusTone } from "@amira/api"
 import type { ResolvedStatusItem } from "@amira/host"
 import {
+  graphemes,
   type RenderContext,
   type StyleFn,
   type Theme,
@@ -15,7 +16,13 @@ import { glyphs, viewEllipsis } from "./glyphs.ts"
  * rows). Higher `priority` stays longer when the line is too narrow; of equals, the later one
  * goes first.
  */
-export type StatusEntry = ResolvedStatusItem
+export type StatusEntry = ResolvedStatusItem & {
+  /**
+   * Shorter texts, longest first, for when the full text does not fit without pushing out or
+   * cutting an item that does not rank below it; with none of them fitting, it is left out.
+   */
+  shorter?: readonly string[]
+}
 
 const separator = () => ` ${glyphs.separator} `
 
@@ -89,25 +96,93 @@ export function permissionModeTone(mode: string): StatusTone {
   }
 }
 
-function join(xs: readonly StatusEntry[], theme: Theme): string {
+/** A piece of the status: its text and style (none: as is). */
+interface Run {
+  text: string
+  style?: StyleFn
+}
+
+function runs(xs: readonly StatusEntry[], theme: Theme): Run[] {
   const dim = themeToken(theme, "dim") ?? theme.muted
-  return xs
-    .map((x) => {
-      const style = toneStyle(x.tone, theme)
-      const split = x.id === "model" ? x.text.lastIndexOf(separator()) : -1
-      if (split < 0) return style(x.text)
-      const model = x.text.slice(0, split)
-      const mode = x.text.slice(split + separator().length)
-      const thinking = / (\([^()]+\))$/.exec(model)
-      const name = thinking ? model.slice(0, thinking.index) : model
-      return (
-        style(name) +
-        (thinking ? theme.muted(` ${thinking[1]}`) : "") +
-        dim(separator()) +
-        toneStyle(permissionModeTone(mode), theme)(mode)
-      )
-    })
-    .join(dim(separator()))
+  return xs.flatMap((x, i): Run[] => {
+    const sep: Run[] = i ? [{ text: separator(), style: dim }] : []
+    const style = toneStyle(x.tone, theme)
+    const split = x.id === "model" ? x.text.lastIndexOf(separator()) : -1
+    if (split < 0) return [...sep, { text: x.text, style }]
+    const model = x.text.slice(0, split)
+    const mode = x.text.slice(split + separator().length)
+    const thinking = / (\([^()]+\))$/.exec(model)
+    const name = thinking ? model.slice(0, thinking.index) : model
+    return [
+      ...sep,
+      { text: name, style },
+      ...(thinking ? [{ text: ` ${thinking[1]}`, style: theme.muted }] : []),
+      { text: separator(), style: dim },
+      { text: mode, style: toneStyle(permissionModeTone(mode), theme) },
+    ]
+  })
+}
+
+/**
+ * The runs drawn from column 0; where `highlight` gives a style for a column, that cell takes
+ * it instead of its own.
+ */
+function paint(xs: readonly Run[], highlight?: (x: number) => StyleFn | undefined): string {
+  if (!highlight) return xs.map((r) => (r.style ? r.style(r.text) : r.text)).join("")
+  let x = 0
+  let out = ""
+  for (const r of xs) {
+    let chunk = ""
+    let chunkStyle: StyleFn | undefined = r.style
+    const flush = () => {
+      if (chunk) out += chunkStyle ? chunkStyle(chunk) : chunk
+      chunk = ""
+    }
+    for (const char of graphemes(r.text)) {
+      const style = highlight(x) ?? r.style
+      if (style !== chunkStyle) {
+        flush()
+        chunkStyle = style
+      }
+      chunk += char
+      x += visibleWidth(char)
+    }
+    flush()
+  }
+  return out
+}
+
+function join(xs: readonly StatusEntry[], theme: Theme): string {
+  return paint(runs(xs, theme))
+}
+
+/**
+ * Lays out `items` with the first one that has shorter texts at the longest of its texts that
+ * shows whole and leaves every item it does not outrank as it would be without it; with none,
+ * it is left out.
+ */
+function withShorter<T extends { hits: StatusItemHit[] }>(
+  items: readonly StatusEntry[],
+  layout: (items: readonly StatusEntry[]) => T,
+): T {
+  const at = items.findIndex((x) => x.shorter)
+  if (at < 0) return layout(items)
+  const item = items[at]!
+  const others = items.filter((_, i) => i !== at)
+  const base = layout(others)
+  const kept = base.hits.filter(
+    (hit) => (others.find((x) => x.id === hit.id)?.priority ?? 0) >= item.priority,
+  )
+  for (const text of [item.text, ...item.shorter!]) {
+    const next = layout(items.map((x, i) => (i === at ? { ...x, text } : x)))
+    const shown = next.hits.find((hit) => hit.id === item.id)
+    if (
+      shown?.width === visibleWidth(text) &&
+      kept.every((k) => next.hits.some((hit) => hit.id === k.id && hit.width === k.width))
+    )
+      return next
+  }
+  return base
 }
 
 export interface StatusItemHit {
@@ -135,11 +210,22 @@ function sideHits(xs: readonly StatusEntry[], x: number): StatusItemHit[] {
  * items after the corner, right ones against the other, the border filled in between. Items
  * that do not fit go, lowest priority first; the border keeps its corners and is always
  * exactly `width` cells (at least 6). Returns the exact hit span of each item shown.
+ * `highlight` gives cells a style of its own by column (a shimmer passing along the border).
  */
 export function statusBorderLayout(
   items: readonly StatusEntry[],
   width: number,
   ctx: RenderContext,
+  highlight?: (x: number) => StyleFn | undefined,
+): { line: string; hits: StatusItemHit[] } {
+  return withShorter(items, (xs) => borderLayout(xs, width, ctx, highlight))
+}
+
+function borderLayout(
+  items: readonly StatusEntry[],
+  width: number,
+  ctx: RenderContext,
+  highlight?: (x: number) => StyleFn | undefined,
 ): { line: string; hits: StatusItemHit[] } {
   const { theme } = ctx
   const line = theme.border
@@ -156,16 +242,23 @@ export function statusBorderLayout(
   const rule = ctx.glyphs?.rule ?? glyphs.rule
   if (fill < 1 || (!l && !r))
     return {
-      line: line(`${bottomLeft}${rule.repeat(Math.max(0, width - 2))}${bottomRight}`),
+      line: paint(
+        [{ text: `${bottomLeft}${rule.repeat(Math.max(0, width - 2))}${bottomRight}`, style: line }],
+        highlight,
+      ),
       hits: [],
     }
   return {
-    line:
-      line(`${bottomLeft}${l ? "" : rule}`) +
-      (l ? ` ${join(left, theme)} ` : "") +
-      line(rule.repeat(fill)) +
-      (r ? ` ${join(right, theme)} ` : "") +
-      line(`${rule}${bottomRight}`),
+    line: paint(
+      [
+        { text: `${bottomLeft}${l ? "" : rule}`, style: line },
+        ...(l ? [{ text: " " }, ...runs(left, theme), { text: " " }] : []),
+        { text: rule.repeat(fill), style: line },
+        ...(r ? [{ text: " " }, ...runs(right, theme), { text: " " }] : []),
+        { text: `${rule}${bottomRight}`, style: line },
+      ],
+      highlight,
+    ),
     hits: [...sideHits(left, 2), ...sideHits(right, width - 3 - r)],
   }
 }
@@ -180,6 +273,14 @@ export function statusBorder(items: readonly StatusEntry[], width: number, ctx: 
  * is there to carry it (or under the framed input box). Empty without items.
  */
 export function statusLineLayout(
+  items: readonly StatusEntry[],
+  width: number,
+  ctx: RenderContext,
+): { lines: string[]; hits: StatusItemHit[] } {
+  return withShorter(items, (xs) => lineLayout(xs, width, ctx))
+}
+
+function lineLayout(
   items: readonly StatusEntry[],
   width: number,
   ctx: RenderContext,

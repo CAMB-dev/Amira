@@ -7,6 +7,7 @@ import {
   compose,
   type Editor,
   type RenderContext,
+  type StyleFn,
   type Theme,
   themeToken,
   truncateToWidth,
@@ -44,10 +45,15 @@ export class InputBox implements Component {
   statusHits: (StatusItemHit & { row: number })[] = []
   /** Distinguish the composer from an adjacent extension view using the accent role. */
   accentFocus = false
+  /** Restyles cells of the bottom border by column while it is drawn (a passing shimmer). */
+  borderHighlight: (width: number, ctx: RenderContext) => ((x: number) => StyleFn | undefined) | undefined =
+    () => undefined
   private input: Component
   private box: Box
   private arrowUp = chromeGlyphs().arrowUp
   #borderHits: StatusItemHit[] = []
+  /** This frame's borderHighlight, from the context the box was given (its own theme carries the shimmer). */
+  #highlight: ((x: number) => StyleFn | undefined) | undefined
 
   constructor(
     private editor: Editor,
@@ -92,7 +98,7 @@ export class InputBox implements Component {
         return above > 0 ? { top: `${this.arrowUp} ${above} ${above === 1 ? "row" : "rows"}` } : {}
       },
       bottom: (width, ctx) => {
-        const { line, hits } = statusBorderLayout(this.#statusItems(ctx), width, ctx)
+        const { line, hits } = statusBorderLayout(this.#statusItems(ctx), width, ctx, this.#highlight)
         this.#borderHits = hits
         return line
       },
@@ -139,6 +145,7 @@ export class InputBox implements Component {
     } else theme = ctx.theme
     if (framed) {
       this.#borderHits = []
+      this.#highlight = this.borderHighlight(width, ctx)
       const rows = this.box.render(width, { ...ctx, theme })
       this.statusHits = this.#borderHits.map((hit) => ({ ...hit, row: rows.length - 1 }))
       return rows
