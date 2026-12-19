@@ -60,7 +60,8 @@ test("invalid names are rejected and unknown names list the choices and search d
 
 test("a relative identity file suppresses only the implicit personality; append is trimmed", () => {
   const systemPrompt = { file: "identity.md", append: "\n  Last line.  " }
-  writeFileSync(path.join(where.cwd, systemPrompt.file), "  Héllo!\n")
+  // A bare relative path starts at the Amira home, where the user settings file is.
+  writeFileSync(path.join(where.home, systemPrompt.file), "  Héllo!\n")
   expect(resolveSystemPrompt({ systemPrompt }, where)).toEqual({
     identity: "Héllo!",
     personality: "",
@@ -94,7 +95,12 @@ test("missing, unreadable and empty identity files report the path", () => {
   mkdirSync(file)
   expect(resolve).toThrow(SystemPromptError)
   expect(resolve).toThrow(file)
+  expect(resolve).toThrow("(EISDIR)")
   rmSync(file, { recursive: true })
+  expect(resolve).toThrow("(ENOENT)")
+  expect(() => resolveSystemPrompt({ systemPrompt: { file: "  " } }, where)).toThrow(
+    "systemPrompt.file is empty",
+  )
   writeFileSync(file, "  \n")
   expect(resolve).toThrow(SystemPromptError)
   expect(resolve).toThrow(file)

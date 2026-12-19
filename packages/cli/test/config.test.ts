@@ -56,7 +56,10 @@ test("prompt flags override only the settings they specify", () => {
   put(projectSettingsFile(), { personality: "friendly", systemPrompt: { file: "project.md" } })
   const { settings } = config(["--personality", "off", "--append-system-prompt", "Use examples."])
   expect(settings.personality).toBe("off")
-  expect(settings.systemPrompt).toEqual({ file: "project.md", append: "Use examples." })
+  expect(settings.systemPrompt).toEqual({
+    file: path.join(path.dirname(projectSettingsFile()), "project.md"),
+    append: "Use examples.",
+  })
 })
 
 test("prompt flags reach the model and stay fixed for fresh sub-agents after reload", async () => {

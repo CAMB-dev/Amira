@@ -25,13 +25,16 @@ export function resolveSystemPrompt(
     settings.personality === undefined ? fallback : resolvePersonality(settings.personality, where)
   const prompt: ResolvedSystemPrompt = { personality, append: append?.trim() ?? "" }
   if (file !== undefined) {
-    const resolved = /^~[/\\]/.test(file)
-      ? path.join(os.homedir(), file.slice(2))
-      : path.resolve(where.cwd, file)
+    if (!file.trim())
+      throw new SystemPromptError("systemPrompt.file is empty: name a text file, or remove it")
+    // Settings files and --system-prompt-file give an absolute path (loadSettings, parseCliArgs).
+    // A bare relative one is taken from the Amira home, as in the user settings file.
+    const expanded = /^~[/\\]/.test(file) ? path.join(os.homedir(), file.slice(2)) : file
+    const resolved = path.resolve(where.home, expanded)
     try {
       prompt.identity = readFileSync(resolved, "utf8").trim()
-    } catch {
-      throw new SystemPromptError(`Cannot read system prompt file: ${resolved}`)
+    } catch (err) {
+      throw new SystemPromptError(`Cannot read system prompt file: ${resolved} (${cause(err)})`)
     }
     if (!prompt.identity) throw new SystemPromptError(`System prompt file is empty: ${resolved}`)
   }
@@ -52,7 +55,7 @@ function resolvePersonality(name: string, { cwd, home }: { cwd: string; home: st
       return readFileSync(file, "utf8").trim()
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-        throw new SystemPromptError(`Cannot read personality file: ${file}`)
+        throw new SystemPromptError(`Cannot read personality file: ${file} (${cause(err)})`)
       }
     }
   }
@@ -61,4 +64,9 @@ function resolvePersonality(name: string, { cwd, home }: { cwd: string; home: st
   throw new SystemPromptError(
     `Unknown personality "${name}". Choose ${choices}, or add ${name}.md in ${dirs.join(" or ")}.`,
   )
+}
+
+/** The system's short name for a failed read (ENOENT, EISDIR, EACCES), else its message. */
+function cause(err: unknown): string {
+  return (err as NodeJS.ErrnoException).code ?? (err instanceof Error ? err.message : String(err))
 }

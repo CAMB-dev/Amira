@@ -79,11 +79,15 @@ export interface Settings {
   thinking?: ReasoningEffort | "default"
   /** Preset (candid by default, pragmatic or friendly), personality file name, or "off". */
   personality?: string
-  /** System prompt changes applied when the session starts. */
+  /** System prompt changes, read once when Amira starts and fixed for that run. */
   systemPrompt?: {
-    /** Text file replacing the built-in identity. Omits the default personality unless explicitly set. */
+    /**
+     * Text file replacing the built-in identity; the default personality is then left out
+     * unless one is set. A relative path starts at the folder of the settings file naming it.
+     * In a project file it must stay inside the project, or it is ignored with a warning.
+     */
     file?: string
-    /** Text added as the last section of the system prompt. */
+    /** Text added as the last built-in section of the system prompt. */
     append?: string
   }
   /** Prefer each supported model's faster serving tier. Default false. */

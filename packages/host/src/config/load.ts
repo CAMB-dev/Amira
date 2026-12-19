@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs"
+import { readFileSync, realpathSync } from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import type { Settings, SettingsLayer, SettingsLayerScope, SettingsLayers } from "@amira/api"
 import { DEFAULT_DISABLED_TOOLS, DEFAULT_MAX_PARALLEL_TOOLS, DEFAULT_SHELL } from "@amira/api"
@@ -65,6 +66,7 @@ export function loadSettings(src: SettingsSources): LoadedSettings {
     if (raw === undefined) continue
     const v = validateSettings(raw, file)
     warnings.push(...v.warnings)
+    warnings.push(...resolvePromptFile(v.settings, file, userFile as string))
     if (file !== userFile) {
       warnings.push(...dropProviderEndpoints(v.settings, file, userFile as string))
       warnings.push(...dropWebEndpoints(v.settings, file, userFile as string))
@@ -192,6 +194,44 @@ function dropPackageSettings(settings: Settings, file: string, userFile: string)
     warnings.push(`${file}: "packages.${key}" is ignored; ${why}. Set it in ${userFile} instead`)
   }
   return warnings
+}
+
+/**
+ * Makes `systemPrompt.file` absolute: a relative path starts at the folder of the settings
+ * file that names it, and `~/` is the OS home directory. A project file travels with the
+ * repository, so it may only name a file inside the project. Otherwise it could put any file
+ * of the user's (a private key, say) into the system prompt, which goes to the model
+ * provider with every request, without the model or the user deciding anything.
+ */
+function resolvePromptFile(settings: Settings, file: string, userFile: string): string[] {
+  const named = settings.systemPrompt?.file
+  // An empty value is reported where the prompt is built (resolveSystemPrompt).
+  if (!settings.systemPrompt || named === undefined || !named.trim()) return []
+  const expanded = /^~[/\\]/.test(named) ? path.join(os.homedir(), named.slice(2)) : named
+  const resolved = path.resolve(path.dirname(file), expanded)
+  // <project>/.amira/settings.json: the project is the folder above .amira.
+  if (file !== userFile && !isInside(path.dirname(path.dirname(file)), resolved)) {
+    delete settings.systemPrompt.file
+    return [
+      `${file}: "systemPrompt.file" is ignored; a project file can only name a file inside the project. Set it in ${userFile} or pass --system-prompt-file instead`,
+    ]
+  }
+  settings.systemPrompt.file = resolved
+  return []
+}
+
+/** True when `target` is under `root` once symbolic links are followed. */
+function isInside(root: string, target: string): boolean {
+  const real = (p: string) => {
+    try {
+      return realpathSync.native(p)
+    } catch {
+      // A missing file is reported when it is read; a link cannot hide in a path that does not exist.
+      return path.resolve(p)
+    }
+  }
+  const relative = path.relative(real(root), real(target))
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
 }
 
 /** Parses a JSON file; undefined if it does not exist. */

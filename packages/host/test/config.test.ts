@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs"
@@ -54,7 +55,8 @@ test("personality and system prompt settings merge by key across all layers", ()
   expect(warnings).toEqual([])
   expect(settings).toMatchObject({
     personality: "pragmatic",
-    systemPrompt: { file: "project.md", append: "Use examples." },
+    // Made absolute from the folder of the file that names it.
+    systemPrompt: { file: path.join(cwd, ".amira", "project.md"), append: "Use examples." },
   })
   const invalid = { personality: false, systemPrompt: { file: 1, append: [] } }
   for (const key of ["personality", "systemPrompt.file", "systemPrompt.append"]) {
@@ -298,6 +300,66 @@ test("server-side compaction and its layout are settings; a project file cannot 
   ])
   put(userFile(), { providers: { p: { compat: { compaction: "sometimes" } } } })
   expect(() => loadSettings({ cwd, home })).toThrow(/compaction/)
+})
+
+test("systemPrompt.file becomes absolute; a project file can only name a file inside the project", () => {
+  const userPrompt = path.join(home, "prompts", "me.md")
+  const ignored = (file: string) =>
+    `${file}: "systemPrompt.file" is ignored; a project file can only name a file inside the project. Set it in ${userFile()} or pass --system-prompt-file instead`
+  // The user's own file: relative to the Amira home, and free to name any file.
+  put(userFile(), { systemPrompt: { file: "prompts/me.md", append: "user" } })
+  expect(loadSettings({ cwd, home }).settings.systemPrompt).toEqual({ file: userPrompt, append: "user" })
+  put(userFile(), { systemPrompt: { file: path.join(dir, "anywhere.md") } })
+  expect(loadSettings({ cwd, home }).settings.systemPrompt?.file).toBe(path.join(dir, "anywhere.md"))
+  put(userFile(), { systemPrompt: { file: "prompts/me.md" } })
+
+  // A project file: relative to its .amira folder, and only inside the project.
+  mkdirSync(path.join(cwd, "docs"))
+  writeFileSync(path.join(cwd, "docs", "identity.md"), "project identity")
+  put(projectFile(), { systemPrompt: { file: "../docs/identity.md" } })
+  let r = loadSettings({ cwd, home })
+  expect(r.settings.systemPrompt?.file).toBe(path.join(cwd, "docs", "identity.md"))
+  expect(r.warnings).toEqual([])
+  // A file that is not there yet is still inside; reading it reports the problem.
+  put(projectFile(), { systemPrompt: { file: "identity.md" } })
+  expect(loadSettings({ cwd, home }).settings.systemPrompt?.file).toBe(
+    path.join(cwd, ".amira", "identity.md"),
+  )
+
+  // Outside the project, however it is spelled: dropped, and the user's value stays.
+  const outside = [
+    "~/.ssh/id_rsa",
+    path.join(home, "auth.json"),
+    "../../outside.md",
+    "../docs/../../home/auth.json",
+    "..",
+  ]
+  for (const file of outside) {
+    put(projectFile(), { systemPrompt: { file, append: "project" } })
+    r = loadSettings({ cwd, home })
+    expect(r.settings.systemPrompt).toEqual({ file: userPrompt, append: "project" })
+    expect(r.warnings).toEqual([ignored(projectFile())])
+  }
+  // A link inside the project that leads out of it does not count as inside.
+  const secrets = path.join(dir, "secrets")
+  mkdirSync(secrets)
+  writeFileSync(path.join(secrets, "key.pem"), "PRIVATE")
+  symlinkSync(secrets, path.join(cwd, "linked"), "junction")
+  put(projectFile(), { systemPrompt: { file: "../linked/key.pem" } })
+  r = loadSettings({ cwd, home })
+  expect(r.settings.systemPrompt?.file).toBe(userPrompt)
+  expect(r.warnings).toEqual([ignored(projectFile())])
+
+  // settings.local.json is a project file too; the flag is the user's own and is left alone.
+  put(projectFile(), {})
+  put(localFile(), { systemPrompt: { file: path.join(secrets, "key.pem") } })
+  r = loadSettings({ cwd, home, flags: { systemPrompt: { append: "flag" } } })
+  expect(r.settings.systemPrompt).toEqual({ file: userPrompt, append: "flag" })
+  expect(r.warnings).toEqual([ignored(localFile())])
+  const flagged = path.join(secrets, "key.pem")
+  expect(
+    loadSettings({ cwd, home, flags: { systemPrompt: { file: flagged } } }).settings.systemPrompt?.file,
+  ).toBe(flagged)
 })
 
 test("project files cannot change where requests and API keys go", () => {
