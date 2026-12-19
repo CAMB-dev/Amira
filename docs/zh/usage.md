@@ -20,7 +20,7 @@ Responses 和 Anthropic 自适应模式原样发送档位。Anthropic 预算模�
 
 - `--personality <name>` 选择预设、自定义个性或 `off`。
 - `--system-prompt-file <path>` 替换内置身份。相对路径以运行 `amira` 时所在的目录为准，而非 `--cwd`。
-- `--append-system-prompt <text>` 在系统提示词末尾添加文本。
+- `--append-system-prompt <text>` 把文本作为系统提示词的最后一个内置部分。
 
 ## 快速模式
 

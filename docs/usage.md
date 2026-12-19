@@ -20,7 +20,7 @@ These flags override the [system prompt settings](settings.md#system-prompt-and-
 
 - `--personality <name>` selects a preset, a custom personality or `off`.
 - `--system-prompt-file <path>` replaces the built-in identity. Relative paths start where you run `amira`, not at `--cwd`.
-- `--append-system-prompt <text>` adds text at the end of the system prompt.
+- `--append-system-prompt <text>` adds text as the last built-in section of the system prompt.
 
 ## Fast mode
 

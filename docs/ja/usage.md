@@ -20,7 +20,7 @@ Responses と Anthropic の adaptive モードはレベルをそのまま送信�
 
 - `--personality <name>` はプリセット、カスタムの個性、または `off` を選びます。
 - `--system-prompt-file <path>` は組み込みのアイデンティティを置き換えます。相対パスの基準は `--cwd` ではなく、`amira` を実行したディレクトリです。
-- `--append-system-prompt <text>` はシステムプロンプトの末尾にテキストを追加します。
+- `--append-system-prompt <text>` は、システムプロンプトの最後の組み込みセクションとしてテキストを追加します。
 
 ## 高速モード
 

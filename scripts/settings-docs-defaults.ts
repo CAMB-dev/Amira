@@ -1,8 +1,10 @@
 import * as d from "../packages/api/src/settings-defaults.ts"
+import { DEFAULT_PERSONALITY } from "../packages/core/src/prompt.ts"
 
 /** Fixed fallbacks, keyed exactly as the settings reference. Inherited/unset values stay prose. */
 export const settingsDefaults = {
   shell: d.DEFAULT_SHELL,
+  personality: DEFAULT_PERSONALITY,
   "agent.maxSteps": d.DEFAULT_AGENT_MAX_STEPS,
   "tools.disabled": d.DEFAULT_DISABLED_TOOLS,
   maxParallelTools: d.DEFAULT_MAX_PARALLEL_TOOLS,
