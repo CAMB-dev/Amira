@@ -19,6 +19,7 @@ import type {
   SpawnContext,
   SpawnGroupInfo,
   SubagentStatus,
+  UltraSubagentsBy,
   UltraSubagentsLimits,
 } from "./subagents.ts"
 import type { ToolResult, ToolTraits } from "./tools.ts"
@@ -394,9 +395,9 @@ export interface EventMap {
   "budget.exceeded": { tokens: number; costUsd?: number; limit: Budget }
   /**
    * Ultra sub-agents mode was turned on or off (UltraSubagentsState), or its limits changed
-   * while on. `by`: "you", "--ultra-subagents", "settings" or an extension's name.
+   * while on; for the numbers 0 means unlimited.
    */
-  "subagents.ultra.changed": UltraSubagentsLimits & { on: boolean; by: string }
+  "subagents.ultra.changed": UltraSubagentsLimits & { on: boolean; by: UltraSubagentsBy }
   /**
    * A turn carrying notices (background sub-agents' results) failed: in `delayMs` they are
    * sent again, starting turn number `attempt` of at most `attempts` retries (after the last

@@ -400,6 +400,8 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
       ...(context ? { context } : {}),
       ...(settings.maxParallelTools !== undefined ? { maxParallelTools: settings.maxParallelTools } : {}),
       ...(opts.noticeRetryMs ? { noticeRetryMs: opts.noticeRetryMs } : {}),
+      // Every top-level conversation is told the ultra sub-agents state it lacks, riding along.
+      rider: (messages) => ultra.rider(messages),
     })
   }
   const newAgent = (
@@ -423,7 +425,7 @@ export async function createSession(opts: SessionOptions): Promise<Session> {
     tree,
     bus,
     settings: () => currentSettings,
-    agent: () => host.currentAgent() ?? agent,
+    sessionId: () => (host.currentAgent() ?? agent).sessionId,
     confirm: (title, message) => host.ui.api("ultra-subagents").confirm(title, message),
     unavailable: () => (opts.nonInteractive ? "nobody can answer in this session" : host.ui.unavailable),
   })

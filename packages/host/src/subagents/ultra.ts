@@ -34,8 +34,10 @@ export interface UltraSpend {
 /** One stretch of ultra sub-agents mode: its limits and what was started and spent since it began. */
 export class UltraRun {
   started = 0
-  /** Why its budget is spent, once it is. */
+  /** Why its budget is spent, once it is; cleared when its limits change and allow more. */
   exceeded: string | undefined
+  /** The sub-agents it started: only these are stopped when its budget runs out. */
+  readonly ids = new Set<string>()
   #baseTokens: number
   #baseCost: number
 
@@ -84,9 +86,18 @@ export class UltraRun {
   }
 
   /** A sub-agent started. */
-  count(): this {
+  count(id: string): this {
     this.started++
+    this.ids.add(id)
     return this
+  }
+
+  /** New limits: the spent budget is judged again against them. */
+  relimit(limits: UltraLimits, hooks: UltraHooks, usage: Usage): void {
+    this.limits = limits
+    this.hooks = hooks
+    const spend = this.spend(usage)
+    this.exceeded = overSpent(spend.tokens, spend.costUsd, limits.budget)
   }
 
   /** Checks what the tree used against its budget; returns why it just went over, if it did. */
@@ -105,6 +116,8 @@ export class UltraRun {
 /** Limits every scope of a tree shares: the configured concurrency, and an ultra run while on. */
 export class TreeLimits {
   ultra: UltraRun | undefined
+  /** The last run that ended, which `resume` continues. */
+  #ended: UltraRun | undefined
   #base: number
 
   constructor(private admission: { maxConcurrent: number; setMaxConcurrent(max: number): void }) {
@@ -116,17 +129,20 @@ export class TreeLimits {
     this.#apply()
   }
 
-  start(limits: UltraLimits, hooks: UltraHooks, usage: Usage): void {
-    if (this.ultra) Object.assign(this.ultra, { limits, hooks })
-    else this.ultra = new UltraRun(limits, hooks, usage)
+  /** Turns a run on (continuing the last one with `resume`), or changes the limits of the one on. */
+  start(limits: UltraLimits, hooks: UltraHooks, usage: Usage, resume: boolean): UltraRun {
+    const run = this.ultra ?? (resume ? this.#ended : undefined)
+    if (run) run.relimit(limits, hooks, usage)
+    this.ultra = run ?? new UltraRun(limits, hooks, usage)
     this.#apply()
+    return this.ultra
   }
 
-  end(usage: Usage): UltraSpend | undefined {
-    const spend = this.ultra?.spend(usage)
+  end(): UltraRun | undefined {
+    this.#ended = this.ultra ?? this.#ended
     this.ultra = undefined
     this.#apply()
-    return spend
+    return this.#ended
   }
 
   #apply(): void {

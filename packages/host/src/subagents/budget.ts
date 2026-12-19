@@ -35,14 +35,6 @@ export function overSpent(
   return undefined
 }
 
-/** How far `tokens` and `costUsd` are into `limit`, 0 to 1 and over; 0 without one. */
-export function budgetShare(tokens: number, costUsd: number | undefined, limit: Budget | undefined): number {
-  let share = 0
-  if (limit?.tokens) share = Math.max(share, tokens / limit.tokens)
-  if (limit?.costUsd && costUsd !== undefined) share = Math.max(share, costUsd / limit.costUsd)
-  return share
-}
-
 /** Shared cost/token accounting and limit arithmetic for an agent tree. */
 export class BudgetLedger {
   readonly usage = emptyUsage()
