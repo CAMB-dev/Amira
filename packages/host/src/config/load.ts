@@ -2,7 +2,13 @@ import { readFileSync, realpathSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { Settings, SettingsLayer, SettingsLayerScope, SettingsLayers } from "@amira/api"
-import { DEFAULT_DISABLED_TOOLS, DEFAULT_MAX_PARALLEL_TOOLS, DEFAULT_SHELL } from "@amira/api"
+import {
+  DEFAULT_DISABLED_TOOLS,
+  DEFAULT_MAX_PARALLEL_TOOLS,
+  DEFAULT_SHELL,
+  DEFAULT_SUBAGENT_MAX_CONCURRENT,
+  DEFAULT_SUBAGENT_MAX_DEPTH,
+} from "@amira/api"
 import { amiraHome, projectAmiraDir } from "@amira/core"
 import type { PermissionLayer } from "@amira/core/internal"
 import { deepMerge } from "./merge.ts"
@@ -72,6 +78,7 @@ export function loadSettings(src: SettingsSources): LoadedSettings {
       warnings.push(...dropWebEndpoints(v.settings, file, userFile as string))
       warnings.push(...dropPackageSettings(v.settings, file, userFile as string))
       warnings.push(...dropUltraSettings(v.settings, file, userFile as string))
+      warnings.push(...dropLooserSubagentLimits(v.settings, settings, file, userFile as string))
       for (const key of ["auto", "channel", "minimumVersion"] as const) {
         if (v.settings.updates?.[key] === undefined) continue
         delete v.settings.updates[key]
@@ -217,6 +224,30 @@ function dropUltraSettings(settings: Settings, file: string, userFile: string): 
     (key) =>
       `${file}: "subagents.ultra.${key}" is ignored; a project file cannot configure ultra sub-agents mode. Set it in ${userFile} instead`,
   )
+}
+
+/**
+ * Likewise a project file may only lower `subagents.maxDepth` and `subagents.maxConcurrent`
+ * below what the user file (or the default) gives: a higher value is dropped.
+ */
+function dropLooserSubagentLimits(
+  settings: Settings,
+  below: Settings,
+  file: string,
+  userFile: string,
+): string[] {
+  const warnings: string[] = []
+  const limits = { maxDepth: DEFAULT_SUBAGENT_MAX_DEPTH, maxConcurrent: DEFAULT_SUBAGENT_MAX_CONCURRENT }
+  for (const key of ["maxDepth", "maxConcurrent"] as const) {
+    const value = settings.subagents?.[key]
+    const limit = below.subagents?.[key] ?? limits[key]
+    if (value === undefined || value <= limit) continue
+    delete settings.subagents![key]
+    warnings.push(
+      `${file}: "subagents.${key}" is ignored; a project file can only lower it (to at most ${limit}). Set it in ${userFile} instead`,
+    )
+  }
+  return warnings
 }
 
 /**

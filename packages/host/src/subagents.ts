@@ -55,9 +55,10 @@ import {
   returnResultTool,
 } from "./subagents/structured-result.ts"
 import { abortNetworkDrain, drainNetworkChildren } from "./subagents/transport-drain.ts"
-import { TreeLimits, type UltraHooks, type UltraLimits, type UltraSpend } from "./subagents/ultra.ts"
+import { TreeLimits, type UltraHooks, type UltraLimits, type UltraRun } from "./subagents/ultra.ts"
 
-export type { SpawnedSubagent, UltraHooks, UltraLimits, UltraSpend }
+export type { UltraHooks, UltraLimits, UltraRun, UltraSpend } from "./subagents/ultra.ts"
+export type { SpawnedSubagent }
 export { forkHistory, parseParentAnswers, SpawnError, usageTokens }
 
 export interface AgentTreeOptions {
@@ -204,25 +205,24 @@ export class AgentTree {
   }
 
   /**
-   * Ultra sub-agents mode for the whole tree: with limits it turns on, or changes them keeping
-   * its counts (new spawns get its depth and concurrency; spawns past its limits are refused);
-   * without, it turns off and says what it did. Running sub-agents are not disturbed.
+   * Ultra sub-agents mode for the whole tree (new spawns get its limits; running ones are left
+   * alone): with limits it turns on (`resume`: continuing the last run) or changes them, and
+   * returns the run; without, it turns off and returns the run that ended.
    */
-  setUltra(limits?: UltraLimits, hooks: UltraHooks = {}): UltraSpend | undefined {
-    if (!limits) return this.#limits.end(this.#ledger.usage)
-    this.#limits.start(limits, hooks, this.#ledger.usage)
+  setUltra(limits?: UltraLimits, hooks: UltraHooks = {}, resume = false): UltraRun | undefined {
+    return limits ? this.#limits.start(limits, hooks, this.#ledger.usage, resume) : this.#limits.end()
   }
 
-  /** What the tree did since ultra sub-agents mode was turned on; undefined while off. */
-  get ultraSpend(): UltraSpend | undefined {
-    return this.#limits.ultra?.spend(this.#ledger.usage)
-  }
-
-  /** Stops every running, queued or idle sub-agent of the whole tree, private ones aside; returns how many. */
-  stopAll(reason: string): number {
+  /** Stops every live sub-agent of the tree and ends its groups; `ultra`: only the ultra run's. Returns how many. */
+  stopAll(reason: string, ultra = false): number {
     let stopped = 0
-    for (const scope of this.#scopes)
-      for (const c of [...scope.#live.values()]) if (!c.ephemeral && scope.stop(c.id, reason)) stopped++
+    for (const scope of this.#scopes) {
+      const mine = (id: string) => !ultra || this.#limits.ultra?.ids.has(id)
+      const live = [...scope.#live.values()].filter((c) => !c.abortReason && mine(c.id))
+      if (!ultra) for (const g of scope.#groups.values()) scope.endGroup(g, reason)
+      // Stopping one may stop its own children first: each counts once.
+      for (const c of live) if (scope.stop(c.id, reason) || c.abortReason !== undefined) stopped++
+    }
     return stopped
   }
 
@@ -327,7 +327,7 @@ export class AgentTree {
       )
     }
     const ephemeral = opts.ephemeral === true || this.#live.get(parent.sessionId)?.ephemeral === true
-    if (!ephemeral) this.#limits.ultra?.check() // private side children are not delegation
+    this.#limits.ultra?.check()
     if (opts.schema && (opts.persistent || ephemeral)) {
       throw new SpawnError("a persistent sub-agent cannot have a result schema")
     }
@@ -511,7 +511,7 @@ export class AgentTree {
     }
     this.#live.set(child.id, child)
     if (!ephemeral) this.#spawned.set(child.id, child)
-    const ultra = ephemeral ? undefined : this.#limits.ultra?.count()
+    const ultra = this.#limits.ultra?.count(child.id)
     for (const g of groups) {
       g.total++
       g.live.add(child)
@@ -561,7 +561,8 @@ export class AgentTree {
     emitBudgetUpdate(owner, this.#ledger.usage, limit)
     child?.chargeGroups(usage, (group, reason) => this.endGroup(group, reason))
     if (child) this.#groupsChanged(child)
-    this.#limits.ultra?.charge(this.#ledger.usage)
+    const ultraOver = this.#limits.ultra?.charge(this.#ledger.usage)
+    if (ultraOver) this.stopAll(`the ultra sub-agents budget ran out (${ultraOver})`, true)
     if (this.#ledger.exceeded || !limit) return
     const over = overBudget(this.#ledger.usage, limit)
     if (!over) return

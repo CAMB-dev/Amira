@@ -41,6 +41,7 @@ export {
   UltraSubagents,
   type UltraSubagentsOptions,
   ultraAtStart,
+  ultraByText,
   ultraOnMessage,
   ultraSubagentsCommand,
 } from "./ultra-subagents.ts"

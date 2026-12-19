@@ -97,6 +97,8 @@ Amira は起動時にこれらの設定とファイルを一度だけ読み込�
 - `web.search.exa.url`、`web.search.exa.apiKeyEnv`、`web.search.brave.apiKeyEnv`、`web.search.tavily.apiKeyEnv`、`web.search.searxng.url`、`web.fetch.allowPrivateNetwork`
 - `packages.disabled`、`packages.trustedProjects`、`packages.untrustedProjects`
 - `mcpTrustedProjects`（ユーザーファイルからのみ読み取ります）
+- すべての `subagents.ultra` キー（リポジトリが無人での大規模な並列実行をオンにできないようにするため）
+- ユーザーファイル（またはデフォルト）より大きい `subagents.maxDepth` と `subagents.maxConcurrent`（プロジェクトファイルでは下げることしかできません）
 
 プロジェクトファイルでも、プロバイダーのモデル、メタデータ、その他の `compat` オプションを追加したり、モデルを選択したりすることはできます。
 
@@ -363,14 +365,14 @@ Amira に組み込みのプロバイダーはありません。各エントリ�
 | `agents` | `Record<string, object>` | なし | 役割名をキーとする、サブエージェントの役割ごとの設定です。 |  |
 | `agents.<role>.model` | `string` | 役割ファイルの設定、なければ親のモデル | 役割が使用するモデルを `"provider/model"` 形式で指定します。タスクで指定したモデルが優先されます。 |  |
 | `agents.<role>.thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | 役割ファイルの設定、なければモデルの `thinking`、それもなければトップレベルの `thinking` | `caps.thinking` を持つモデルで、役割が使用する推論の強度です。`"default"` では強度を送信せず、サーバーに任せます。タスクで指定した強度が優先されます。親の強度は引き継ぎません（同じモデルを使う `fork` を除く）。 |  |
-| `subagents.maxDepth` | `number` | `2` | サブエージェントの最大のネスト深度です。 |  |
-| `subagents.maxConcurrent` | `number` | `4` | エージェントツリー全体で同時に実行できるサブエージェントの数です。残りは順番を待ちます。1 以上の整数を指定してください。無効な値には警告を表示し、優先順位の低いファイルに有効な値があってもデフォルトを使用します。 |  |
+| `subagents.maxDepth` | `number` | `2` | サブエージェントの最大のネスト深度です。プロジェクトファイルでは下げることしかできません。 |  |
+| `subagents.maxConcurrent` | `number` | `4` | エージェントツリー全体で同時に実行できるサブエージェントの数です。残りは順番を待ちます。1 以上の整数を指定してください。無効な値には警告を表示し、優先順位の低いファイルに有効な値があってもデフォルトを使用します。プロジェクトファイルでは下げることしかできません。 |  |
 | `subagents.background` | `boolean` | `true` | 呼び出しで指定しない限り、メインセッションの `agent` ツールはサブエージェントをバックグラウンドで実行します。結果はメッセージとして返ります。 |  |
 | `subagents.ultra.enabled` | `boolean` | `false` | ultra sub-agents モードをオンにしてセッションを開始します。下記の上限の範囲で広く並列に委任します。`--ultra-subagents` がこの設定より優先され、セッション中は `/ultra-subagents` で切り替えます。プロジェクトファイルでは `subagents.ultra` のキーを設定できません。 | はい |
 | `subagents.ultra.maxDepth` | `number` | `3` | ultra sub-agents モードがオンの間のサブエージェントの最大ネスト深度です。0 は無制限を意味します。プロンプトの内容にかかわらず適用される上限です。 | はい |
 | `subagents.ultra.maxConcurrent` | `number` | `16` | ultra sub-agents モードがオンの間、エージェントツリー全体で同時に実行できるサブエージェントの数です。残りは順番を待ちます。0 は無制限を意味します。 | はい |
 | `subagents.ultra.maxAgents` | `number` | `50` | ultra sub-agents モードがオンの間に、ツリー全体（拡張機能が起動したものを含む）で起動できるサブエージェントの数です。オンにした時点から数えます。達すると新しい起動を拒否します。0 は無制限を意味します。 | はい |
-| `subagents.ultra.budget.tokens` | `number` | 無制限 | ultra sub-agents モードがオンの間にエージェントツリー全体で使えるトークン数です。オンにした時点から数えます。使い切ると新しいサブエージェントの起動を拒否し、実行中のものを停止します。`budget` も引き続き適用され、厳しい方が優先されます。 | はい |
+| `subagents.ultra.budget.tokens` | `number` | 無制限 | ultra sub-agents モードがオンの間にエージェントツリー全体で使えるトークン数です。オンにした時点から数えます。使い切ると新しいサブエージェントの起動を拒否し、このモードが起動したものを停止します。`budget` も引き続き適用され、厳しい方が優先されます。 | はい |
 | `subagents.ultra.budget.costUsd` | `number` | 無制限 | 同様の上限を、料金がわかるものについて USD で指定します。 | はい |
 | `subagents.ultra.extensions` | `"ask" \| "allow" \| "deny"` | `"ask"` | 拡張機能が ultra sub-agents モードのオンを求めたときの動作です。`"ask"` はあなたに確認します（`--print` など誰も答えられない場合は拒否）。`"allow"` はそのままオンにし、`"deny"` は拒否します。拡張機能はいつでもオフにできますが、上限を設定することはできません。 | はい |
 | `budget.tokens` | `number` | 無制限 | エージェントツリー全体で使えるトークン数です。入力、出力、キャッシュの読み取りと書き込みを含みます。 |  |

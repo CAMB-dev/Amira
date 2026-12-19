@@ -597,7 +597,7 @@ const r = await ultra?.request(true, "fan out the audit across packages")
 if (r && !r.on) api.notify(`ultra sub-agents not turned on: ${r.refused}`)
 ```
 
-`request(on, reason)` 返回 `{ on, refused? }`。关闭总是成功。开启则按用户的 `subagents.ultra.extensions` 处理：`"ask"`（默认）询问用户，问题中写明你的扩展、理由以及生效的限制，无人可回答时（打印模式、没有 UI 客户端的 RPC）拒绝；`"allow"` 直接开启；`"deny"` 拒绝。限制始终取自用户设置：扩展无法传入或放宽它们。在 `state()` 和 `subagents.ultra.changed` 事件（`{ on, by, maxDepth, maxConcurrent, maxAgents, budget? }`，`0` 表示不限）中，`by` 为 `"you"`、`"--ultra-subagents"`、`"settings"` 或切换它的扩展名。模式开启期间，你启动的子 agent（包括组内的）都计入该模式的限制。
+`request(on, reason)` 返回 `{ on, refused? }`。关闭总是成功。开启则按用户的 `subagents.ultra.extensions` 处理：`"ask"`（默认）询问用户，问题中写明你的扩展、理由以及生效的限制，无人可回答时（打印模式、没有 UI 客户端的 RPC）拒绝；`"allow"` 直接开启；`"deny"` 拒绝。限制始终取自用户设置：扩展无法传入或放宽它们。在 `state()` 和 `subagents.ultra.changed` 事件（`{ on, by, maxDepth, maxConcurrent, maxAgents, budget? }`，`0` 表示不限）中，`by` 为 `{ kind: "user" | "flag" | "settings" | "extension", name? }`，`name` 是切换它的扩展。`started` 与 `tokens` 从用户最近一次开启时起计：扩展关闭再开启会沿用该计数和预算。RPC 的 `state` 快照以 `ultra` 字段携带同一对象。模式开启期间，你启动的子 agent（包括组内的和临时的）都计入该模式的限制。
 
 ### 声明式视图组件（Experimental，实验功能）
 

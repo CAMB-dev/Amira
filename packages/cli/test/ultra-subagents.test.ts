@@ -3,8 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { createAi, createMockDialect, type ModelRequest } from "@amira/ai"
-import type { Settings, SettingsLayers } from "@amira/api"
-import { ultraOnMessage } from "@amira/host"
+import type { Extension, Settings, SettingsLayers } from "@amira/api"
+import { SessionStore } from "@amira/core"
+import { ULTRA_OFF_MESSAGE, ultraOnMessage } from "@amira/host"
+import commandsExtension from "../../../extensions/commands/src/index.ts"
 import {
   SPAWN_TEST_TIMEOUT_MS,
   stopSpawn,
@@ -13,6 +15,7 @@ import {
 } from "../../../scripts/spawn-test.ts"
 import { parseCliArgs, USAGE } from "../src/args.ts"
 import { resolveConfig } from "../src/config.ts"
+import { createCommandHost } from "../src/control.ts"
 import { createSession } from "../src/session.ts"
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "amira-ultra-cli-"))
@@ -55,7 +58,7 @@ test("--ultra-subagents parses, is in the help, and becomes the flags layer", ()
 test("the flag starts the session with the mode on and the model is told with the first turn", async () => {
   const config = resolveConfig(parseCliArgs(["--ultra-subagents"], dir), home)
   const { session, mock } = await start(config.settings, config.settingsLayers)
-  expect(session.ultra?.state()).toMatchObject({ on: true, by: "--ultra-subagents" })
+  expect(session.ultra?.state()).toMatchObject({ on: true, by: { kind: "flag" } })
   expect(session.tree.maxDepth).toBe(3)
   const notice = session.startupEvents.find(
     (e) => e.type === "extension.notice" && e.data.source === "ultra-subagents",
@@ -73,7 +76,7 @@ test("the flag starts the session with the mode on and the model is told with th
 
 test("settings subagents.ultra.enabled starts it on, attributed to settings; off by default", async () => {
   const on = await start({ subagents: { ultra: { enabled: true, maxDepth: 4 } } })
-  expect(on.session.ultra?.state()).toMatchObject({ on: true, by: "settings", maxDepth: 4 })
+  expect(on.session.ultra?.state()).toMatchObject({ on: true, by: { kind: "settings" }, maxDepth: 4 })
   await on.session.agent.dispose("exit")
   const off = await start({})
   expect(off.session.ultra?.on).toBe(false)
@@ -111,3 +114,63 @@ test(
   },
   SPAWN_TEST_TIMEOUT_MS,
 )
+
+test("a real /clear and /resume each tell the model the state its conversation lacks", async () => {
+  const mock = createMockDialect([])
+  for (let i = 0; i < 20; i++) mock.push({ text: "ok" })
+  const session = await createSession({
+    model: "mock/m",
+    cwd: dir,
+    extensions: [],
+    noBuiltins: false,
+    ai: createAi({ dialects: [mock], providers: [{ id: "mock", dialect: "mock", baseUrl: "" }] }),
+    store: SessionStore.create({ cwd: dir }),
+    builtins: async () => [{ source: "builtin:commands", extension: commandsExtension }],
+  })
+  const host = createCommandHost({ session, cwd: dir, home, platform: "win32", announce: () => {} })
+  const run = async (line: string) => (await host.run(line, { frontend: "print" })).output.join("\n")
+  const on = ultraOnMessage({ maxDepth: 3, maxConcurrent: 16, maxAgents: 50 })
+  await run("/ultra-subagents on")
+  const first = host.agent.sessionId
+  await host.agent.prompt("a")
+  expect(textOf(mock.requests.at(-1)!)).toContain(on)
+  await run("/clear")
+  expect(host.agent.sessionId).not.toBe(first)
+  await host.agent.prompt("b")
+  expect(textOf(mock.requests.at(-1)!)).toContain(on)
+  await run("/ultra-subagents off")
+  const second = host.agent.sessionId
+  await run(`/resume ${first}`)
+  expect(host.agent.sessionId).toBe(first)
+  await host.agent.prompt("c")
+  const last = mock.requests.at(-1)!
+  expect(textOf(last)).toContain(ULTRA_OFF_MESSAGE)
+  expect(textOf(last).split(on).length).toBe(2)
+  expect(second).not.toBe(first)
+  await host.agent.dispose("exit")
+})
+
+test("an extension asking while extensions load in print mode is refused at once", async () => {
+  let asked: Promise<{ on: boolean; refused?: string }> | undefined
+  const asker: Extension = (api) => {
+    asked = api.ultraSubagents?.request(true, "at load")
+  }
+  const session = await createSession({
+    model: "mock/m",
+    cwd: dir,
+    extensions: [],
+    noBuiltins: false,
+    nonInteractive: true,
+    ai: createAi({
+      dialects: [createMockDialect([])],
+      providers: [{ id: "mock", dialect: "mock", baseUrl: "" }],
+    }),
+    builtins: async () => [{ source: "asker", extension: asker }],
+  })
+  expect(await asked).toEqual({
+    on: false,
+    refused: "nobody can confirm it here (nobody can answer in this session)",
+  })
+  expect(session.ultra?.on).toBe(false)
+  await session.agent.dispose("exit")
+})

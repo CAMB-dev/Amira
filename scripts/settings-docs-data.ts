@@ -873,15 +873,15 @@ export const annotations: Record<string, Annotation> = {
   },
   "subagents.maxDepth": {
     default: documentedDefault("subagents.maxDepth"),
-    en: "How deep sub-agents may nest.",
-    zh: "子 agent 的最大嵌套深度。",
-    ja: "サブエージェントの最大のネスト深度です。",
+    en: "How deep sub-agents may nest. A project file can only lower it.",
+    zh: "子 agent 的最大嵌套深度。项目文件只能调低它。",
+    ja: "サブエージェントの最大のネスト深度です。プロジェクトファイルでは下げることしかできません。",
   },
   "subagents.maxConcurrent": {
     default: documentedDefault("subagents.maxConcurrent"),
-    en: "Sub-agents running at once in the whole agent tree; the rest wait their turn. Use a whole number of at least 1; invalid values warn and use the default, even over a valid value in a lower-precedence file.",
-    zh: "整个 agent 树中同时运行的子 agent 数上限，其余的排队等待。必须是至少为 1 的整数；无效值会发出警告并使用默认值，即使优先级较低的文件中已有有效值。",
-    ja: "エージェントツリー全体で同時に実行できるサブエージェントの数です。残りは順番を待ちます。1 以上の整数を指定してください。無効な値には警告を表示し、優先順位の低いファイルに有効な値があってもデフォルトを使用します。",
+    en: "Sub-agents running at once in the whole agent tree; the rest wait their turn. Use a whole number of at least 1; invalid values warn and use the default, even over a valid value in a lower-precedence file. A project file can only lower it.",
+    zh: "整个 agent 树中同时运行的子 agent 数上限，其余的排队等待。必须是至少为 1 的整数；无效值会发出警告并使用默认值，即使优先级较低的文件中已有有效值。项目文件只能调低它。",
+    ja: "エージェントツリー全体で同時に実行できるサブエージェントの数です。残りは順番を待ちます。1 以上の整数を指定してください。無効な値には警告を表示し、優先順位の低いファイルに有効な値があってもデフォルトを使用します。プロジェクトファイルでは下げることしかできません。",
   },
   "subagents.background": {
     default: documentedDefault("subagents.background"),
@@ -920,9 +920,9 @@ export const annotations: Record<string, Annotation> = {
   "subagents.ultra.budget.tokens": {
     default: unlimited,
     userOnly: true,
-    en: "Tokens the whole agent tree may use while ultra sub-agents mode is on, counted from when it was turned on. When spent, new sub-agents are refused and running ones are stopped. `budget` still applies; the tighter one wins.",
-    zh: "ultra sub-agents 模式开启期间整个 agent 树可用的 token 数，从开启时起计。用完后拒绝启动新的子 agent，并停止正在运行的。`budget` 仍然生效，以更严格的为准。",
-    ja: "ultra sub-agents モードがオンの間にエージェントツリー全体で使えるトークン数です。オンにした時点から数えます。使い切ると新しいサブエージェントの起動を拒否し、実行中のものを停止します。`budget` も引き続き適用され、厳しい方が優先されます。",
+    en: "Tokens the whole agent tree may use while ultra sub-agents mode is on, counted from when it was turned on. When spent, new sub-agents are refused and the ones the mode started are stopped. `budget` still applies; the tighter one wins.",
+    zh: "ultra sub-agents 模式开启期间整个 agent 树可用的 token 数，从开启时起计。用完后拒绝启动新的子 agent，并停止由该模式启动的子 agent。`budget` 仍然生效，以更严格的为准。",
+    ja: "ultra sub-agents モードがオンの間にエージェントツリー全体で使えるトークン数です。オンにした時点から数えます。使い切ると新しいサブエージェントの起動を拒否し、このモードが起動したものを停止します。`budget` も引き続き適用され、厳しい方が優先されます。",
   },
   "subagents.ultra.budget.costUsd": {
     default: unlimited,

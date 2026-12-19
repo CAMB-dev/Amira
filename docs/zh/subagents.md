@@ -60,13 +60,13 @@ Esc 只打断主轮次，其后台子 agent 会继续运行。可在[任务中�
 
 开启期间：
 
-- 新启动的子 agent 使用 `subagents.ultra` 的限制而非常规限制：嵌套深度 `maxDepth`（默认 3）、整个树同时工作的 `maxConcurrent`（默认 16），以及自开启时起最多启动 `maxAgents` 个子 agent（默认 50）。各项中 `0` 表示不限。这些是硬上限：无论提示词怎么说，模型都无法突破。扩展启动的子 agent（例如 workflow 或 swarm 成员）同样计入；组自身的上限仍然有效，以更严格的为准。已在运行的子 agent 不受影响。
-- `subagents.ultra.budget`（`tokens` 和/或 `costUsd`）限制自开启起整个树的花费。用完后拒绝启动新的子 agent，并停止正在运行的。顶层 `budget` 仍然生效，以更严格的为准。未设置 `subagents.ultra.budget` 时，该模式没有自己的上限。
-- 通过在对话末尾追加一条消息告知模型，绝不修改系统提示词或工具描述，因此提示缓存保持有效。压缩之后，以及 `/clear` 或 `/resume` 切换到的对话中，会再次发送这条消息。可以再启动子 agent 的子 agent 也会被告知它可以继续委派。
+- 新启动的子 agent 使用 `subagents.ultra` 的限制而非常规限制：嵌套深度 `maxDepth`（默认 3）、整个树同时工作的 `maxConcurrent`（默认 16），以及自开启时起最多启动 `maxAgents` 个子 agent（默认 50）。各项中 `0` 表示不限。这些是硬上限：无论提示词怎么说，模型都无法突破。扩展启动的子 agent（例如 workflow 或 swarm 成员）同样计入；组自身的上限仍然有效，以更严格的为准。临时的旁支问题子 agent 同样计入。模式开启期间 ultra 限制取代常规限制，即使常规限制更宽松：`subagents.maxConcurrent` 为 32 时，开启期间同时运行 16 个。已在运行的子 agent 不受影响。只有你会重新开始计数：扩展关闭再开启该模式时，沿用你的计数。
+- `subagents.ultra.budget`（`tokens` 和/或 `costUsd`）限制自开启起整个树的花费。用完后拒绝启动新的子 agent，并停止由该模式启动的子 agent；开启之前启动的子 agent 继续运行。顶层 `budget` 仍然生效，以更严格的为准。未设置 `subagents.ultra.budget` 时，该模式没有自己的上限。
+- 通过在对话末尾追加一条消息告知模型，绝不修改系统提示词或工具描述，因此提示缓存保持有效。这条消息随下一次本来就会发生的模型调用一起发送（你的下一条消息，或子 agent 结果触发的轮次），绝不会自行启动轮次。每次调用前 Amira 会检查对话上次被告知的状态，因此在压缩、回退、`/clear` 或 `/resume` 之后，模型会收到一次当前状态。可以再启动子 agent 的子 agent 也会被告知它可以继续委派。
 - Amira 会随时提醒你：模式开启时（限制和预算，或说明未设预算以及用哪个键设置），启动的子 agent 数达到 10、25、50、100 及此后每 100 个时，预算用到 80% 时，预算或 `maxAgents` 用尽时，以及模式关闭时（总计）。每条提醒都说明是谁切换的：你、`--ultra-subagents`、设置或某个扩展。打印模式下这些提醒输出到 stderr。
 - 在终端界面中，模式开启期间，输入框的下边框会在模型和权限模式之后用主题的强调色显示它：`ultra sub-agents 12/50`，即自开启以来启动的子 agent 数与 `maxAgents` 的对比（`maxAgents` 为 `0` 时只显示数量）。边框较窄时依次缩短为 `ultra sub-agents` 和 `ultra`，绝不会挤掉模型或权限模式。会话中途开启时，主题的 shimmer 会沿这条边框扫过一次（约一秒；`tui.shimmer` 为 off 时没有，启动时就已开启时也没有）。它只出现在主会话的输入框上，模式一关闭就立即消失。
 
-不带参数的 `/ultra-subagents` 显示状态：开或关以及由谁切换、各项限制、自开启以来启动的子 agent 数和花费的 token，以及预算。`/ultra-subagents off` 恢复常规委派，正在运行的子 agent 会正常结束。`/ultra-subagents stop` 关闭模式，并停止所有仍在运行或排队的子 agent，同时报告停止了多少个。
+不带参数的 `/ultra-subagents` 显示状态：开或关以及由谁切换、各项限制、自开启以来启动的子 agent 数和花费的 token，以及预算。`/ultra-subagents off` 恢复常规委派，正在运行的子 agent 会正常结束。`/ultra-subagents stop` 关闭模式，停止所有仍在运行或排队的子 agent（包括开启之前启动的），并结束扩展的组（例如正在运行的 workflow），因此之后不会再有新的子 agent 启动；同时报告停止了多少个。
 
 模型无法开启该模式：`/ultra-subagents` 是 Amira 自己的命令，没有任何模型工具能执行斜杠命令。扩展可以请求开启（见[扩展](extensions.md#ultra-sub-agents-模式)）；由 `subagents.ultra.extensions` 决定是询问你（`"ask"`，默认）、直接允许还是拒绝。`subagents.ultra` 的各项只从你的用户设置文件读取，因此项目无法开启无人值守的大范围扇出，也无法放宽其限制。
 

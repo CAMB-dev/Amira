@@ -233,15 +233,25 @@ export interface UltraSubagentsLimits {
   budget?: Budget
 }
 
+/**
+ * Who switched ultra sub-agents mode: the user's /ultra-subagents command ("user"), the
+ * --ultra-subagents flag, settings `subagents.ultra.enabled`, or an extension (`name`).
+ */
+export interface UltraSubagentsBy {
+  kind: "user" | "flag" | "settings" | "extension"
+  /** The extension's name; only for kind "extension". */
+  name?: string
+}
+
 /** Ultra sub-agents mode as it is now (ExtensionAPI.ultraSubagents). */
 export interface UltraSubagentsState extends UltraSubagentsLimits {
   on: boolean
+  /** Who last turned it on or off; unset while it was never on. */
+  by?: UltraSubagentsBy
   /**
-   * Who last turned it on or off: "you" (the /ultra-subagents command), "--ultra-subagents",
-   * "settings" or an extension's name. Unset while it was never on.
+   * Since the user last turned it on (an extension switching it continues the same count), the
+   * totals staying once it is off: sub-agents started and what the tree spent.
    */
-  by?: string
-  /** Since it was last turned on (the totals stay once it is off): sub-agents started and what the tree spent. */
   started: number
   tokens: number
   costUsd?: number

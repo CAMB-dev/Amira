@@ -1,4 +1,4 @@
-import type { UserMessage } from "@amira/ai"
+import type { Message, UserMessage } from "@amira/ai"
 import {
   type Budget,
   type CommandDefinition,
@@ -10,17 +10,18 @@ import {
   type Settings,
   type SettingsLayers,
   type UltraSubagentsApi,
+  type UltraSubagentsBy,
   type UltraSubagentsLimits,
   type UltraSubagentsState,
   USER_STOP_REASON,
 } from "@amira/api"
-import type { Agent, EventBus } from "@amira/core"
-import type { AgentTree, UltraSpend } from "./subagents.ts"
+import type { EventBus } from "@amira/core"
+import type { AgentTree, UltraRun, UltraSpend } from "./subagents.ts"
 
 /** Who turned the mode on or off from the user's side. */
-export const ULTRA_BY_USER = "you"
-export const ULTRA_BY_FLAG = "--ultra-subagents"
-export const ULTRA_BY_SETTINGS = "settings"
+export const ULTRA_BY_USER: UltraSubagentsBy = { kind: "user" }
+export const ULTRA_BY_FLAG: UltraSubagentsBy = { kind: "flag" }
+export const ULTRA_BY_SETTINGS: UltraSubagentsBy = { kind: "settings" }
 /** Where user notices about the mode come from. */
 export const ULTRA_SOURCE = "ultra-subagents"
 /** The user-file key that sets a budget for the mode. */
@@ -31,8 +32,8 @@ export interface UltraSubagentsOptions {
   bus: EventBus
   /** The merged settings as they are now. */
   settings: () => Settings
-  /** The current top-level agent: the model's messages go to its conversation. */
-  agent: () => Agent | undefined
+  /** The current top-level session, whose id events and notices carry. */
+  sessionId: () => string | undefined
   /**
    * Asks the user to confirm; undefined when nobody answered. Unset, or `unavailable()`
    * giving a reason, when nobody can be asked.
@@ -59,7 +60,10 @@ export function ultraLimits(settings: Settings): UltraSubagentsLimits {
  * Who starts a session with the mode on: the flag, else settings `subagents.ultra.enabled`;
  * undefined when neither does.
  */
-export function ultraAtStart(settings: Settings, layers: SettingsLayers | undefined): string | undefined {
+export function ultraAtStart(
+  settings: Settings,
+  layers: SettingsLayers | undefined,
+): UltraSubagentsBy | undefined {
   if (settings.subagents?.ultra?.enabled !== true) return undefined
   const flagged = layers?.subagents?.some(
     (layer) => layer.scope === "flags" && (layer.value as Settings["subagents"])?.ultra?.enabled === true,
@@ -78,10 +82,18 @@ function formatSpend(spend: Pick<UltraSpend, "tokens" | "costUsd">): string {
   return `${spend.tokens} tokens${spend.costUsd !== undefined ? ` ($${spend.costUsd.toFixed(4)})` : ""}`
 }
 
-function byText(by: string): string {
-  return by === ULTRA_BY_USER || by === ULTRA_BY_FLAG || by === ULTRA_BY_SETTINGS
-    ? `by ${by}`
-    : `by extension ${by}`
+/** "by you", "by --ultra-subagents", "by settings" or "by extension <name>". */
+export function ultraByText(by: UltraSubagentsBy): string {
+  switch (by.kind) {
+    case "user":
+      return "by you"
+    case "flag":
+      return "by --ultra-subagents"
+    case "settings":
+      return "by settings"
+    default:
+      return `by extension ${by.name ?? "(unnamed)"}`
+  }
 }
 
 /** What the model is told when the mode turns on, for the limits in force. */
@@ -133,54 +145,43 @@ function limitsText(limits: UltraSubagentsLimits): string {
 
 /**
  * Ultra sub-agents mode (wide fan-out the user switches on): applies its limits to the agent
- * tree, tells the model through a message at the tail of the conversation (never through the
- * system prompt or tool descriptions, which stay byte-identical), reminds the user as it
- * spends, and emits subagents.ultra.changed.
+ * tree, reminds the user as it spends, and emits subagents.ultra.changed. The model learns of
+ * it from `rider`: a message at the tail of the conversation that rides along with a model
+ * call that happens anyway, never through the system prompt or tool descriptions, and never
+ * starting a turn by itself.
  */
 export class UltraSubagents {
   #opts: UltraSubagentsOptions
   #on = false
-  #by: string | undefined
+  #by: UltraSubagentsBy | undefined
   #limits: UltraSubagentsLimits
-  /** The totals of the last run, kept once it is off. */
-  #last: UltraSpend = { started: 0, tokens: 0 }
+  /** The run the user last turned on; extensions switching it continue this one. */
+  #run: UltraRun | undefined
   #nextReminder = nextUltraReminder(0)
   #warned80 = false
   #warnedMaxAgents = false
-  /** The conversation the ON message last went to. */
-  #toldSession: string | undefined
-  #unsubscribe: () => void
+  /** The run's totals when it was turned off. */
+  #frozen: UltraSpend | undefined
 
   constructor(opts: UltraSubagentsOptions) {
     this.#opts = opts
     this.#limits = ultraLimits(opts.settings())
-    // A compaction may summarize the ON message away, and another conversation (/clear,
-    // /resume) never had it: either way the model is told again with its next turn.
-    this.#unsubscribe = opts.bus.subscribe(
-      (e) => {
-        if (!this.#on || e.parentSessionId !== undefined) return
-        const agent = opts.agent()
-        if (!agent || e.sessionId !== agent.sessionId) return
-        if (e.type === "compact.end" || (e.type === "session.start" && this.#toldSession !== agent.sessionId))
-          this.#tellModel(ultraOnMessage(this.#limits), "Ultra sub-agents mode is on")
-      },
-      { types: ["compact.end", "session.start"] },
-    )
-  }
-
-  dispose(): void {
-    this.#unsubscribe()
   }
 
   get on(): boolean {
     return this.#on
   }
 
+  #spend(): UltraSpend {
+    if (!this.#on && this.#frozen) return this.#frozen
+    return this.#run?.spend(this.#opts.tree.usage) ?? { started: 0, tokens: 0 }
+  }
+
   state(): UltraSubagentsState {
-    const spend = this.#on ? (this.#opts.tree.ultraSpend ?? this.#last) : this.#last
+    const spend = this.#spend()
     return {
       on: this.#on,
-      ...(this.#by !== undefined ? { by: this.#by } : {}),
+      ...(this.#by !== undefined ? { by: { ...this.#by } } : {}),
       ...this.#limits,
       ...(this.#limits.budget ? { budget: { ...this.#limits.budget } } : {}),
       started: spend.started,
@@ -189,30 +190,61 @@ export class UltraSubagents {
     }
   }
 
-  /** Turns the mode on or off for the user (command, flag, settings) or an extension that may. */
-  set(on: boolean, by: string): UltraSubagentsState {
+  /**
+   * What the model should be told before its next call, judged from the conversation it has
+   * (AgentOptions.rider): the state, when the last state it was told differs. So a compaction,
+   * a rewind, /clear or /resume each get told again, and nothing is said twice.
+   */
+  rider(messages: readonly Message[]): UserMessage | undefined {
+    let told: string | undefined
+    for (let i = messages.length - 1; i >= 0 && told === undefined; i--) {
+      const m = messages[i]!
+      if (m.role === "user" && m.display?.origin === ULTRA_SOURCE)
+        told = m.content.map((b) => (b.type === "text" ? b.text : "")).join("")
+    }
+    const want = this.#on
+      ? ultraOnMessage(this.#limits)
+      : told !== undefined && told !== ULTRA_OFF_MESSAGE
+        ? ULTRA_OFF_MESSAGE
+        : undefined
+    if (want === undefined || want === told) return undefined
+    return {
+      role: "user",
+      content: [{ type: "text", text: want }],
+      display: {
+        text: this.#on ? "Ultra sub-agents mode is on" : "Ultra sub-agents mode is off",
+        origin: ULTRA_SOURCE,
+      },
+    }
+  }
+
+  /**
+   * Turns the mode on or off for the user (command, flag, settings) or an extension that may.
+   * Only the user starts a new count: an extension turning it on continues the last run.
+   */
+  set(on: boolean, by: UltraSubagentsBy): UltraSubagentsState {
     if (on === this.#on) return this.state()
     if (on) this.#turnOn(by)
     else this.#turnOff(by)
     return this.state()
   }
 
-  /** Turns the mode off and stops every sub-agent still running or queued; returns how many. */
-  stop(by: string): number {
+  /** Turns the mode off and stops every sub-agent and group of the tree; returns how many stopped. */
+  stop(by: UltraSubagentsBy): number {
     this.set(false, by)
     const stopped = this.#opts.tree.stopAll(USER_STOP_REASON)
     this.#notify(
-      `Stopped ${stopped} sub-agent${stopped === 1 ? "" : "s"} that ${stopped === 1 ? "was" : "were"} still running or queued.`,
-      "info",
+      `Stopped ${stopped} sub-agent${stopped === 1 ? "" : "s"} that ${stopped === 1 ? "was" : "were"} still running or queued (${ultraByText(by)}).`,
     )
     return stopped
   }
 
   /** An extension asks for the mode on or off (settings `subagents.ultra.extensions` decides "on"). */
   async request(extension: string, on: boolean, reason: string): Promise<{ on: boolean; refused?: string }> {
+    const by: UltraSubagentsBy = { kind: "extension", name: extension }
     const why = String(reason).replace(/\s+/g, " ").trim().slice(0, 300) || "(no reason given)"
     if (!on || this.#on) {
-      this.set(on, extension)
+      this.set(on, by)
       return { on: this.#on }
     }
     const refuse = (refused: string) => {
@@ -237,17 +269,19 @@ export class UltraSubagents {
       if (!answer) return refuse("the user declined")
       if (this.#on) return { on: true }
     }
-    this.set(true, extension)
+    this.set(true, by)
     return { on: true }
   }
 
-  /** Settings were reloaded: while on, the new limits apply to new spawns. */
+  /** Settings were reloaded: while on, the new limits apply to new spawns (a spent budget is judged again). */
   settingsChanged(): void {
     const next = ultraLimits(this.#opts.settings())
     if (JSON.stringify(next) === JSON.stringify(this.#limits)) return
     this.#limits = next
     if (!this.#on) return
-    this.#opts.tree.setUltra(this.#treeLimits(), this.#hooks())
+    this.#warned80 = false
+    this.#warnedMaxAgents = false
+    this.#run = this.#opts.tree.setUltra(this.#treeLimits(), this.#hooks())
     this.#emitChanged(ULTRA_BY_SETTINGS)
     this.#notify(`Ultra sub-agents limits changed (by settings): ${this.#describe()}`)
   }
@@ -264,34 +298,37 @@ export class UltraSubagents {
     return { ...this.#limits, ...(this.#limits.budget ? { budget: { ...this.#limits.budget } } : {}) }
   }
 
+  /** "Ultra sub-agents (on by you)": every notice says who switched the mode. */
+  #prefix(): string {
+    return `Ultra sub-agents (${this.#on ? "on" : "off"}${this.#by ? ` ${ultraByText(this.#by)}` : ""})`
+  }
+
   #hooks() {
     return {
       spawned: (count: number) => {
         if (count < this.#nextReminder) return
         this.#nextReminder = nextUltraReminder(count)
-        const spend = this.#opts.tree.ultraSpend
         this.#notify(
-          `Ultra sub-agents: ${count} sub-agents started since it was turned on, ${spend ? formatSpend(spend) : "0 tokens"} spent.`,
+          `${this.#prefix()}: ${count} sub-agents started since it was turned on, ${formatSpend(this.#spend())} spent.`,
         )
       },
       usage: () => {
         const budget = this.#limits.budget
-        const spend = this.#opts.tree.ultraSpend
-        if (!budget || !spend || this.#warned80) return
+        if (!budget || this.#warned80) return
+        const spend = this.#spend()
         const tokenShare = budget.tokens ? spend.tokens / budget.tokens : 0
         const costShare = budget.costUsd && spend.costUsd !== undefined ? spend.costUsd / budget.costUsd : 0
         if (Math.max(tokenShare, costShare) < 0.8) return
         this.#warned80 = true
         this.#notify(
-          `Ultra sub-agents: 80% of its budget (${formatBudget(budget)}) is spent: ${formatSpend(spend)}.`,
+          `${this.#prefix()}: 80% of its budget (${formatBudget(budget)}) is spent: ${formatSpend(spend)}.`,
           "warning",
         )
       },
       exceeded: (reason: string) => {
         this.#warned80 = true
-        this.#opts.tree.stopAll(`the ultra sub-agents budget ran out (${reason})`)
         this.#notify(
-          `Ultra sub-agents: its budget is spent (${reason}). New sub-agents are refused and running ones were stopped; raise ${BUDGET_KEY} or turn the mode off.`,
+          `${this.#prefix()}: its budget is spent (${reason}). New sub-agents are refused and the ones it started were stopped; raise ${BUDGET_KEY} and /reload, or turn the mode off.`,
           "warning",
         )
       },
@@ -299,38 +336,41 @@ export class UltraSubagents {
         if (this.#warnedMaxAgents) return
         this.#warnedMaxAgents = true
         this.#notify(
-          `Ultra sub-agents: the limit of ${this.#limits.maxAgents} sub-agents started is reached, so new ones are refused. To allow more, raise subagents.ultra.maxAgents in your settings (0 means unlimited) and /reload, or turn the mode off and on again to count from zero.`,
+          `${this.#prefix()}: the limit of ${this.#limits.maxAgents} sub-agents started is reached, so new ones are refused. To allow more, raise subagents.ultra.maxAgents in your settings (0 means unlimited) and /reload, or turn the mode off and on again to count from zero.`,
           "warning",
         )
       },
     }
   }
 
-  #turnOn(by: string) {
+  #turnOn(by: UltraSubagentsBy) {
     this.#limits = ultraLimits(this.#opts.settings())
+    // Only the user starts a fresh count and budget: an extension cannot reset the limits.
+    const resume = by.kind === "extension"
     this.#on = true
     this.#by = by
-    this.#nextReminder = nextUltraReminder(0)
-    this.#warned80 = false
-    this.#warnedMaxAgents = false
-    this.#opts.tree.setUltra(this.#treeLimits(), this.#hooks())
-    this.#last = { started: 0, tokens: 0 }
-    this.#tellModel(ultraOnMessage(this.#limits), "Ultra sub-agents mode is on")
+    if (!resume || !this.#run) {
+      this.#nextReminder = nextUltraReminder(0)
+      this.#warned80 = false
+      this.#warnedMaxAgents = false
+    }
+    this.#run = this.#opts.tree.setUltra(this.#treeLimits(), this.#hooks(), resume)
     this.#emitChanged(by)
     this.#notify(
-      `Ultra sub-agents mode is on (${byText(by)}): ${this.#describe()} /ultra-subagents off turns it off; /ultra-subagents stop also stops running sub-agents.`,
+      `Ultra sub-agents mode is on (${ultraByText(by)}): ${this.#describe()} /ultra-subagents off turns it off; /ultra-subagents stop also stops running sub-agents.`,
       "warning",
     )
   }
 
-  #turnOff(by: string) {
-    this.#last = this.#opts.tree.setUltra() ?? this.#last
+  #turnOff(by: UltraSubagentsBy) {
+    const spend = this.#spend()
+    this.#frozen = spend
+    this.#opts.tree.setUltra()
     this.#on = false
     this.#by = by
-    this.#tellModel(ULTRA_OFF_MESSAGE, "Ultra sub-agents mode is off")
     this.#emitChanged(by)
     this.#notify(
-      `Ultra sub-agents mode is off (${byText(by)}): ${this.#last.started} sub-agent${this.#last.started === 1 ? "" : "s"} started and ${formatSpend(this.#last)} spent while it was on. Running sub-agents finish normally.`,
+      `Ultra sub-agents mode is off (${ultraByText(by)}): ${spend.started} sub-agent${spend.started === 1 ? "" : "s"} started and ${formatSpend(spend)} spent while it was on. Running sub-agents finish normally.`,
     )
   }
 
@@ -343,24 +383,11 @@ export class UltraSubagents {
     }`
   }
 
-  /** Into the top-level conversation, at its tail, with the next model call. */
-  #tellModel(text: string, display: string) {
-    const agent = this.#opts.agent()
-    if (!agent) return
-    const message: UserMessage = {
-      role: "user",
-      content: [{ type: "text", text }],
-      display: { text: display, origin: ULTRA_SOURCE },
-    }
-    agent.expectNotice().deliver(message, { wake: false })
-    this.#toldSession = agent.sessionId
-  }
-
-  #emitChanged(by: string) {
+  #emitChanged(by: UltraSubagentsBy) {
     this.#opts.bus.emit(
       "subagents.ultra.changed",
-      { on: this.#on, by, ...this.#treeLimits() },
-      { sessionId: this.#opts.agent()?.sessionId ?? "host" },
+      { on: this.#on, by: { ...by }, ...this.#treeLimits() },
+      { sessionId: this.#opts.sessionId() ?? "host" },
     )
   }
 
@@ -368,7 +395,7 @@ export class UltraSubagents {
     this.#opts.bus.emit(
       "extension.notice",
       { source: ULTRA_SOURCE, text, level },
-      { sessionId: this.#opts.agent()?.sessionId ?? "host" },
+      { sessionId: this.#opts.sessionId() ?? "host" },
     )
   }
 }
@@ -397,7 +424,7 @@ export function ultraSubagentsCommand(ultra: UltraSubagents): CommandDefinition 
 
 /** The state as /ultra-subagents prints it. */
 export function ultraStateText(s: UltraSubagentsState): string {
-  const by = s.by !== undefined ? ` (${byText(s.by)})` : ""
+  const by = s.by !== undefined ? ` (${ultraByText(s.by)})` : ""
   const lines = [
     `Ultra sub-agents mode: ${s.on ? "on" : "off"}${by}`,
     `Limits${s.on ? "" : " when on"}: ${limitsText(s)}`,

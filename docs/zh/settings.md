@@ -97,6 +97,8 @@ Amira 只在启动时读取一次这些设置和文件，本次运行期间保�
 - `web.search.exa.url`、`web.search.exa.apiKeyEnv`、`web.search.brave.apiKeyEnv`、`web.search.tavily.apiKeyEnv`、`web.search.searxng.url` 和 `web.fetch.allowPrivateNetwork`
 - `packages.disabled`、`packages.trustedProjects` 和 `packages.untrustedProjects`
 - `mcpTrustedProjects`：只从用户文件读取
+- 所有 `subagents.ultra` 键，使仓库无法开启无人值守的大范围扇出
+- 高于用户文件（或默认值）的 `subagents.maxDepth` 与 `subagents.maxConcurrent`：项目文件只能调低它们
 
 项目文件仍然可以为 provider 添加模型、模型信息和其他 `compat` 选项，也可以选择模型。
 
@@ -363,14 +365,14 @@ Amira 没有内置 provider：每个条目都需要 `dialect` 和 `baseUrl`，�
 | `agents` | `Record<string, object>` | 无 | 按角色名配置的子 agent 设置。 |  |
 | `agents.<role>.model` | `string` | 取角色文件中的设置，否则沿用父 agent 的模型 | 该角色使用的模型，格式为 `"provider/model"`。任务中指定的模型优先。 |  |
 | `agents.<role>.thinking` | `"low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"` | 取角色文件中的设置，否则取所用模型的 `thinking`，再否则取顶层 `thinking` | 该角色使用的推理强度，仅对 `caps.thinking` 为真的模型生效。`"default"` 不发送强度，沿用服务端默认值。任务中指定的强度优先。不继承父 agent 的强度（沿用同一模型的 `fork` 除外）。 |  |
-| `subagents.maxDepth` | `number` | `2` | 子 agent 的最大嵌套深度。 |  |
-| `subagents.maxConcurrent` | `number` | `4` | 整个 agent 树中同时运行的子 agent 数上限，其余的排队等待。必须是至少为 1 的整数；无效值会发出警告并使用默认值，即使优先级较低的文件中已有有效值。 |  |
+| `subagents.maxDepth` | `number` | `2` | 子 agent 的最大嵌套深度。项目文件只能调低它。 |  |
+| `subagents.maxConcurrent` | `number` | `4` | 整个 agent 树中同时运行的子 agent 数上限，其余的排队等待。必须是至少为 1 的整数；无效值会发出警告并使用默认值，即使优先级较低的文件中已有有效值。项目文件只能调低它。 |  |
 | `subagents.background` | `boolean` | `true` | 除非调用另有说明，主会话的 `agent` 工具在后台运行子 agent，结果以消息形式返回。 |  |
 | `subagents.ultra.enabled` | `boolean` | `false` | 会话启动时即开启 ultra sub-agents 模式：在下列限制内大范围并行委派。`--ultra-subagents` 优先于此设置；会话中用 `/ultra-subagents` 切换。项目文件不能设置任何 `subagents.ultra` 键。 | 是 |
 | `subagents.ultra.maxDepth` | `number` | `3` | ultra sub-agents 模式开启时子 agent 的最大嵌套深度。0 表示不限。这是硬上限，不受提示词影响。 | 是 |
 | `subagents.ultra.maxConcurrent` | `number` | `16` | ultra sub-agents 模式开启时整个 agent 树中同时运行的子 agent 数上限，其余的排队等待。0 表示不限。 | 是 |
 | `subagents.ultra.maxAgents` | `number` | `50` | ultra sub-agents 模式开启期间整个树（包括扩展启动的）最多可启动的子 agent 数，从开启时起计。达到后拒绝启动新的子 agent。0 表示不限。 | 是 |
-| `subagents.ultra.budget.tokens` | `number` | 不限 | ultra sub-agents 模式开启期间整个 agent 树可用的 token 数，从开启时起计。用完后拒绝启动新的子 agent，并停止正在运行的。`budget` 仍然生效，以更严格的为准。 | 是 |
+| `subagents.ultra.budget.tokens` | `number` | 不限 | ultra sub-agents 模式开启期间整个 agent 树可用的 token 数，从开启时起计。用完后拒绝启动新的子 agent，并停止由该模式启动的子 agent。`budget` 仍然生效，以更严格的为准。 | 是 |
 | `subagents.ultra.budget.costUsd` | `number` | 不限 | 同上，按已知价格以美元计算。 | 是 |
 | `subagents.ultra.extensions` | `"ask" \| "allow" \| "deny"` | `"ask"` | 扩展请求开启 ultra sub-agents 模式时的处理：`"ask"` 询问你（无人可回答时拒绝，例如 `--print`），`"allow"` 直接开启，`"deny"` 拒绝。扩展随时可以关闭它，但不能设置其限制。 | 是 |
 | `budget.tokens` | `number` | 不限 | 整个 agent 树可用的 token 总数，包括输入、输出以及缓存读写。 |  |
